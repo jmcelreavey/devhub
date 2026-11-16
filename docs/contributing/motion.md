@@ -29,7 +29,7 @@ Gaps: 22 files hand-roll `animate-spin` spinners; zero `loading.tsx` route skele
 
 ## Phase 2 — Transitions (~1–2 days)
 
-5. **Page-to-page view transitions.** Next 16 supports the View Transitions API (`experimental.viewTransition`). Default crossfade (~180ms) between routes + `view-transition-name` on the sidebar/topbar so chrome holds still while content swaps. Falls back to nothing in unsupported browsers — pure progressive enhancement. This is the highest-impact "app feels finished" change.
+5. **Page-to-page view transitions.** The View Transitions API can crossfade (~180ms) between routes, with `view-transition-name` on the sidebar/topbar so chrome holds still while content swaps. Falls back to nothing in unsupported browsers — pure progressive enhancement. This is the highest-impact "app feels finished" change.
 6. **Tab crossfades.** Work tabs (`/work`) and the main Today card tabs swap content instantly; wrap panels in a keyed 150ms fade-rise (the `briefing-settle` class already does exactly this — reuse it).
 7. **Collapse/expand glide.** Today cards snap on collapse. Animate via CSS grid trick (`grid-template-rows: 0fr→1fr`, 200ms) on the card body — no JS height measurement needed.
 8. **Sidebar active pill slide.** The active nav background jumps between items; animate a shared pill (transform between item positions, 200ms). Small `NavLink` change, big perceived polish.

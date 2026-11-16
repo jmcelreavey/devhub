@@ -74,7 +74,7 @@ instead — that is a preference, not a bug.
 
 ## What about the sidecars?
 
-Nothing to grant separately. The Next server, the terminal PTY and the
+Nothing to grant separately. The core HTTP server, the terminal PTY and the
 OpenCode recap server are spawned as child processes of the app, so macOS
 attributes their file and network access to DevHub — the *responsible
 process* — and they are covered by DevHub's own grants.

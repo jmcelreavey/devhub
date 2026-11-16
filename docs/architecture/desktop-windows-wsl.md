@@ -19,11 +19,11 @@ Verified there, by shell, HTTP and logs:
 - Silent NSIS install (`DevHub_*-setup.exe /S`) → `%LOCALAPPDATA%\DevHub`,
   per-user uninstall entry, Start-menu and desktop shortcuts.
 - Launch from the Start-menu shortcut: distro picked (Ubuntu, `docker-desktop`
-  skipped), payload extracted in ~5s, bundled Node/Next/PTY started, health
+  skipped), payload extracted in ~5s, bundled Node/core/Vite/PTY started, health
   check and bootstrap handoff, dashboard on `127.0.0.1:1337` through WSL
   localhost forwarding.
 - Closing the window hides it and keeps the server; a second launch re-shows
-  the running instance; killing the app takes the WSL supervisor, Next and PTY
+  the running instance; killing the app takes the WSL supervisor, core and PTY
   down within ~2s.
 - Setup APIs: dependency detection (bundled `gh`/`node` used), path validation,
   config save, and the private-repo create / clone / link flows against a real
@@ -49,7 +49,7 @@ DevHub.exe (Tauri, WebView2)   wsl.exe    ~/.local/share/devhub/
   window, menu, updater        ───────►     runtime/<payload-id>/
   boots WSL, installs payload               bin/devhub-wsl-launch
   loads http://localhost:1337 ◄──────────   runtime/node, server/, services/
-        (WSL localhost forwarding)          supervisor.mjs → Next, PTY :1339,
+        (WSL localhost forwarding)          supervisor.mjs → core, Vite UI, PTY :1339,
                                             agents, git, everything else
 ```
 
@@ -441,7 +441,7 @@ complements the manual retest below rather than replacing it. Run it outside CI
 only with `-Force`, and never on a machine with a DevHub you are using: the
 installer's pre-install hook stops DevHub's own WSL supervisor.
 
-## Next installer retest
+## Installer retest
 
 These changes have local regression coverage; they still need a new CI
 installer tested on Windows before tagging a release:

@@ -77,12 +77,12 @@ All three methods require dashboard auth and use the active task profile. A stal
 ## Common Behavior
 
 - Routes return JSON unless they stream logs or redirect.
-- **Mutating routes** (`POST`, `PUT`, `PATCH`, `DELETE` under `/api/*`) are guarded globally by `apps/ui/proxy.ts` via `requireDashboardAuth`. It accepts a desktop session token, a **strict** same-origin `Origin` header (matching `Host`), or `X-DevHub-Secret` matching the configured `DEVHUB_API_SECRET`. The secret doesn't disable the other alternatives. MCP's `DashboardClient` sends a matching `Origin` and adds the secret when configured. This filters cross-site browser requests; it isn't a user login or protection against a caller that can forge headers.
-- **GET routes** aren't covered by the proxy. Sensitive handlers call `requireDashboardAuth` themselves; GET/HEAD also accept a same-origin `Referer`. These include `GET /api/opencode/recap`, `GET /api/agent-usage`, the Paseo routes, **every** `/api/db` route, `GET /api/editor/incoming`, and `GET /api/integrations`. `GET /api/release-notes` is unauthenticated changelog JSON.
+- **Mutating routes** (`POST`, `PUT`, `PATCH`, `DELETE` under `/api/*`) are guarded globally by `dashboardApiGuard` in `apps/core/src/http/auth.ts` via `requireDashboardAuth`. It accepts a desktop session cookie, a **strict** same-origin `Origin` header (matching `Host`), or `X-DevHub-Secret` matching the configured `DEVHUB_API_SECRET`. The secret doesn't disable the other alternatives. MCP's `DashboardClient` sends a matching `Origin` and adds the secret when configured. This filters cross-site browser requests; it isn't a user login or protection against a caller that can forge headers.
+- **GET routes** aren't covered by the mutating-method guard. Sensitive handlers call `requireDashboardAuth` themselves; GET/HEAD also accept a same-origin `Referer`. These include `GET /api/opencode/recap`, `GET /api/agent-usage`, the Paseo routes, **every** `/api/db` route, `GET /api/editor/incoming`, and `GET /api/integrations`. `GET /api/release-notes` is unauthenticated changelog JSON.
 - Long-running actions expose progress through server-sent events.
 - Optional integrations should fail clearly when unconfigured: HTTP **503** with
   `{ error: "<Name> is not configured.", code: "not_configured" }` via
-  `notConfigured()` in `lib/api-utils.ts`. A 400 would imply the caller sent a
+  `notConfigured()` in `apps/core/src/lib/api-utils.ts`. A 400 would imply the caller sent a
   bad request; 503 means the server cannot serve the route until credentials
   exist. E2E smoke tests tolerate 503 for optional integrations on a fresh
   checkout.

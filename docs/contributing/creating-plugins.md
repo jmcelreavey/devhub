@@ -215,7 +215,7 @@ AI tools. Or run the sync from the CLI:
 
 ```bash
 cd ~/dev/devhub/apps/ui
-npx tsx scripts/run-action.ts sync
+npx tsx ../core/src/scripts/run-action.ts sync
 ```
 
 Your skills/agents/MCP now appear in the catalog tagged `plugin:myplugin` (read-only), and

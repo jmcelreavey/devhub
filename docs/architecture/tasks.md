@@ -81,12 +81,12 @@ The backup goes to `DEVHUB_TASK_MIGRATION_DIR`, or `$DEVHUB_CONFIG_DIR/task-migr
 
 ### When the import does not run
 
-The import writes into the content dir, so `ensureTasksMigrated()` (`apps/ui/lib/tasks/storage.ts`) skips it:
+The import writes into the content dir, so `ensureTasksMigrated()` (`apps/core/src/domains/tasks/storage.ts`) skips it:
 
-- during `next build` (`NEXT_PHASE=phase-production-build`);
+- when `NEXT_PHASE=phase-production-build` (a leftover guard; Vite's production build does not set this);
 - under test unless the tasks dir sits inside the OS temp dir. A test that never set a content root resolves to the checkout's own `tasks/` and must not touch it (`migration-guard.test.ts`).
 
-At startup `instrumentation.ts` **awaits** the import. Next holds requests until `register()` settles, so the first Today render never sees a half-migrated directory. A failed import is logged and the server still starts on whatever items exist.
+At startup `apps/core/src/instrumentation.ts` **awaits** the import before the HTTP server accepts requests, so the first Work render never sees a half-migrated directory. A failed import is logged and the server still starts on whatever items exist.
 
 ## The local day
 

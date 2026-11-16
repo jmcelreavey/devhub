@@ -37,7 +37,7 @@ DevHub.app
     loads http://127.0.0.1:1337 via a one-shot bootstrap URL
 
   Contents/MacOS/node          pinned Node 22, checksum-verified
-  Contents/Resources/server    Next standalone output
+  Contents/Resources/server    core HTTP server and Vite UI (`ui/dist`)
   Contents/Resources/services  supervisor.mjs, terminal-pty-server.cjs, node-pty
   Contents/Resources/resources skills, agents, mcp, persona, docs (read-only)
 
@@ -117,8 +117,8 @@ does any web page that can be made to fetch it.
 2. `inject-version.mjs` writes the tag version into `tauri.conf.json` and
    `Cargo.toml`. About and `/api/desktop/health` read it at runtime, so they
    cannot drift.
-3. `stage-all.mjs` — verified Node runtime, allowlisted resources, Next
-   standalone build.
+3. `stage-all.mjs` — verified Node runtime, allowlisted resources, core
+   server and Vite UI.
 4. **`verify-staging.mjs` — the gate, before signing.** Manifest completeness
    and digests, no personal-data directories, generic packaged identity, no
    credential-shaped files, no build-machine content in prerendered output.

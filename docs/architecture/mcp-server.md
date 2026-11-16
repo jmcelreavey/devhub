@@ -201,7 +201,7 @@ Useful commands:
 
 ```bash
 npm run dev
-(cd apps/ui && npx tsx scripts/run-action.ts sync)
+(cd apps/ui && npx tsx ../core/src/scripts/run-action.ts sync)
 ```
 
 Run `npm run dev` for dashboard-backed tools. Run the sync action after changing MCP
@@ -245,7 +245,7 @@ npm run mcp:http -w packages/mcp
 - Onboarding: `npm run mcp:token -w packages/mcp` from the repo root prints the token plus paste-ready configs for generic MCP clients (AutoClaw, Grok Bot), the Claude Code CLI, and Cursor.
 - `Host` and any `Origin` must be loopback, which blocks DNS-rebinding pages. Add names such as a Tailscale hostname with `DEVHUB_MCP_HTTP_ALLOWED_HOSTS` (and bind a reachable `DEVHUB_MCP_HTTP_HOST`) only when a remote client needs it.
 
-The dashboard starts it at boot from the linked checkout (`apps/ui/lib/mcp-http-peer.ts`, called from `instrumentation.ts`), pointed at that dashboard's URL and content dirs, with output in `~/.local/state/devhub/mcp-http.log`. It is skipped when `DEVHUB_MCP_HTTP=0`, there is no checkout, the MCP entry or `tsx` binary is missing, or the port is held by something else (a second live DevHub, or a manual `npm run mcp:http`). The server is given the dashboard's pid (`DEVHUB_MCP_HTTP_PARENT_PID`) and exits within a few seconds of that dashboard going away; a peer that still outlives its dashboard is replaced at the next dashboard start, so a rebuild, reinstall or relaunch always serves the checkout's current MCP code. MCP servers that clients launch over stdio (Claude Code, Cursor, …) belong to those clients — reconnect the client to pick up new tools. Cloud-hosted agents (for example a Grok Bot box) cannot reach `127.0.0.1` on your machine; they need a tunnelled URL, which also exposes every tool the server has — narrow it with `DEVHUB_MCP_TOOLSETS` first.
+The dashboard starts it at boot from the linked checkout (`apps/core/src/lib/mcp-http-peer.ts`, called from `apps/core/src/instrumentation.ts`), pointed at that dashboard's URL and content dirs, with output in `~/.local/state/devhub/mcp-http.log`. Checkout default port is 1440; packaged/supervised default is 1340. It is skipped when `DEVHUB_MCP_HTTP=0`, there is no checkout, the MCP package isn't installed, or the port is held by something else (a second live DevHub, or a manual `npm run mcp:http`). The server is given the dashboard's pid (`DEVHUB_MCP_HTTP_PARENT_PID`) and exits within a few seconds of that dashboard going away; a peer that still outlives its dashboard is replaced at the next dashboard start, so a rebuild, reinstall or relaunch always serves the checkout's current MCP code. MCP servers that clients launch over stdio (Claude Code, Cursor, …) belong to those clients — reconnect the client to pick up new tools. Cloud-hosted agents (for example a Grok Bot box) cannot reach `127.0.0.1` on your machine; they need a tunnelled URL, which also exposes every tool the server has — narrow it with `DEVHUB_MCP_TOOLSETS` first.
 
 Clients that launch stdio servers (Claude Code, Cursor, Codex, OpenCode, AutoClaw via `mcporter.json`) should keep using the synced stdio config.
 

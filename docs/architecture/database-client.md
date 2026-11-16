@@ -121,10 +121,11 @@ A child process has an answer a thread does not: **SIGKILL**. Verified end to en
 same query is killed on timeout in ~0.4s, the dashboard stays responsive throughout, and
 the pool reopens the connection on the next query.
 
-The runner source is a string passed to `node -e` rather than a file, because Next's file
-tracing does not follow a path handed to `spawn` at runtime — a script path would work in
-dev and break in the packaged app. The trade is that the runner body is not typechecked,
-so `lib/db/sqlite/adapter.test.ts` exercises it against a real database file.
+The runner source is a string passed to `node -e` rather than a file, so the
+packaged core does not depend on a traced script path surviving `vite build`
+and desktop staging. The trade is that the runner body is not typechecked,
+so `apps/core/src/lib/db/sqlite/adapter.test.ts` exercises it against a real
+database file.
 
 ---
 
@@ -134,13 +135,9 @@ Every query is tracked. `GET /api/status/exec` returns `dbQueries` (in-flight),
 `dbSlowest` and `dbConnections` alongside the external-command lists, so the
 `devhub-debug-hang` ladder's first rung covers database work too.
 
-`lib/db/query-registry.ts` keeps its state on `globalThis`, unlike `exec-registry.ts`.
-That is not stylistic: the writer is `/api/db/[id]/query` and the reader is
-`/api/status/exec`, and Next bundles route handlers into separate module graphs — module
-state is a *different* object on each side. With the registry in module scope, one
-`/api/status/exec` call during a running query returned the pooled connection with
-`busy: 1` and an empty `dbQueries` in the same response. A diagnostic that reports
-"nothing running" while something is running is worse than none.
+`apps/core/src/lib/db/query-registry.ts` is process-local module state in the
+core HTTP server (the same process that serves `/api/db/[id]/query` and
+`/api/status/exec`). It resets on restart. It answers "what is happening now".
 
 ---
 

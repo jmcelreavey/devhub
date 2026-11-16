@@ -59,8 +59,8 @@ Safety evidence is refreshed before removal and before each build-directory dele
 To preview without changing worktrees, generated files, Git metadata or builds:
 
 ```bash
-cd dashboard
-npx tsx scripts/run-action.ts worktree_cleanup --dry-run
+cd apps/ui
+npx tsx ../core/src/scripts/run-action.ts worktree_cleanup --dry-run
 ```
 
 From an API client, `POST /api/scripts` with `{ "script": "worktree_cleanup", "dryRun": true }` starts the same preview; use the returned run id to read its log. Omit `--dry-run` / set `dryRun: false` only when you intend to apply it. `worktree_cleanup_scan` remains review-only and never removes files.

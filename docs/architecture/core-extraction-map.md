@@ -1,6 +1,6 @@
 # W09 core extraction map
 
-Snapshot: `slim/base2` at `6352ed70b1dcc516db387b20e0b08050b378ddd1`. Run `node scripts/core-closure.mjs` for the per-seed closure and `node scripts/core-closure.mjs --json` for edges, direct signals and type-only imports. Re-run after earlier waves merge; this is not an inventory of their future layout.
+Snapshot: `slim/base2` at `6352ed70b1dcc516db387b20e0b08050b378ddd1`. This map described the move off Next.js into `apps/core` + Vite; that cutover has landed. Do not treat Next-specific rows as current layout. Run `node scripts/core-closure.mjs` for the per-seed closure and `node scripts/core-closure.mjs --json` for edges, direct signals and type-only imports. Re-run after earlier waves merge; this is not an inventory of their future layout.
 
 The inventory below is historical. Current seeds include the core-owned task file engine, SQLite runs, event stream, scheduler, calendar, and the PTY peer. UI adapters still supply existing integration and path dependencies. Briefing has since been deleted; its rows are omitted below.
 

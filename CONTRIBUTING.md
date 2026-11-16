@@ -18,10 +18,11 @@ See [`docs/architecture/plugins.md`](docs/architecture/plugins.md) for the plugi
 
 ## Source layout
 
-The root npm workspaces include `apps/ui` (Next dashboard), `apps/desktop`
-(Tauri shell and staging), `packages/mcp`, `packages/shared` and `packages/qa`.
-Server domains live in `apps/core`. Runtime content such as `notes/` and `tasks/`
-stays outside these packages. The old MCP launcher remains for synced client configs.
+The root npm workspaces include `apps/ui` (Vite dashboard), `apps/core`
+(HTTP server), `apps/desktop` (Tauri shell and staging), `packages/mcp`,
+`packages/shared` and `packages/qa`. Runtime content such as `notes/` and
+`tasks/` stays outside these packages. The old MCP launcher remains for synced
+client configs.
 
 Install from the repo root with `npm install`, or use `npm ci` when a root
 `package-lock.json` is present. Do not install the core MCP package separately.

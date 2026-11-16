@@ -80,10 +80,10 @@ the [Fork Workflow](../contributing/fork-workflow.md) guide):
 These call the CLI action runner, which is also usable directly:
 
 ```bash
-cd dashboard
-npx tsx scripts/run-action.ts validate                 # repo integrity checks
-npx tsx scripts/run-action.ts sync                     # skills + agents + MCP + persona → tools
-npx tsx scripts/run-action.ts update_and_sync --push   # full origin update + sync
+cd apps/ui
+npx tsx ../core/src/scripts/run-action.ts validate                 # repo integrity checks
+npx tsx ../core/src/scripts/run-action.ts sync                     # skills + agents + MCP + persona → tools
+npx tsx ../core/src/scripts/run-action.ts update_and_sync --push   # full origin update + sync
 ```
 
 ## Dashboard Lifecycle Scripts
@@ -100,14 +100,13 @@ The dashboard owns most operational scripts. They handle tasks such as:
 
 Prefer root commands or dashboard UI actions unless you are debugging a specific script.
 
-Useful dashboard-only scripts (`npm run <name> --prefix dashboard`):
+Useful dashboard-only scripts (`npm run <name> -w apps/ui`):
 
 | Command | Purpose |
 | ------- | ------- |
 | `test:watch` | Vitest in watch mode, with desktop and content-dir env scrubbed |
 | `test:e2e`, `test:e2e:ui` | Playwright journeys (`PLAYWRIGHT_VIDEO=1` records them) |
 | `check:contrast` | WCAG contrast check across theme presets |
-| `check:dynamic-routes` | Fail if a content route would be prerendered at build time |
 | `icons:pwa`, `build:seasonal-icons` | Regenerate Shift Dock mark rasters, and the seasonal icon subset |
 
 ## In-Process Action Catalog
