@@ -60,11 +60,13 @@ See [Sharing](../guides/sharing.md) for the full workflow, security model, and t
 | Remove        | `DELETE /api/repos/<name>`              | Select individual or visible local repos and confirm the list before permanently deleting their folders, including local work. Remote repositories are untouched; the current DevHub checkout is protected. |
 | Open          | `POST /api/repos/<name>/open`           | Cursor CLI when available. Optional `{ notePath }` opens a linked note as a persistent Markdown working copy alongside the repo (see [Cursor note working copies](../architecture/notes-system.md#cursor-note-working-copies)). Optional `{ filePath, commit? }` opens a working-tree file or a historical revision materialized beside the repo. Optional `{ worktree }` (absolute path or branch) opens that linked worktree instead of the main checkout — use it when an agent run's code lives under `<repos-dir>/.devhub-worktrees/<repo>/`. |
 | Open PR       | `GET /api/repos/<name>/pr`              | When `gh` is authenticated and the checkout is on a feature branch, shows a link to the open PR for that head branch plus rolled-up CI checks (`passing` / `failing` / `pending`). Skipped on the repo's default branch. Fetch is deferred until the card is near the viewport so large repo lists do not hammer `gh`. |
-| Open Git      | `RepoGitWorkspace` on the card          | Full in-dashboard git UI (changes, branches, stash, history, conflicts, blame). Same component as the top-bar warning control for the DevHub checkout. |
+| Open Git      | `RepoGitWorkspace` on the card          | Full in-dashboard git UI (changes, branches, stash, history, conflicts, blame). Same component as the Git hub (`/git`) and the top-bar warning control for the DevHub checkout. |
 | GitKraken     | `POST /api/repos/<name>/open-gitkraken` | When `GET /api/repos/apps` reports `gitkraken: true`.                                                                                                  |
 | Compose       | `POST /api/repos/<name>/compose-up`     | `docker compose up -d` when the repo has a compose file and Docker is available.                                                                       |
 
 Click a local card to open `/repos/<name>` — the [work hub](../architecture/dashboard.md#repo-work-hub) for that clone.
+
+For git across every clone at once, use the sidebar **Git** page (`/git`): a rail of branch, dirty, conflict and ahead/behind state, plus the same workspace for the selected repo. See [Dashboard — Git hub](../architecture/dashboard.md#git-hub-git).
 
 Repo Learning (`?learn=<name>` or the **Learn** action) only resolves repos from this scan directory. See [Repo Learning](../guides/repo-learning.md).
 

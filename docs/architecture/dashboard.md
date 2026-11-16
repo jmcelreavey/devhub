@@ -15,25 +15,24 @@ related:
 
 The dashboard is the main DevHub interface, with pages for tasks, notes, skills, actions, status, and setup.
 
-The React UI and existing route adapters live in `apps/ui`; server domains and the core HTTP server live in `apps/core/src`, with shared contracts and filesystem modules in `packages/shared`. The desktop shell is in `apps/desktop` and the MCP server is in `packages/mcp`. Content roots such as `notes/` and `tasks/` have not moved.
+The React UI lives in `apps/ui` (Vite). Server domains and the core HTTP server live in `apps/core`. Shared contracts and filesystem modules live in `packages/shared`. The desktop shell is in `apps/desktop` and the MCP server is in `packages/mcp`. Content roots such as `notes/` and `tasks/` stay outside those packages.
 
-The core/Vite checkout is still opt-in: `DEVHUB_CORE_SERVER=1 npm run dev` supervises Vite, core and the terminal. Vite listens on 1437 and proxies `/api` to a loopback core listener; the terminal uses 1439. The core server can serve built UI assets from `apps/ui/dist` on the same origin, after its API routes. See `apps/core/src/http/BLOCKED.md` for routes that still return 501.
+`npm run dev` from the repo root supervises Vite, core and the terminal. An unsupervised checkout listens on 1437 and proxies `/api` to a loopback core listener; the terminal uses 1439 and HTTP MCP uses 1440. The packaged desktop app and shell-supervised Attach use 1337 / 1339 / 1340. Existing `PORT`, `TERMINAL_PORT` and `DEVHUB_MCP_HTTP_PORT` overrides take precedence. Core sets `DEVHUB_CORE_SERVER=1` itself and can serve built UI assets from `apps/ui/dist` (or `ui/dist` under a staged resource root) on the same origin, after its API routes. The server only binds to loopback.
 
-For a staged core, set `DEVHUB_CORE_SERVER=1`, `DEVHUB_RESOURCE_ROOT` to the read-only resource directory and `DEVHUB_APP_DATA` to a writable directory outside it. The Vite output defaults to `ui/dist` under the resource root; set `DEVHUB_UI_DIST` to use a different location. A checkout defaults both roots to the checkout and serves `apps/ui/dist`. The server only binds to loopback. Route ownership is generated with `scripts/gen-core-routes.mjs`, so startup does not need Git or source files.
-
-The default `npm run dev`, `npm run build` and desktop staging still use Next. The core/Vite production cutover and desktop candidate are not complete; `DEVHUB_DESKTOP_VITE_CANDIDATE=1` is rejected by staging. Do not treat a Next build or a browser WebKit run as proof of the new desktop layout.
+For a staged payload, set `DEVHUB_RESOURCE_ROOT` to the read-only resource directory and `DEVHUB_APP_DATA` to a writable directory outside it. A checkout defaults both roots to the checkout. Route ownership is generated with `scripts/gen-core-routes.mjs`, so startup does not need Git or source files.
 
 ## Build and target checks
 
-From the repo root, `npm run build` currently builds the Next UI. `npm run desktop:build` stages that server and builds the native bundle; `npm run desktop:verify` checks the staged resources, and `npm run desktop:selftest` checks startup, authentication and a file round-trip. The WSL payload and Linux builder use the same desktop staging pipeline under `apps/desktop/scripts/`.
+From the repo root, `npm run build` builds the Vite UI. `npm run desktop:build` stages the core server and Vite assets, then builds the native bundle; `npm run desktop:verify` checks the staged resources, and `npm run desktop:selftest` checks startup, authentication and a file round-trip. The WSL payload and Linux builder use the same desktop staging pipeline under `apps/desktop/scripts/`.
 
-The final core/Vite build must stage core with the UI assets, preserve the `server.js` sidecar entry and health handshake, and pass the self-test against that staged layout. Until that pipeline and the core routes are ready, target results for it are unverified. The disposable-clone procedures and results template are in [Desktop target checks](../../scripts/targets/README.md).
+Desktop staging must preserve the `server.js` sidecar entry and health handshake, then pass the self-test against that staged layout. The disposable-clone procedures and results template are in [Desktop target checks](../../scripts/targets/README.md).
 
 ## What The Dashboard Provides
 
 | Area         | Purpose                                                                                                     |
 | ------------ | ----------------------------------------------------------------------------------------------------------- |
 | Work | Home screen for tasks, Jira and history |
+| Git | Cross-repo git hub (`/git`) — every local clone's branch, dirty/conflict/ahead/behind state, plus the full git workspace for the selected repo |
 | Notifications | Updates needing attention, shown by the top-bar bell with a count badge |
 | Notes        | BlockNote editing, file tree, folder-scoped master checklists, optional OpenAI-compatible in-editor AI      |
 | Docs         | Read-first docs site with article view, TOC, backlinks, search, Mermaid, and BlockNote edit mode            |
@@ -41,11 +40,10 @@ The final core/Vite build must stage core with the UI assets, preserve the `serv
 | Agent skills | Shared skill viewing, creation, sync, and collection (`/skills`, linked from Settings)                      |
 | Actions      | Safe script runner for maintenance tasks                                                                    |
 | Settings     | Health checks for repo, services, MCP, sync health, merge conflicts, and network access (`/status`)         |
-| Agents       | Paseo workspace: chats, usage, connection (`/agents`)                                                       |
+| Agents       | Paseo workspace: chats, usage, connection (`/agents`). Palette / Settings, not a core sidebar row |
 | Setup        | Environment and integration configuration                                                                   |
 | Repos        | Sibling git checkout discovery, per-repo **work hub**, GitHub clone/search, Cursor/GitKraken/CLI launch, compose-up, Repo Learning, and owned-repo radar (`?view=owned`) |
 | Databases    | In-app client for PostgreSQL, MongoDB, and SQLite (`/db`) — see [Database client](database-client.md)       |
-| Integrations | Calendar, Jira, Datadog, GitHub and Slack |
 | Editor       | Selection chat beside a diff, plus Cursor/VS Code pairing (`/editor`). See [Editor](../guides/editor.md) |
 | Workflows    | Durable checks, reviews and publication proposals (Storyboard task panel → Evidence). See [Task checks](../guides/task-checks-and-reviews.md) |
 
@@ -73,7 +71,7 @@ Notes, search and the command palette have their own clips in [Notes system](not
 
 ## Navigation
 
-The sidebar is driven by `packages/shared/ui-lib/navigation/nav.ts` (`NAV_ITEMS`), grouped into **Workspace**, **Library**, **Tools** (the `infra` group id), and **System**. Integration-gated items stay hidden until `GET /api/setup/status` reports the matching flag. Plugin destinations (e.g. Ops) merge in via `groupSidebarNav`.
+The sidebar is driven by `packages/shared/ui-lib/navigation/nav.ts` (`NAV_ITEMS`), grouped into **Workspace**, **Library**, **Tools** (the `infra` group id), and **System**. Core contributes six rows. Integration-gated and plugin destinations stay hidden until `GET /api/setup/status` reports the matching flag; plugins merge in via `groupSidebarNav`.
 
 **Work** (`/work`) is the home screen. QA, Review and Skills keep their existing destinations. Notifications live on the top-bar bell (badge + count); there is no dedicated page — `/notifications` and `/briefing` redirect to `/work`.
 
@@ -81,22 +79,16 @@ Coding chats live on **Agents** (`/agents`). There are no sidebar rows that open
 
 | Sidebar    | Route       | Notes                                                                                         |
 | ---------- | ----------- | --------------------------------------------------------------------------------------------- |
-| Storyboard | `/storyboard` | Tasks followed through their notes and agent runs                                           |
-| Tasks      | `/work`     | Tasks + Jira + History tabs (see below). The URL predates the name; ⌘P still finds it as "Work" |
-| PRs        | `/prs`      | Gated on `github`. Tabs: Mine / Review requested / Recently reviewed / Skipped / Worktrees (`?tab=cleanup`) |
-| Calendar   | `/calendar` | Gated on `calendar`                                                                           |
-| Notes      | `/notes`    | Library landing. Top-bar tabs: Notes, Docs, Diagrams, Live links (gated), Radar |
-| Search     | `/search`   | Unified discovery (notes/docs + Recall). Library sidebar slot                                 |
-| Repos      | `/repos`    | Desktop nav only; sibling clones sorted by recent git activity. Click a card for `/repos/<name>` (work hub). Owned radar at `?view=owned` |
-| Ops        | `/ops`      | Tools group; from a plugin (`gate: infra`)                                                    |
-| Datadog    | `/datadog`  | Tools group; gated on `datadog`                                                               |
-| Databases  | `/db`       | Tools group. Desktop nav only, **ungated**. SQLite works with no setup; plugins can add connection providers. See [Database client](database-client.md) |
-| Agents     | `/agents`   | System group. Tabs: Chats / Usage / Connection (old `?view=activity` links open Chats). See [Agents (Paseo)](../guides/paseo-agents.md) |
-| Settings   | `/status`   | System group. Top-bar tabs: Status, Logs (desktop), Actions (desktop), Plugins, Setup. Links under the title: Agent skills, QA lab |
+| Work       | `/work`     | Tasks + Jira + History tabs (see below). The URL predates the name; ⌘P still finds it as "Work" |
+| Repos      | `/repos`    | Sibling clones sorted by recent git activity. Click a card for `/repos/<name>` (work hub). Owned radar at `?view=owned` |
+| Git        | `/git`      | Cross-repo git hub. The row badges how many local clones need attention. See [Git hub](#git-hub-git) |
+| Library    | `/notes`    | Library landing. Top-bar tabs: Notes, Docs, Diagrams, Live links (gated), Radar |
+| Search     | `/search`   | Unified discovery (notes/docs + Recall) |
+| Settings   | `/status`   | Top-bar tabs: Status, Logs (desktop), Actions (desktop), Plugins, Setup. Links under the title: Agent skills, QA lab |
 
 ### Merged destinations
 
-**Tasks** (`/work`) groups “things I owe” in one shell:
+**Work** (`/work`) groups “things I owe” in one shell:
 
 | Tab     | Content                          | API                                              |
 | ------- | -------------------------------- | ------------------------------------------------ |
@@ -110,9 +102,11 @@ body text, Jira key, due date, abandon reason, and linked-entity labels/ids.
 **History** uses the same control for day summaries and links to the **Weekly
 review** (`/review`). Whitespace-separated terms are AND-ed on every tab.
 
-**Library** and **Settings** use `SectionTabs` in the top bar on sibling routes such as `/docs` and `/setup`. Library tabs are **Notes**, **Docs**, **Diagrams**, **Live links** (gated on GitHub), and **Radar**. Search and Databases have sidebar destinations. Research, My Voice and Conventions remain reachable through **⌘P**. The optional Career plugin adds Appraisal and 1:1 to the palette when enabled.
+**Library** and **Settings** use `SectionTabs` in the top bar on sibling routes such as `/docs` and `/setup`. Library tabs are **Notes**, **Docs**, **Diagrams**, **Live links** (gated on GitHub), and **Radar**. Search has its own sidebar row. Research, My Voice and Conventions remain reachable through **⌘P**. The optional Career plugin adds Appraisal and 1:1 to the palette when enabled.
 
-Settings tabs are **Status**, **Logs** (desktop), **Actions** (desktop), **Plugins** and **Setup**. Agent skills and the QA lab are links under the Settings title rather than tabs, because the top-bar strip is already as wide as the bar allows. **Tools** is a sidebar group (id `infra`): Ops comes from the infrastructure plugin, Datadog and Databases from core.
+PRs (`/prs`, gated on GitHub), Calendar (`/calendar`, gated on Calendar) and Storyboard (`/storyboard`) keep their URLs and light the **Work** sidebar row (`parent: "/work"` in `nav.ts`). PRs tabs: Mine / Review requested / Recently reviewed / Skipped / Worktrees (`?tab=cleanup`).
+
+Settings tabs are **Status**, **Logs** (desktop), **Actions** (desktop), **Plugins** and **Setup**. Agent skills and the QA lab are links under the Settings title rather than tabs, because the top-bar strip is already as wide as the bar allows. **Tools** is a sidebar group (id `infra`) that only appears when a plugin contributes a destination (Ops, Datadog). Databases (`/db`) and Agents (`/agents`) stay reachable from ⌘P; `/db` is desktop-oriented.
 
 **Diagrams** (`/diagrams`, Library tab) opens a browse-by-folder landing page — recent diagrams plus folder cards (`lib/diagrams/diagram-browse.ts`). Click a card or recent item to open the tldraw editor at `/diagrams/[...path]`.
 
@@ -134,7 +128,7 @@ After an update, a once-per-version **What's new** panel reads `GET /api/release
 
 ### Legacy routes
 
-Older URLs still work and remain reachable via **⌘P** (`LEGACY_NAV_ITEMS` in `nav.ts`): `/review` (**Weekly review**), `/review/rep` (**Daily rep**), `/qa` (**QA lab**), `/skills` (**Agent skills**), `/recall`, `/radar`, `/learnings`, `/voice`, `/conventions`, `/diagrams`, `/docs`, `/shared`, `/actions`, `/logs`, `/setup`. A page that lost its row names the row it lives under (`parent` in `nav.ts`), so the sidebar still shows where you are: `/review` lights Tasks, `/qa` and `/skills` light Settings. The tab title, workspace tab and ⌘P entry for every page come from the same registry. Library tabs cover `/radar`, `/diagrams`, `/docs`, and `/shared`; the other Library tools stay in the palette. Owned repos live at `/repos?view=owned`; tasks and Jira at `/work`. `/ops` (plugin), `/datadog` and `/db` live under the **Tools** sidebar group.
+Older URLs still work and remain reachable via **⌘P** (`LEGACY_NAV_ITEMS` in `nav.ts`): `/review` (**Weekly review**), `/review/rep` (**Daily rep**), `/qa` (**QA lab**), `/skills` (**Agent skills**), `/agents`, `/prs`, `/calendar`, `/storyboard`, `/recall`, `/radar`, `/learnings`, `/voice`, `/conventions`, `/diagrams`, `/docs`, `/shared`, `/actions`, `/logs`, `/setup`, `/db`. A page that lost its row names the row it lives under (`parent` in `nav.ts`), so the sidebar still shows where you are: `/review` and `/prs` light Work, `/qa` and `/skills` light Settings. The tab title, workspace tab and ⌘P entry for every page come from the same registry. Library tabs cover `/radar`, `/diagrams`, `/docs`, and `/shared`; the other Library tools stay in the palette. Owned repos live at `/repos?view=owned`; tasks and Jira at `/work`. Plugin pages such as `/ops` and `/datadog` appear under **Tools** when that plugin is enabled.
 
 Career exposes `/appraisal`, `/one-on-one` and `/api/appraisal/*` through reviewed runtime aliases and navigation.
 
@@ -323,7 +317,7 @@ See [Capability Radar plan](../archive/capability-radar-plan.md) for scan archit
 
 ## Databases
 
-**Tools → Databases** (`/db`, desktop nav, ungated) is the in-app client for PostgreSQL, MongoDB, and SQLite. Connections come from a local provider (hand-added + discovered `.db` files) and from a plugin `dashboard.connections` module (Infrastructure RDS/Atlas). The MCP `db_*` tools share the same pool and write gate. Full architecture: [Database client](database-client.md).
+**Databases** (`/db`, desktop-oriented, ungated, palette rather than a core sidebar row) is the in-app client for PostgreSQL, MongoDB, and SQLite. Connections come from a local provider (hand-added + discovered `.db` files) and from a plugin `dashboard.connections` module. The MCP `db_*` tools share the same pool and write gate. Full architecture: [Database client](database-client.md).
 
 ## Recall
 
@@ -426,13 +420,13 @@ On the `/repos` list, chips filter **changed**, **unpushed**, and **worktree**. 
 
 ### Git hub (`/git`)
 
-A cross-repo entry point: the left rail lists every clone in the scan directory with branch, ahead/behind, changed-file and conflict counts, last activity, and state filters (*Needs attention*, *Conflicts*, *Changed*, *Behind*, *Unpushed*, *All*). The right pane embeds the same `RepoGitWorkspace` used on `/repos/:name`, so there is one git UI, not two. Rows come from `GET /api/git/overview` — one `git status --porcelain=v1 -z --branch` per repo (not the heavier `/api/repos` card scan), cached 60s with a five-minute backoff for repos whose status times out. The sidebar **Git** row badges the number of repos needing attention.
+A cross-repo entry point: the left rail lists every clone in the scan directory with branch, ahead/behind, changed-file and conflict counts, last activity, and state filters (*Needs attention*, *Conflicts*, *Changed*, *Behind*, *Unpushed*, *All*). The right pane embeds the same `RepoGitWorkspace` used on `/repos/:name`, so there is one git UI, not two. Rows come from `GET /api/git/overview` — one `git status --porcelain=v1 -z --branch` per repo (not the heavier `/api/repos` card scan), cached 60s with a five-minute backoff for repos whose status times out. `?refresh=1` bypasses both caches. The last successful snapshot is also stored in `localStorage` (`devhub:git-hub:overview`) so a reload paints the rail immediately. The sidebar **Git** row badges the number of repos needing attention (conflicts, dirty, behind, unpushed, or a status that failed).
 
-Network operations stream progress: push/pull/fetch answer NDJSON progress frames (git's `--progress` stderr, throttled) followed by a done frame, and the header shows elapsed seconds plus the last line. A client disconnect aborts the process group. SSH commands run with `BatchMode=yes` and a 10s connect timeout so an unknown host key fails fast instead of waiting out the network ceiling.
+Network operations stream progress: push/pull/fetch answer NDJSON progress frames (git's `--progress` stderr, throttled) followed by a done frame, and the header shows elapsed seconds plus the last line. A client disconnect aborts the process group. SSH commands run with `BatchMode=yes` and a 10s connect timeout so an unknown host key fails fast instead of waiting out the network ceiling. An external fetch or checkout also emits a git domain event, so an open workspace refreshes its summary and graph.
 
-Mutations serialize per repository through an in-process FIFO plus a cross-process directory lock (`<git-dir>/devhub-mutation.lock`). A killed child settles within two seconds, the lock wait is bounded at two minutes (warning logged), and a lease older than any legitimate operation is recovered — the lock cannot wedge the dashboard silently.
+Mutations serialize per repository through an in-process FIFO plus a cross-process directory lock (`<git-dir>/devhub-mutation.lock`). A killed child settles within two seconds, the lock wait is bounded at two minutes (warning logged), and a lease is recovered when its owner pid is gone or the lock is older than 15 minutes — the lock cannot wedge the dashboard silently.
 
-Large working trees stay responsive: diffs render 1,200 lines at a time and changed-file lists render 300 rows with a **Show more** row.
+Large working trees stay responsive: diffs render 1,200 lines at a time and changed-file lists render 300 rows with a **Show more** row. Press **`?`** in the workspace for `⌘1`–`⌘8` tab jumps and the other git shortcuts.
 
 ### Repo Git workspace
 

@@ -105,9 +105,11 @@ Docs: [Notes system](../architecture/notes-system.md) · [MCP server](../archite
 
 ![History graph, staging a single hunk, writing a commit message, then branches and worktrees](../assets/demos/git-client.gif)
 
-History graph, staging by file, hunk or line, amend, AI-drafted commit messages, branches, stash, blame, reflog and worktrees. There's a three-way conflict resolver, a rebase planner, cherry-pick and revert, and a range compare. Git hook failures show the hook's own output instead of a vague error. Most of these actions are reachable over MCP too.
+**Git** (`/git`) is the cross-repo hub: every local clone in a rail, filtered by needs-attention / conflicts / changed / behind / unpushed, with the full workspace for the selected repo. Push, pull and fetch show live progress (elapsed seconds plus git's last line) instead of a silent spinner.
 
-Docs: [GitHub integration and the git client](../integrations/github.md)
+Inside a repo: history graph, staging by file, hunk or line, amend, AI-drafted commit messages, branches, stash, blame, reflog and worktrees. There's a three-way conflict resolver, a rebase planner, cherry-pick and revert, and a range compare. Long diffs render in chunks so a large working tree does not freeze the tab. Git hook failures show the hook's own output instead of a vague error. Most of these actions are reachable over MCP too.
+
+Docs: [Dashboard — Git hub](../architecture/dashboard.md#git-hub-git) · [GitHub integration](../integrations/github.md)
 
 ## Databases
 
@@ -221,6 +223,7 @@ The bits that didn't get their own section but earn their keep.
 | | What it does | Docs |
 | --- | --- | --- |
 | **Themes** | Six core palettes, light/dark/system, seasonal Hollow and plugin presets. Graphite Neon's workshop effects and soft mouse follower are on by default, with individual switches. | [Theming](theming.md) |
+| **Notifications** | Top-bar bell with an unread count (red for urgent). PR reviews, failing CI, agent runs needing input, plugin trust and on-call alerts. `/notifications` redirects to Work. | [Dashboard](../architecture/dashboard.md#notifications) |
 | **Focus** | One timer per day. Starting a task stops the last one. | [Dashboard](../architecture/dashboard.md#focus-timer) |
 | **Profiles** | Separate task lists for home and work in one repo, switched per machine. | [Task profiles](task-profiles.md) |
 | **Capture** | `⇧↵` turns a thought, a Slack message or a Datadog alert into a draft task with related notes, PRs and alerts attached. | [Plan loop](plan-loop.md#1-capture-a-draft) |
@@ -268,6 +271,7 @@ The bits that didn't get their own section but earn their keep.
 
 | | What it does | Docs |
 | --- | --- | --- |
+| **Git hub** | Sidebar **Git** (`/git`). Rail of every local clone plus the same workspace used from a repo card. | [Dashboard — Git hub](../architecture/dashboard.md#git-hub-git) |
 | **Worktrees** | Implementation and race runs use isolated worktrees. Finished agent-run folders are listed on **PRs → Worktrees**. Task checkouts under `.devhub/checkouts` have a separate Sunday cleanup preset. | [GitHub](../integrations/github.md#finished-worktrees) · [Scheduled jobs](scheduled-jobs.md#weekly-worktree-cleanup) |
 | **Change hints** | The Changes tab nudges you when files that usually change together haven't, and suggests who knows the area, all from the repo's own history. A *why does this exist?* button on a history file launches the commit archaeologist. | [GitHub and git](../integrations/github.md) |
 | **Share a patch** | Publish a git patch or a range diff as a 24-hour, burn-after-reading link. | [Sharing](sharing.md) |
@@ -305,7 +309,7 @@ The three vendored-skill demos below are terminal recordings against a synthetic
 Edit any of those, sync, and every tool gets the change, from the dashboard or from the CLI:
 
 ```bash
-cd dashboard && npx tsx scripts/run-action.ts sync
+cd apps/ui && npx tsx ../core/src/scripts/run-action.ts sync
 ```
 
 ### The learning loop

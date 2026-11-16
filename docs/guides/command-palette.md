@@ -20,7 +20,7 @@ Open it with **⌘P** (Ctrl+P on Linux/Windows), or click the **Search…** box 
 
 ## What It Searches
 
-- Pages, including the ones with no sidebar row (Weekly review, QA lab, Agent skills). Pages that were renamed still answer to their old name: **Work** finds Tasks, **System** finds Settings, **Review** finds Weekly review, **QA** finds QA lab, **Skills** finds Agent skills.
+- Pages, including the ones with no sidebar row (Weekly review, QA lab, Agent skills, Agents, Databases). Pages that were renamed still answer to their old name: **Work** finds Tasks, **System** finds Settings, **Review** finds Weekly review, **QA** finds QA lab, **Skills** finds Agent skills. **Git** finds the cross-repo hub (`/git`).
 - Notes (by title/path).
 - Diagrams (tldraw files in the notes tree).
 - Tasks.
@@ -71,7 +71,7 @@ Common shortcuts include:
 | `⌘⇧C`         | Quick capture (task, note, or learning)         |
 | `⌘\`          | Toggle sidebar                                  |
 | `⌘1`–`⌘9`     | Jump to workspace tab                           |
-| `g h`         | Go to Today                                     |
+| `g h`         | Go to Work (home)                               |
 | `g w`         | Go to Tasks                                     |
 | `g t` / `g j` | Go to Tasks → Tasks / Jira                      |
 | `g p`         | Go to PRs                                       |
