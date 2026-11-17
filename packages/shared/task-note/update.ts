@@ -47,7 +47,7 @@ export interface UpdateTaskNoteResult {
 }
 
 export function normalizeTaskNotePath(raw: string): string {
-  const notePath = raw.trim().replace(/^\/+/, "").replace(/\.json$/, "");
+  const notePath = raw.trim().replace(/^\/+/, "").replace(/\.(?:json|md)$/, "");
   if (!isTaskNotePath(notePath) || notePath.includes("..")) {
     throw new TaskNoteOpError("notePath must be a task note, e.g. task-notes/2026-10-07-<task id>");
   }

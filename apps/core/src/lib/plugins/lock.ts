@@ -4,6 +4,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { tryAcquireProcessDirectoryLock } from "../process-lock";
 import { ensureSecureDir } from "./runtime";
 import { assertSafePath } from "./filesystem";
@@ -33,31 +34,34 @@ export async function withPluginPathsLock<T>(paths: Pick<PluginPaths, "pluginHom
   return take(0);
 }
 
-async function acquire(pluginHome: string, waitMs: number): Promise<() => void> {
+async function acquire(pluginHome: string, waitMs: number, signal?: AbortSignal, onWait?: () => Promise<void>): Promise<() => void> {
   const dir = path.join(pluginHome, "locks");
   assertSafePath(pluginHome, dir);
   ensureSecureDir(pluginHome);
   ensureSecureDir(dir);
   const file = path.join(dir, "mutation.lock");
   const started = Date.now();
+  let queued = false;
   for (;;) {
+    signal?.throwIfAborted();
     assertSafePath(pluginHome, file);
     const release = tryAcquireProcessDirectoryLock(file);
     if (release) return release;
+    if (!queued && onWait) { queued = true; await onWait(); }
     if (Date.now() - started > waitMs) throw new PluginBusyError();
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await delay(POLL_MS, undefined, { signal });
   }
 }
 
 export async function withPluginMutationLock<T>(
   pluginHome: string,
   fn: () => Promise<T>,
-  opts: { waitMs?: number } = {},
+  opts: { waitMs?: number; signal?: AbortSignal; onWait?: () => Promise<void> } = {},
 ): Promise<T> {
   const key = path.resolve(pluginHome);
   const owned = held.getStore();
   if (owned?.get(key)?.active) return fn();
-  const release = await acquire(key, opts.waitMs ?? WAIT_LIMIT_MS);
+  const release = await acquire(key, opts.waitMs ?? WAIT_LIMIT_MS, opts.signal, opts.onWait);
   const lease: Lease = { active: true };
   const scope = new Map(owned);
   scope.set(key, lease);

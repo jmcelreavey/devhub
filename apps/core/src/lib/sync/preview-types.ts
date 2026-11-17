@@ -21,4 +21,5 @@ export interface SyncPreviewResult {
   excluded: string[];
   prune: boolean;
   targets: SyncPreviewTarget[];
+  managed?: string[];
 }

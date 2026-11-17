@@ -151,8 +151,8 @@ function noteRows(tree: TreeNode[] | undefined): PickRow[] {
     for (const node of nodes) {
       if (node.type === "file") {
         if (isDiagramStoragePath(node.path)) continue;
-        const id = node.path.replace(/\.json$/i, "");
-        const title = node.name.replace(/\.json$/i, "");
+        const id = node.path.replace(/\.(?:json|md)$/i, "");
+        const title = node.name.replace(/\.(?:json|md)$/i, "");
         files.push({
           row: {
             id,
@@ -183,8 +183,8 @@ function diagramRows(tree: TreeNode[] | undefined): PickRow[] {
     for (const node of nodes) {
       if (node.type === "file") {
         if (!isDiagramStoragePath(node.path)) continue;
-        const id = node.path.replace(/\.json$/i, "");
-        const title = node.name.replace(/\.json$/i, "");
+        const id = node.path.replace(/\.(?:json|md)$/i, "");
+        const title = node.name.replace(/\.(?:json|md)$/i, "");
         const folder = id.includes("/")
           ? id.split("/").slice(1, -1).join("/") || "Diagrams"
           : "Diagrams";

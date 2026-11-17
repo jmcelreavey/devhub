@@ -1,10 +1,10 @@
 import { pluginThemeAsset } from "../../../../../../../../../packages/shared/actions/plugins";
-import { assertPluginManagement, pluginError, pluginJson, serverPluginContext } from "../../../../../../lib/plugins/http";
+import { assertPluginRuntimeAccess, pluginError, pluginJson, serverPluginContext } from "../../../../../../lib/plugins/http";
 import { runtimeThemeAsset } from "../../../../../../lib/plugins/runtime-themes";
 import { runtimeThemeResponse } from "../../../../../../lib/plugins/runtime-theme-response";
 
 export async function GET(req: Request, context: { params: Promise<{ name: string; preset: string }> }) {
-  const auth = assertPluginManagement(req);
+  const auth = assertPluginRuntimeAccess(req);
   if (!auth.ok) return auth.response;
   try {
     const { name, preset } = await context.params;

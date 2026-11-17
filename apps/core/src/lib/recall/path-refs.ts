@@ -30,7 +30,7 @@ export function refsFromSourcePath(
   sourcePath: string,
   knownRepos: readonly string[],
 ): EntityRef[] {
-  const relPath = sourcePath.replace(/\\/g, "/").replace(/\.json$/, "");
+  const relPath = sourcePath.replace(/\\/g, "/").replace(/\.(?:json|md)$/, "");
   const repos = safeKnownRepos(knownRepos);
 
   const pr = relPath.match(/^pr-reviews\/(.+)-(\d+)$/);

@@ -40,7 +40,7 @@ export function RuntimeSlotView({ entry, context, onClose }: { entry: SlotEntry;
   }, [scope, attempt]);
   if (error) return <FetchError bare message={error} onRetry={() => { setError(null); setHtml(null); setAttempt((n) => n + 1); }} />;
   if (html === null) return <div aria-label={`Loading ${entry.label}`}><SkeletonRows count={3} height={24} /></div>;
-  return <RuntimeFrame title={`${entry.label} (${entry.plugin})`} html={html} routes={entry.routes} request={request} onClose={onClose} />;
+  return <RuntimeFrame title={`${entry.label} (${entry.plugin})`} html={html} routes={entry.routes} request={request} onClose={onClose} autoHeight={context.location === "setup"} />;
 }
 
 export function RuntimeSlots({ context }: { context: SlotContext }) {

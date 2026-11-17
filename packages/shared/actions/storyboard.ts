@@ -248,12 +248,14 @@ export const storyboardModelTiersSet = defineAction<typeof storyboardModelTiersS
 });
 
 export const storyboardStartAutoInput = z.object({
+  outputFormat: z.enum(["notes", "webpage"]).optional().describe("Detailed output destination. Notes by default; webpage creates portable HTML, links it from the task note and opens the browser."),
   taskId: z.string(),
   taskDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("The task's day (YYYY-MM-DD), as tasks_list reports it."),
   steps: stepPatches.optional(),
   tiers: tierPatches.optional(),
   pauseAfterPlan: z.boolean().optional().describe("Pause at Plan ready for approval before implementation. Default false."),
   createPr: z.boolean().optional().describe("Open a PR before verification. Default false; verification runs without publishing."),
+  pushToMain: z.boolean().optional().describe("Skip the PR: once review and QA pass, commit the changes and push them straight to the default branch. Only for repos the user ships directly; cannot be combined with createPr."),
   saveAsDefaults: z.boolean().optional(),
 }).meta({ additionalProperties: false });
 export interface StoryboardStartAutoContext {

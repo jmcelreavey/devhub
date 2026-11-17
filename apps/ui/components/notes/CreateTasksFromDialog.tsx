@@ -26,6 +26,7 @@ import { defaultHrefForRef, entityKey, mergeEntityRefs, parseEntityLinksFromMark
 
 const PROJECT_KEY_RE = /^[A-Z][A-Z0-9]+$/;
 const TITLE_PROVIDERS = [
+  { id: "paseo", label: "Paseo default", available: "paseoReady" },
   { id: "cursor-cli", label: "Cursor CLI", available: "cursorAgentInstalled" },
   { id: "chatgpt-cli", label: "ChatGPT CLI", available: "chatgptCliInstalled" },
   { id: "antigravity-cli", label: "Antigravity CLI", available: "antigravityCliInstalled" },

@@ -1,10 +1,12 @@
 ---
-title: Local cloud seams
-description: The opt-in Postgres claim store and paired local-agent transport, checked locally.
+title: Optional storage and transport
+description: Opt-in PostgreSQL request claims and paired local-agent transport.
+order: 11
+icon: Server
 tags: [architecture, storage, agents]
 ---
 
-# Local cloud seams
+# Optional storage and transport
 
 Normal installs still use SQLite and in-process local operations. Nothing here deploys a
 service, creates an account or adds a runtime. Hosted deployment and multi-user auth remain

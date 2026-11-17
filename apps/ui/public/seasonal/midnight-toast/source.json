@@ -1,0 +1,130 @@
+{
+  "generator": "SpriteForge",
+  "provider": "xai",
+  "model": "grok-imagine-image-2.0",
+  "costUsd": 0.12,
+  "sceneAsset": "the-midnight-toast-scene-a6c54c",
+  "markAsset": "the-midnight-toast-mark-2da026",
+  "animatedAsset": "the-midnight-toast-scene-ambient-3ade8a",
+  "sceneRequest": {
+    "kind": "scenery",
+    "prompt": "One elegant miniature New Year mantel clock arrangement on a small dark navy plinth. An ornate rounded midnight-blue clock with a broad brass rim, a simple cream face with tick marks but NO numerals, both hands pointing to midnight. Two small champagne coupes beside it, a gold ribbon and three large decorative brass stars around the base. Deep midnight navy, champagne gold and ivory. Art-deco storybook pixel art, celebratory but restrained, clean silhouette, no skyline, no fireworks, no confetti background, no text. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Intended for a 160 pixel desktop sidebar scene. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "three_quarter",
+    "size": [
+      160,
+      160
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "The Midnight Toast scene",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#101622",
+      "#223047",
+      "#3c4c67",
+      "#6b7895",
+      "#a6afc6",
+      "#e4e7ef",
+      "#fff4d7",
+      "#373025",
+      "#6f5939",
+      "#ab8549",
+      "#d7b56c",
+      "#f0dba3",
+      "#ab8f94",
+      "#765d75",
+      "#435c5a",
+      "#83a59a"
+    ]
+  },
+  "markRequest": {
+    "kind": "prop",
+    "prompt": "A single midnight-blue round clock with a broad champagne-gold rim, ivory face, simple hands pointing straight to midnight and one bright gold four-point star above it. A distinctive New Year app emblem, no numerals, no text, chunky bold readable shapes. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Must remain readable at 32 pixels: very few large simple shapes. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "side",
+    "size": [
+      96,
+      96
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "The Midnight Toast mark",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#101622",
+      "#223047",
+      "#3c4c67",
+      "#6b7895",
+      "#a6afc6",
+      "#e4e7ef",
+      "#fff4d7",
+      "#373025",
+      "#6f5939",
+      "#ab8549",
+      "#d7b56c",
+      "#f0dba3",
+      "#ab8f94",
+      "#765d75",
+      "#435c5a",
+      "#83a59a"
+    ]
+  },
+  "animationRequest": {
+    "base_id": "the-midnight-toast-scene-a6c54c",
+    "name": "The Midnight Toast scene ambient",
+    "mode": "procedural",
+    "provider": "xai",
+    "frames": 24,
+    "hold_ticks": 8,
+    "effects": [
+      {
+        "type": "glow",
+        "sparkles": 4
+      }
+    ],
+    "palette": [
+      "#101622",
+      "#223047",
+      "#3C4C67",
+      "#6B7895",
+      "#A6AFC6",
+      "#E4E7EF",
+      "#FFF4D7",
+      "#373025",
+      "#6F5939",
+      "#AB8549",
+      "#D7B56C",
+      "#F0DBA3",
+      "#AB8F94",
+      "#765D75",
+      "#435C5A",
+      "#83A59A",
+      "#C19548",
+      "#DDC17E",
+      "#A27732"
+    ]
+  },
+  "frameSize": [
+    192,
+    192
+  ],
+  "frameCount": 24,
+  "durationMs": 3192,
+  "loopScore": 85,
+  "stripRepeatsFirstFrame": true,
+  "export": {
+    "baseOffset": [
+      16,
+      16
+    ],
+    "pointerSize": [
+      32,
+      32
+    ],
+    "pointerHotspot": [
+      16,
+      16
+    ]
+  }
+}

@@ -57,8 +57,13 @@ export const GET = withErrorHandler<[request: Request]>(async (request) => {
 async function readCounts(profile: string, scope: ReturnType<typeof sidebarCounts.input.parse>["scope"]) {
   const cached = getSidebarCountsCache(profile);
   if (scope === "external") {
-    await refreshRemote(profile);
-    return taskProfileConflict(profile) ?? Response.json({ ok: true });
+    // A nudge, not a read: Jira and GitHub take ten seconds or more, and the
+    // board event tells the page when the counts changed. Waiting here held
+    // one of the browser's six connections for that whole time, every minute.
+    const conflict = taskProfileConflict(profile);
+    if (conflict) return conflict;
+    void refreshRemote(profile).catch((error: unknown) => console.warn("[sidebar] remote counts refresh failed", error));
+    return Response.json({ ok: true, started: true });
   }
   if (scope !== "local" && cached && Date.now() - cached.ts < SIDEBAR_COUNTS_TTL_MS) {
     return Response.json(cached.data);
@@ -97,7 +102,7 @@ async function readCounts(profile: string, scope: ReturnType<typeof sidebarCount
   const openTickets = tickets.status === "fulfilled" ? ticketList.length : cached?.data.tickets ?? 0;
   const reviewsRequested = reviews.length;
 
-  let staleShares = 0;
+  let staleShares: number;
   try {
     staleShares = countStaleShares();
   } catch {

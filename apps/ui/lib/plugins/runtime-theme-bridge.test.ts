@@ -45,15 +45,12 @@ describe("runtime theme browser boundary", () => {
     expect(() => parseRuntimeThemes([{ ...theme, css: "body{display:none}" }])).toThrow();
   });
 
-  it("uses only declared, revision-scoped Hollow mark assets before first paint", () => {
+  it("resolves only declared, revision-scoped Hollow plugin assets", () => {
     const hollow = publicRuntimeThemeSchema.parse({ ...theme, id: "hollow", logo: { path: "dark.png", sha256: "c".repeat(64) }, images: [{ id: "brand-light", asset: { path: "light.png", sha256: "d".repeat(64) } }] });
     const dark = hollowBrandAssetUrl(hollow, "dark");
     const light = hollowBrandAssetUrl(hollow, "light");
     expect(dark).toContain("asset=logo");
     expect(light).toContain("asset=image%3Abrand-light");
-    const css = runtimeThemeCss([hollow]);
-    expect(css).toContain(`data-theme="dark"]{${Object.entries(hollow.dark).map(([token, colour]) => `--${token}:${colour};`).join("")}--hollow-brand-image:url("${dark}");`);
-    expect(css).toContain(`--hollow-brand-image:url("${light}");`);
     expect(hollowBrandAssetUrl({ ...hollow, images: [] }, "light")).toBe(dark);
     expect(hollowBrandAssetUrl(theme, "light")).toBeUndefined();
   });

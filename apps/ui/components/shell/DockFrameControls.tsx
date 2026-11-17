@@ -22,10 +22,12 @@ export function DockFrameControls({
   frame,
   onSplit,
   onPopOut,
+  iconSize = 12,
 }: {
   frame: DockFrame;
   onSplit?: () => void;
   onPopOut?: () => void;
+  iconSize?: number;
 }) {
   return (
     <div className="dock-frame-controls">
@@ -38,7 +40,7 @@ export function DockFrameControls({
             aria-pressed={frame === "split"}
             onClick={onSplit}
           >
-            <Columns2 size={12} aria-hidden />
+            <Columns2 size={iconSize} aria-hidden />
           </button>
         </HoverTip>
       ) : null}
@@ -51,7 +53,7 @@ export function DockFrameControls({
             aria-pressed={frame === "popout"}
             onClick={onPopOut}
           >
-            <PictureInPicture2 size={12} aria-hidden />
+            <PictureInPicture2 size={iconSize} aria-hidden />
           </button>
         </HoverTip>
       ) : null}

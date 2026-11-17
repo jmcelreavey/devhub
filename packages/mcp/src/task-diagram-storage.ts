@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { existingNoteFilePath } from "../../shared/vault/note-codec.ts";
 import { randomUUID } from "node:crypto";
 import { NotesStorage } from "./storage.ts";
 import { createFileContentStorage } from "../../shared/storage/file-content.ts";
@@ -48,7 +49,7 @@ export class TasksStorage {
   resolveNotePath(task: Task, date: string): string {
     return resolveStoredTaskNotes(task, date, {
       readTask: (_sourceDate, id) => readItems(this.dir).find((item) => item.id === id || item.legacyIds?.includes(id)),
-      noteExists: (notePath) => fs.existsSync(path.join(this.notesDir, `${notePath}.json`)),
+      noteExists: (notePath) => fs.existsSync(path.join(this.notesDir, existingNoteFilePath(this.notesDir, notePath))),
     }).notePath;
   }
 

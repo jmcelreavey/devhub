@@ -9,9 +9,9 @@ metadata:
 
 ## Overview
 
-On this machine, **localhost:1337 is the packaged desktop app** (`next start`
-from `/Applications/DevHub.app`), not `npm run dev`. Checkout edits will not
-appear there. Testing a UI fix against 1337 is testing production.
+On this machine, **localhost:1337 is the packaged desktop app** from
+`/Applications/DevHub.app`. The checkout runs a separate core server and Vite
+dashboard, normally on 1437. Checkout edits do not update the packaged app.
 
 ## When To Use
 
@@ -27,28 +27,34 @@ appear there. Testing a UI fix against 1337 is testing production.
    ```bash
    lsof -nP -iTCP:1337 -sTCP:LISTEN
    # packaged: cwd is /Applications/DevHub.app/Contents/Resources/server
-   # webpack: cwd is this checkout's apps/ui/, argv includes run-next-with-env.ts dev
+   # checkout: scripts/dev.mjs supervises core, Vite and the terminal
    ```
 
-3. Start webpack on a **free** port (1337 is usually taken). Example:
+3. From the repo root, start a checkout on **free** dashboard, terminal and MCP
+   ports. Prefer a new DevHub terminal tab when its MCP is connected. Example:
 
    ```bash
-   cd dashboard && DEVHUB_SCHEDULER=0 NEXT_PUBLIC_TERMINAL_PORT=1343 PORT=1342 npx tsx scripts/run-next-with-env.ts dev --port 1342 --hostname 127.0.0.1
+   PORT=1567 TERMINAL_PORT=1569 DEVHUB_MCP_HTTP_PORT=1570 DEVHUB_SCHEDULER=0 DEVHUB_STORYBOARD_AUTO=0 DEVHUB_MCP_HTTP=0 DEVHUB_PHONE_AUTOSTART=0 npm run dev
    ```
 
-   Then verify against that origin. Cold compile can take ~30s.
-   `DEVHUB_SCHEDULER=0` is not optional: it keeps scheduled jobs, auto PR review
-   and the MCP advertisement with the packaged app, so agents keep working
-   against 1337 while you test. `.claude/launch.json` (`dashboard-dev-1342`)
-   already sets it.
+   Wait for core and Vite to be ready, then verify against that origin. Keep
+   scheduled jobs, task auto mode and MCP advertisement off in secondary review servers.
+   `DEVHUB_PHONE_AUTOSTART=0` leaves the saved phone gateway with its current
+   owner; omit it only when deliberately testing phone access.
 4. **Do not kill 1337** unless the user asks — that process is the daily driver.
-5. To get a checkout fix into the packaged app: **View → Rebuild Dashboard…**
-   (or attach the shell to the webpack origin). Reopen does not rebuild.
+   Stop or restart only the review server you started. Core changes need a
+   restart; Vite reloads UI changes.
+5. Check the rendered page, navigation, failed requests and browser errors at
+   desktop and phone widths. If Vite updates obscure a route problem, compare
+   a production build on another free port using `npm run start`. Keep review
+   assets outside the checkout and point `DEVHUB_UI_DIST` at that directory.
+6. For phone access, test full app startup through the paired HTTPS origin.
+   A successful API probe alone does not prove the app can finish loading.
+   Keep temporary pairing credentials private and remove them after review.
 
 ## Rules
 
-- `npm run dev`'s *default* port is 1337. That is not who is listening when
-  DevHub.app is open.
+- Check port ownership rather than assuming that a running server uses this
+  checkout. Leave other sessions' servers and the installed app running.
 - A working page on 1337 does not mean your working-tree change shipped.
-- Packaged `next start` has no webpack HMR. Reloading 1337 will not pick up
-  files you just edited in this checkout.
+- Reloading or reopening the packaged app does not rebuild checkout changes.

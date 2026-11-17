@@ -80,7 +80,7 @@ export const capabilityJourneyList = defineAction<typeof capabilityJourneyListIn
   handler: (input, context) => context.execute(input),
 });
 
-export const capabilityExplainInput = z.object({ deltaId: z.string().trim().min(1, "deltaId required"), refresh: z.boolean().optional() });
+export const capabilityExplainInput = z.object({ deltaId: z.string().trim().min(1, "deltaId required"), refresh: z.boolean().optional(), scope: z.enum(["owned", "all"]).optional() });
 export const capabilityExplain = defineAction<typeof capabilityExplainInput, CapabilityContext<z.output<typeof capabilityExplainInput>>, unknown>({
   input: capabilityExplainInput,
   http: { method: "POST", path: "/api/capability/explain" },

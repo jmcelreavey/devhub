@@ -6,7 +6,7 @@ import { loadRuntime, type LoadedRuntime } from "./runtime-host";
 import { rows } from "./views";
 import { readManifest } from "./manifest";
 import { expandHome } from "./registry";
-import { assertPluginManagement, pluginError, pluginJson, readJson, serverPluginContext } from "./http";
+import { assertPluginRuntimeAccess, pluginError, pluginJson, readJson, serverPluginContext } from "./http";
 import { invokeRuntime } from "./runtime-host";
 import { runtimeResponse } from "./runtime-response";
 
@@ -28,7 +28,7 @@ const responseSchema = z.object({
 
 /** Serve JSON aliases in the original request, retaining its origin and HTTP contract. */
 export async function handleRuntimeAlias(req: Request, ctx = serverPluginContext()) {
-  const auth = assertPluginManagement(req);
+  const auth = assertPluginRuntimeAccess(req);
   if (!auth.ok) return auth.response;
   try {
     const resolved = resolveRuntimeAlias(ctx, new URL(req.url).pathname, req.method);

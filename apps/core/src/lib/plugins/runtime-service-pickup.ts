@@ -1,3 +1,4 @@
+import { existingNoteFilePath } from "../../../../../packages/shared/vault/note-codec";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,10 +35,10 @@ export async function servicePickupOperation(request: ServicePickupRequest | Ser
     const root = fs.existsSync(configured) ? fs.realpathSync(configured) : path.resolve(configured);
     const safeNote = (candidate: string) => {
       const notePath = normalizeTaskNotePath(candidate);
-      assertSafePath(root, path.join(root, notePath + ".json"));
+      assertSafePath(root, path.join(root, existingNoteFilePath(root, notePath)));
       return notePath;
     };
-    const resolved = resolveStoredTaskNotes(task, task.startDate, { readTask: (_date, id) => findTask(directory, id) ?? undefined, noteExists: (candidate) => fs.existsSync(path.join(root, safeNote(candidate) + ".json")) });
+    const resolved = resolveStoredTaskNotes(task, task.startDate, { readTask: (_date, id) => findTask(directory, id) ?? undefined, noteExists: (candidate) => fs.existsSync(path.join(root, existingNoteFilePath(root, safeNote(candidate)))) });
     const notePath = safeNote(resolved.notePath);
     const storage = new NotesStorage(root);
     const existing = storage.read(notePath);

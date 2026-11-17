@@ -214,19 +214,25 @@ export function StashPanel({
           {stashes.length} stash{stashes.length === 1 ? "" : "es"}
         </span>
       </div>
-      <RepoSplit
-        className="repo-git-changes-split"
-        primaryFr={listFr}
-        onPrimaryFrChange={setListFr}
-        minPrimaryFr={0.22}
-        maxPrimaryFr={0.62}
-        handleLabel="Resize stash list and diff"
-        primary={
-          <div className="repo-git-file-cols">
-            {stashes.length === 0 ? (
-              <div className="repo-git-empty">No stashes — save a named WIP when you need a clean tree.</div>
-            ) : (
-              stashes.map((s) => (
+      {stashes.length === 0 ? (
+        <div className="repo-git-empty">
+          <Download size={18} className="text-text-subtle" />
+          <div>No stashes</div>
+          <div style={{ color: "var(--text-subtle)", fontSize: 11 }}>
+            Save a named WIP when you need to set work aside for a clean tree.
+          </div>
+        </div>
+      ) : (
+        <RepoSplit
+          className="repo-git-changes-split"
+          primaryFr={listFr}
+          onPrimaryFrChange={setListFr}
+          minPrimaryFr={0.22}
+          maxPrimaryFr={0.62}
+          handleLabel="Resize stash list and diff"
+          primary={
+            <div className="repo-git-file-cols">
+              {stashes.map((s) => (
                 <div key={s.ref} className="repo-git-stash-row" data-active={selected === s.ref || undefined}>
                   <button type="button" className="repo-git-stash-main" onClick={() => setSelected(s.ref)}>
                     <span className="font-mono text-accent">{s.ref}</span>
@@ -247,44 +253,44 @@ export function StashPanel({
                     </IconBtn>
                   </div>
                 </div>
-              ))
-            )}
-          </div>
-        }
-        secondary={
-          <div className="repo-git-diff-pane">
-            <div className="repo-git-diff-head">
-              {selected ? (
-                <span className="font-mono truncate" title={selectedEntry?.message}>
-                  {selected}
-                  {selectedEntry?.message ? ` · ${selectedEntry.message}` : ""}
-                </span>
-              ) : (
-                <span className="text-text-subtle">Select a stash to preview</span>
-              )}
-              <DiffToolbar
-                mode={contextMode}
-                onModeChange={setContextMode}
-                view={diffView}
-                onViewChange={setDiffView}
-                onMaximize={() => setDiffMaximized(true)}
-                maximizeDisabled={!selected}
-              />
+              ))}
             </div>
-            <div key={selected ?? "none"} className="repo-git-diff-body">
-              {diffLoading ? (
-                <SkeletonRows count={6} height={14} />
-              ) : (
-                <GitDiffView
-                  lines={diffLines}
+          }
+          secondary={
+            <div className="repo-git-diff-pane">
+              <div className="repo-git-diff-head">
+                {selected ? (
+                  <span className="font-mono truncate" title={selectedEntry?.message}>
+                    {selected}
+                    {selectedEntry?.message ? ` · ${selectedEntry.message}` : ""}
+                  </span>
+                ) : (
+                  <span className="text-text-subtle">Select a stash to preview</span>
+                )}
+                <DiffToolbar
+                  mode={contextMode}
+                  onModeChange={setContextMode}
                   view={diffView}
-                  emptyMessage="Empty stash or binary-only changes."
+                  onViewChange={setDiffView}
+                  onMaximize={() => setDiffMaximized(true)}
+                  maximizeDisabled={!selected}
                 />
-              )}
+              </div>
+              <div key={selected ?? "none"} className="repo-git-diff-body">
+                {diffLoading ? (
+                  <SkeletonRows count={6} height={14} />
+                ) : (
+                  <GitDiffView
+                    lines={diffLines}
+                    view={diffView}
+                    emptyMessage="Empty stash or binary-only changes."
+                  />
+                )}
+              </div>
             </div>
-          </div>
-        }
-      />
+          }
+        />
+      )}
       <DiffMaximizeModal
         maximized={diffMaximized}
         canOpen={Boolean(selected)}

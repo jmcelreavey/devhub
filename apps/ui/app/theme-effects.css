@@ -61,61 +61,6 @@
 }
 @keyframes runtime-hollow-creep { from { transform: scale(.12); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes runtime-hollow-slice { 0%, 100% { opacity: 0; } 35%, 65% { opacity: .8; } }
-.hollow-runtime-mark .hollow-mark-light { display: none; }
-:root[data-theme="light"] .hollow-runtime-mark .hollow-mark-dark { display: none; }
-:root[data-theme="light"] .hollow-runtime-mark .hollow-mark-light { display: inline; }
-:root[data-runtime-theme][data-theme-preset="hollow"] {
-  --scrollbar-thumb: color-mix(in srgb, #70423d 85%, transparent);
-  --scrollbar-thumb-hover: #8f554e;
-}
-:root[data-runtime-theme][data-theme="light"][data-theme-preset="hollow"] { --scrollbar-thumb-hover: #55302c; }
-:root[data-runtime-theme][data-theme-preset="hollow"] ::selection { background: var(--accent); color: var(--accent-fg); }
-:root[data-runtime-theme][data-theme-preset="hollow"] .text-accent { color: var(--accent-text); }
-:root[data-runtime-theme][data-theme-preset="hollow"] :is(h1, h2, h3, .page-title, .hub-hero-date) {
-  font-family: "American Typewriter", "Courier New", ui-monospace, monospace;
-  letter-spacing: .015em;
-  font-weight: 500;
-  text-shadow: .3px .5px 1px color-mix(in srgb, var(--text) 20%, transparent);
-}
-:root[data-runtime-theme][data-theme-preset="hollow"] :is(.terminal-wterm, .cm-editor, .monaco-editor, .bn-root) :is(h1, h2, h3, .page-title) {
-  font-family: inherit; letter-spacing: inherit; font-weight: inherit; text-shadow: none;
-}
-:root[data-runtime-theme][data-theme-preset="hollow"] .hollow-whisper {
-  display: block; margin-top: 12px;
-  font-family: "American Typewriter", "Courier New", ui-monospace, monospace;
-  font-size: 12px; line-height: 1.6; letter-spacing: .04em; color: var(--text-subtle);
-}
-:root[data-runtime-theme][data-theme-preset="hollow"] :is(.accent-picker-pop, .focus-popover, .context-menu, [role="menu"], [role="dialog"], .command-palette, .toast) {
-  background-color: var(--bg-elevated); backdrop-filter: none; opacity: 1; animation: none;
-}
-:root[data-runtime-theme][data-theme-preset="hollow"] .toast { border-color: var(--border); font-family: var(--font-mono); box-shadow: var(--shadow-toast); }
-:root[data-runtime-theme][data-theme-preset="hollow"] .accent-picker-pop:not(.hub-profile-pop) { width: 320px; max-width: calc(100vw - 24px); }
-:root[data-runtime-theme][data-theme-preset="hollow"] .accent-picker-pop [role="menuitem"] { text-align: left; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .toast-error { border-color: var(--danger); }
-:root[data-runtime-theme][data-theme-preset="hollow"] .toast-success { border-color: var(--success); }
-:root[data-runtime-theme][data-theme-preset="hollow"] .skeleton { animation: none; background: linear-gradient(110deg, var(--bg-elevated), var(--bg-overlay), var(--bg-elevated)); }
-:root[data-runtime-theme][data-theme-preset="hollow"] :is(.boot-logo, .boot-ring) { display: none !important; animation: none; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .theme-brand-image { content: var(--hollow-brand-image); object-fit: contain; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .boot-mark { width: 112px; height: 112px; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .boot-mark::before {
-  content: ""; position: absolute; inset: 16px;
-  background: var(--hollow-brand-image, url("/brand-mark-dark.svg?v=6")) center / contain no-repeat;
-}
-:root[data-runtime-theme][data-theme-preset="hollow"] .boot-mark .theme-boot-mark { display: none; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .page-loading .page-header { min-height: 80px; justify-content: center; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .page-loading .page-header > .skeleton { display: none; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .page-loading .page-header::before {
-  content: ""; display: block; width: 80px; height: 80px; flex: none;
-  background: var(--hollow-brand-image) center / contain no-repeat;
-}
-:root[data-runtime-theme][data-theme-preset="hollow"] .inline-loading::before {
-  content: ""; display: block; width: 40px; height: 40px;
-  background: var(--hollow-brand-image) center / contain no-repeat;
-}
-:root[data-runtime-theme][data-theme-preset="hollow"] :is(.page-loading, .inline-loading) .stagger-children > * { animation: none; opacity: 1; transform: none; }
-:root[data-runtime-theme][data-theme-preset="hollow"] :is(.boot-screen, .boot-bar > i) { animation: none; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .boot-line-default { display: none; }
-:root[data-runtime-theme][data-theme-preset="hollow"] .boot-line-hollow { display: inline; }
 .theme-mark-stroke { fill: none; stroke: var(--accent-text, var(--accent)); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .theme-mark-heart { fill: var(--accent-text, var(--accent)); transform-origin: center; }
 :root[data-theme-fx-master] .theme-boot-mark { position: absolute; inset: 20px; width: 80px; height: 80px; }
@@ -166,6 +111,17 @@
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :root[data-theme-fx-motion="on"][data-theme-fx-cursor="on"] body:not([data-motion="off"]) .theme-cursor-follower:not([hidden]) { display: block; }
 }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-theme-fx-motion="on"][data-theme-fx-cursor="on"] body:not([data-motion="off"]) [data-theme-cursor-target] {
+    cursor: url("/theme-pointer.svg") 4 4, auto !important;
+  }
+  :root[data-seasonal-ambiance][data-theme-fx-motion="on"][data-theme-fx-cursor="on"] body:not([data-motion="off"]) [data-theme-cursor-target] {
+    cursor: var(--seasonal-pointer) 16 16, auto !important;
+  }
+  :root[data-theme-preset="christmas"][data-theme-fx-motion="on"][data-theme-fx-cursor="on"] body:not([data-motion="off"]) [data-theme-cursor-target] {
+    cursor: url("/christmas/cursor-snowflake.svg") 14 14, auto !important;
+  }
+}
 :root[data-theme-fx-master="off"] :is(.task-check-pulse, .boot-bar > i, .boot-ring, .skeleton::after),
 :root[data-theme-fx-loader="off"] :is(.boot-bar > i, .boot-ring, .skeleton::after),
 :root[data-theme-fx-motion="off"] :is(.boot-bar > i, .boot-ring, .skeleton::after),
@@ -182,3 +138,104 @@
 @keyframes theme-loader-breathe { 0%, 100% { opacity: .45; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
 @keyframes theme-sonar { 0% { opacity: .8; transform: scale(.6); } 100% { opacity: 0; transform: scale(2); } }
 @keyframes theme-unfold { 0%, 100% { opacity: .6; transform: scaleY(.6); } 50% { opacity: 1; transform: scaleY(1); } }
+
+/* Shared seasonal artwork stays in the shell; motion is opt-in and finite. */
+.seasonal-mark { image-rendering: pixelated; }
+:root[data-runtime-theme][data-theme]:is([data-theme-preset="christmas"], [data-theme-preset="hollow"], [data-theme-preset="velvet-warren"], [data-theme-preset="clover-room"], [data-theme-preset="love-letters"], [data-theme-preset="midnight-toast"]) .theme-brand-image { content: var(--seasonal-brand-image); object-fit: contain; image-rendering: pixelated; }
+:root[data-runtime-theme][data-theme]:is([data-theme-preset="christmas"], [data-theme-preset="hollow"], [data-theme-preset="velvet-warren"], [data-theme-preset="clover-room"], [data-theme-preset="love-letters"], [data-theme-preset="midnight-toast"]) .boot-mark::before {
+  content: ""; position: absolute; inset: 16px;
+  background: var(--seasonal-brand-image) center / contain no-repeat; image-rendering: pixelated;
+}
+:root[data-runtime-theme][data-theme]:is([data-theme-preset="christmas"], [data-theme-preset="hollow"], [data-theme-preset="velvet-warren"], [data-theme-preset="clover-room"], [data-theme-preset="love-letters"], [data-theme-preset="midnight-toast"]) .boot-mark .theme-boot-mark { display: none; }
+.seasonal-edge { position: absolute; inset: 0 0 auto; height: 18px; display: flex; justify-content: space-around; overflow: clip; }
+.seasonal-edge > svg { width: 10px; height: 12px; fill: var(--accent-text); opacity: .42; transform: translateY(-3px) rotate(-15deg); }
+.seasonal-edge > svg:nth-child(even) { width: 7px; opacity: .24; transform: translateY(3px) rotate(20deg); }
+.seasonal-edge-embers > svg { fill: #dca273; }
+.seasonal-edge-petals > svg { fill: #bc8bcf; }
+.seasonal-edge-hearts > svg { fill: #c7758f; }
+:root[data-seasonal-ambiance="christmas"] {
+  --seasonal-gold: #d9b66f;
+  --seasonal-gold-light: #fff0c5;
+  --seasonal-cranberry-light: #e37b82;
+  --seasonal-wire: color-mix(in srgb, var(--accent) 35%, var(--bg));
+  --seasonal-snowflake: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.57 10.6l4.1-1.1-1.1-4.1M17.43 18.6l-1.1-4.1 4.1-1.1M6.57 18.6l1.1-4.1-4.1-1.1M20.43 10.6l-4.1-1.1 1.1-4.1'/%3E%3C/g%3E%3C/svg%3E");
+}
+.seasonal-ambiance {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  contain: strict;
+  pointer-events: none;
+  z-index: 200;
+}
+.seasonal-lights {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 24px;
+  display: flex;
+}
+.seasonal-light-drop { position: relative; flex: 1; min-width: 0; height: 20px; }
+.seasonal-light-drop > svg { display: block; width: 100%; height: 14px; overflow: hidden; }
+.seasonal-light-drop path { fill: none; stroke: var(--seasonal-wire); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.seasonal-light {
+  position: absolute;
+  top: 9px;
+  left: calc(50% - 2.5px);
+  width: 5px;
+  height: 8px;
+  border-radius: 2px 2px 50% 50%;
+  background: var(--seasonal-gold-light);
+  box-shadow: 0 1px 6px var(--seasonal-gold), 0 2px 14px color-mix(in srgb, var(--seasonal-gold) 35%, transparent);
+}
+.seasonal-light::before {
+  content: ""; position: absolute; inset: -2px 0 auto; height: 3px;
+  border-radius: 1px; background: var(--seasonal-wire);
+}
+.seasonal-light-drop:nth-child(4n + 2) .seasonal-light {
+  background: var(--seasonal-cranberry-light);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--seasonal-cranberry-light) 65%, transparent);
+}
+.seasonal-sidebar-ornaments { display: none; pointer-events: none; }
+:root[data-seasonal-ambiance][data-theme-fx-ornaments="on"] .seasonal-sidebar-ornaments:not([hidden]) {
+  display: flex; justify-content: center; flex: none; height: 200px; overflow: clip;
+}
+.seasonal-scene { position: relative; width: 192px; height: 192px; margin-top: 8px; overflow: clip; pointer-events: auto; }
+.seasonal-scene > img { display: block; user-select: none; }
+.seasonal-scene-animation { position: absolute; inset: 0 auto auto 0; max-width: none; opacity: 0; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-theme-fx-motion="on"]:not([data-seasonal-paused]) body:not([data-motion="off"]) .seasonal-scene:hover > .seasonal-scene-animation {
+    animation: seasonal-scene-frames 3192ms steps(24) 1;
+  }
+  :root[data-theme-fx-motion="on"]:not([data-seasonal-paused]) body:not([data-motion="off"]) .seasonal-scene:hover > img:first-child {
+    animation: seasonal-scene-still 3192ms step-end 1;
+  }
+}
+@keyframes seasonal-scene-still { from, to { opacity: 0; } }
+@keyframes seasonal-scene-frames {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 1; transform: translateX(-4608px); }
+}
+.seasonal-cursor-trail { position: fixed; inset: 0; overflow: clip; contain: strict; pointer-events: none; z-index: 9998; }
+.seasonal-cursor-trail > span {
+  position: absolute; top: 0; left: 0; width: 12px; height: 12px; opacity: 0;
+  background: var(--accent-text); mask: var(--seasonal-snowflake, var(--seasonal-pointer)) center / contain no-repeat;
+}
+.seasonal-cursor-snowfall > span { width: 14px; height: 14px; background: #f6fbff; filter: drop-shadow(0 1px 1px #244838); }
+@media (max-width: 900px) {
+  .seasonal-light-drop:nth-child(2n) { display: none; }
+}
+@media (max-width: 600px) {
+  .seasonal-lights { height: 18px; }
+}
+@media (max-height: 740px) {
+  :root[data-seasonal-ambiance][data-theme-fx-ornaments] .seasonal-sidebar-ornaments:not([hidden]) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-cursor-trail { display: none !important; }
+}
+:root[data-seasonal-paused] .seasonal-cursor-trail,
+body[data-motion="off"] .seasonal-cursor-trail { display: none; }
+@media (forced-colors: active), print {
+  .seasonal-ambiance, .seasonal-cursor-trail,
+  :root[data-seasonal-ambiance][data-theme-fx-ornaments] .seasonal-sidebar-ornaments:not([hidden]) { display: none; }
+}

@@ -48,6 +48,7 @@ export async function loadVercelUsage(): Promise<ProviderUsage | null> {
   return {
     id: "vercel",
     name: "Vercel AI Gateway",
+    billingMode: "api",
     status: "ok",
     meters: [],
     balance: { label: "Remaining credits", amount: credits.data.balance, currency: "USD" },

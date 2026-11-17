@@ -1,5 +1,5 @@
 import { providerFor } from "../../../../../lib/integrations/registry";
-import { assertPluginManagement, pluginError, pluginJson, readJson, serverPluginContext } from "../../../../../lib/plugins/http";
+import { assertPluginRuntimeAccess, pluginError, pluginJson, readJson, serverPluginContext } from "../../../../../lib/plugins/http";
 import { invokeRuntime, loadRuntime } from "../../../../../lib/plugins/runtime-host";
 import { z } from "zod";
 import { PluginApiError } from "../../../../../lib/plugins/context";
@@ -18,7 +18,7 @@ const requestSchema = z.object({
 type Context = { params: Promise<{ name: string }> };
 
 export async function GET(req: Request, context: Context) {
-  const auth = assertPluginManagement(req);
+  const auth = assertPluginRuntimeAccess(req);
   if (!auth.ok) return auth.response;
   try {
     const { name } = await context.params;
@@ -31,7 +31,7 @@ export async function GET(req: Request, context: Context) {
 }
 
 export async function POST(req: Request, context: Context) {
-  const auth = assertPluginManagement(req);
+  const auth = assertPluginRuntimeAccess(req);
   if (!auth.ok) return auth.response;
   try {
     const parsed = requestSchema.safeParse(await readJson(req));

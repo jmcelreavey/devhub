@@ -22,8 +22,8 @@ export function repoTaskWork(cards: readonly BoardCard[], items: readonly Workfl
   const done: TaskWork[] = [];
   for (const work of ordered) {
     const { card, presentation } = work;
-    if (card.finishedFeedback) active.push(work);
-    else if (card.taskDone || card.task?.done || card.task?.abandonedAt || card.task?.endDate) done.push(work);
+    // Feedback keeps its follow-up action, but does not reopen finished work.
+    if (card.taskDone || card.status === "done" || card.task?.done || card.task?.abandonedAt || card.task?.endDate) done.push(work);
     else if (card.status === "todo" && !presentation.needsYou && !hasLiveWork(card) && !card.auto && !card.failure) backlog.push(work);
     else active.push(work);
   }

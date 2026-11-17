@@ -6,7 +6,7 @@ export type OwnIndexFilter = "all" | "neglected" | "review" | "open-prs" | "miss
 
 export const OWN_INDEX_FILTERS: { id: OwnIndexFilter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "neglected", label: "Neglected" },
+  { id: "neglected", label: "Needs attention" },
   { id: "review", label: "Waiting on you" },
   { id: "open-prs", label: "Open PRs" },
   { id: "missing-clone", label: "No clone" },
@@ -44,7 +44,7 @@ export function matchesOwnIndexFilter(row: OwnedIndexSignals, filter: OwnIndexFi
     case "all":
       return true;
     case "neglected":
-      return row.attention.score > 0 || row.repo.lastVisited === null;
+      return row.attention.score > 0;
     case "review":
       return row.reviewRequested > 0;
     case "open-prs":

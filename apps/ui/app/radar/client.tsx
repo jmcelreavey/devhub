@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { AcknowledgeButton } from "@/components/radar/AcknowledgeButton";
 import { ReleaseRadarPanel } from "@/components/radar/ReleaseRadarPanel";
+import { PersonalRadarNoteAction } from "@/components/radar/PersonalRadarNoteAction";
+import { RepoScopeFilter, useRepoInsightScope, type RepoInsightScope } from "@/components/repos/RepoScopeFilter";
 import {
   Activity,
   Boxes,
@@ -32,6 +34,7 @@ import { SimpleMarkdown } from "@/components/ui/SimpleMarkdown";
 import { BootScreen, useBootGate } from "@/components/ui/BootScreen";
 import { formatShortDate } from "@/lib/format-date";
 import { useLive } from "@/lib/hooks/use-fetch";
+import { useStoredState } from "@/lib/hooks/use-stored-state";
 import { useToast } from "@/lib/hooks/use-toast";
 import { AREA_LABEL, AREA_ORDER } from "@/lib/capability/labels";
 import type {
@@ -65,6 +68,8 @@ interface RadarPayload {
   diff: RadarDiff | null;
   snapshots: { id: string; createdAt: string; repoCount: number }[];
   aiConfigured: boolean;
+  ownedRepoCount: number;
+  totalRepoCount: number;
 }
 
 function timeAgo(iso: string): string {
@@ -93,35 +98,13 @@ const RING_LABEL: Record<(typeof RING_ORDER)[number], string> = {
 };
 
 function PersonalRadarPanel() {
-  const { data } = useLive<PersonalRadarPayload>("/api/radar/personal", { refreshInterval: 0 });
-  if (!data?.exists && !data?.ownedRepoAttention.length) {
-    return (
-      <div className="card card-body mb-4 mt-3 text-xs text-text-subtle">
-        <p>
-          No personal radar yet. Create{" "}
-          <Link href="/notes/radar/personal-radar" className="text-accent underline-offset-2 hover:underline">
-            notes/radar/personal-radar
-          </Link>{" "}
-          with <code>## Adopt</code>, <code>## Trial</code>, <code>## Assess</code>, and{" "}
-          <code>## Hold</code> sections (bullet lists under each).
-        </p>
-        <p className="mt-1.5 text-text-muted">
-          Capability drift nudges on Today also deep-link here once this file exists.
-        </p>
-      </div>
-    );
-  }
+  const { data, error, mutate } = useLive<PersonalRadarPayload>("/api/radar/personal", { refreshInterval: 0 });
+  if (error) return <FetchError message={error.message} onRetry={() => void mutate()} />;
+  if (!data) return <SkeletonRows count={1} height={32} variant="list" />;
   return (
-    <section className="card mb-4 mt-3" aria-label="Personal radar">
-      <div className="card-header flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-text">
-          Personal radar
-        </span>
-        <span className="text-[11px] font-mono text-text-muted">
-          notes/{data.path}
-        </span>
-      </div>
-      {data.exists && <div className="card-body grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <RadarDetails title="Your technology choices" description={data.exists ? `${data.items.length} saved decisions` : "Adopt, trial, assess and hold"}>
+      {!data.exists ? <p className="text-xs text-text-muted">Keep your technology decisions in a personal radar note.</p> : null}
+      {data.exists && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {RING_ORDER.map((ring) => {
           const items = data.items.filter((i) => i.ring === ring);
           return (
@@ -144,23 +127,22 @@ function PersonalRadarPanel() {
           );
         })}
       </div>}
-      {data.ownedRepoAttention.length > 0 && (
-        <div className="card-body border-t" style={{ borderColor: "var(--border)" }}>
-          <div className="mb-2 text-[11px] font-semibold text-text-muted">Owned repositories</div>
-          <div className="space-y-2">
-            {data.ownedRepoAttention.slice(0, 5).map((row) => {
-              const [owner, name] = row.repo.fullName.split("/");
-              return (
-                <Link key={row.repo.fullName} href={`/own/${encodeURIComponent(owner!)}/${encodeURIComponent(name!)}`} className="flex items-center justify-between gap-3 text-xs">
-                  <span className="font-medium text-text">{row.repo.fullName}</span>
-                  <span className="truncate text-right text-warning">{row.attention.reasons.slice(0, 2).join(" · ")}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </section>
+      <div className="mt-3"><PersonalRadarNoteAction exists={data.exists} /></div>
+    </RadarDetails>
+  );
+}
+
+function RadarDetails({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="group border-t border-border py-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary aria-label={description ? `${title}: ${description}` : title} className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-text sm:min-h-8 [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={14} className="shrink-0 text-text-muted transition-transform group-open:rotate-90" aria-hidden />
+        <h3 className="text-sm font-medium">{title}</h3>
+        {description ? <span className="text-xs font-normal text-text-muted">{description}</span> : null}
+      </summary>
+      {open ? <div className="pt-3">{children}</div> : null}
+    </details>
   );
 }
 
@@ -178,9 +160,9 @@ const SCOPE_BLIPS: [number, number][] = [
  * The feature's signature mark: a pure-CSS radar scope with a rotating sweep
  * and pulsing blips (one per detected "thing", capped at the ring layout).
  */
-function RadarScope({ size, blips = 4 }: { size: number; blips?: number }) {
+function RadarScope({ size, blips = 4, scanning = false }: { size: number; blips?: number; scanning?: boolean }) {
   return (
-    <div className="radar-scope" style={{ width: size, height: size }} aria-hidden>
+    <div className="radar-scope" data-scanning={scanning} style={{ width: size, height: size }} aria-hidden>
       <div className="radar-scope-sweep" />
       {SCOPE_BLIPS.slice(0, Math.max(0, Math.min(blips, SCOPE_BLIPS.length))).map(([x, y], i) => (
         <span key={i} className="radar-scope-blip" style={{ left: `${x}%`, top: `${y}%` }} />
@@ -190,7 +172,8 @@ function RadarScope({ size, blips = 4 }: { size: number; blips?: number }) {
 }
 
 export default function RadarClient({ embedded = false }: { embedded?: boolean } = {}) {
-  const { data, isLoading, error, mutate } = useLive<RadarPayload>("/api/capability/radar", {
+  const [scope, setScope] = useRepoInsightScope();
+  const { data, isLoading, error, mutate } = useLive<RadarPayload>(`/api/capability/radar?scope=${scope}`, {
     refreshInterval: 0,
     revalidateOnFocus: false,
   });
@@ -198,8 +181,8 @@ export default function RadarClient({ embedded = false }: { embedded?: boolean }
   const toast = useToast();
 
   const [scanning, setScanning] = useState(false);
-  const [includeGithub, setIncludeGithub] = useState(false);
-  const [githubFilter, setGithubFilter] = useState("");
+  const [includeGithub, setIncludeGithub] = useStoredState("devhub:radar:include-github", false, (raw) => raw === "true", String);
+  const [githubFilter, setGithubFilter] = useStoredState("devhub:radar:github-filter", "", (raw) => raw, String);
 
   async function runScan() {
     setScanning(true);
@@ -231,20 +214,20 @@ export default function RadarClient({ embedded = false }: { embedded?: boolean }
   const diff = data?.diff ?? null;
   const subtitle = snapshot ? (
     <>
-      Last scan {timeAgo(snapshot.createdAt)} · {snapshot.repoCount} repos ({snapshot.source.local} local
-      {snapshot.source.github ? `, ${snapshot.source.github} remote` : ""})
+      Last scan {timeAgo(snapshot.createdAt)} · {snapshot.repoCount} {scope === "owned" ? "owned " : ""}repo{snapshot.repoCount === 1 ? "" : "s"}
+      {scope === "owned" && data && data.totalRepoCount > snapshot.repoCount ? ` · ${data.totalRepoCount - snapshot.repoCount} other repos hidden` : ""}
     </>
   ) : (
     <>How your engineering environment is evolving - scan repos, see what&apos;s new, learn why.</>
   );
   const badge = snapshot ? (
     <span className="flex items-center gap-2">
-      <RadarScope size={22} blips={Math.min(Object.keys(snapshot.signals).length, 6)} />
+      <RadarScope size={22} blips={Math.min(Object.keys(snapshot.signals).length, 6)} scanning={scanning} />
       <span className="badge badge-muted">{Object.keys(snapshot.signals).length} signals</span>
     </span>
   ) : undefined;
   const scanAction = (
-    <button type="button" className="btn btn-primary text-xs" onClick={() => void runScan()} disabled={scanning}>
+    <button type="button" className="btn btn-primary text-xs min-h-11 sm:min-h-8" onClick={() => void runScan()} disabled={scanning}>
       <RefreshCw size={13} className={scanning ? "animate-spin" : ""} />
       {scanning ? "Scanning…" : snapshot ? "Rescan" : "Run scan"}
     </button>
@@ -263,23 +246,27 @@ export default function RadarClient({ embedded = false }: { embedded?: boolean }
         </header>
       ) : <PageHeader title="Capability Radar" subtitle={subtitle} badge={badge} actions={scanAction} />}
 
-      {embedded && isLoading && !data ? <SkeletonRows count={3} height={44} variant="list" /> : null}
-      <PersonalRadarPanel />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <RepoScopeFilter value={scope} onChange={setScope} ownedCount={data?.ownedRepoCount} allCount={data?.totalRepoCount} />
+        <Link href="/repos?view=owned" className="inline-flex min-h-11 items-center text-xs text-text-muted hover:text-text sm:min-h-8">Manage owned repos</Link>
+      </div>
 
-      <ScanControls
-        includeGithub={includeGithub}
-        setIncludeGithub={setIncludeGithub}
-        githubFilter={githubFilter}
-        setGithubFilter={setGithubFilter}
-      />
+      {isLoading && !data ? <SkeletonRows count={3} height={44} variant="list" /> : null}
 
       {scanning && <div className="radar-scanline mt-3" role="progressbar" aria-label="Scan in progress" />}
 
       {error ? (
         <FetchError message={error.message} onRetry={() => void mutate()} />
+      ) : data && scope === "owned" && data.ownedRepoCount === 0 ? (
+        <div className="py-8 text-sm text-text-muted">
+          <p>Choose the repos you look after to keep this radar relevant.</p>
+          <Link href="/repos?view=owned" className="btn btn-primary mt-3 text-xs">Add owned repos</Link>
+        </div>
+      ) : snapshot && scope === "owned" && snapshot.repoCount === 0 ? (
+        <p className="py-8 text-sm text-text-muted">Your owned repos aren&apos;t in the latest scan. Clone them locally or include GitHub repos in Scan options, then rescan.</p>
       ) : !isLoading && !snapshot ? (
         <div className="card flex flex-col items-center gap-4 mt-4 px-6 py-10 text-center">
-          <RadarScope size={96} blips={4} />
+          <RadarScope size={96} blips={4} scanning={scanning} />
           <div>
             <div className="text-sm font-semibold text-text">
               Nothing on the radar yet
@@ -295,27 +282,41 @@ export default function RadarClient({ embedded = false }: { embedded?: boolean }
           </button>
         </div>
       ) : snapshot ? (
-        <div className="flex flex-col gap-6 mt-2">
-          <DigestSection includeGithub={includeGithub} githubFilter={githubFilter} />
-          {diff && <EvolutionFeed diff={diff} aiConfigured={data?.aiConfigured ?? false} />}
-          <Coverage snapshot={snapshot} />
+        <div className="mt-2">
+          {scope === "owned" && data && snapshot.repoCount < data.ownedRepoCount ? <p className="mb-4 text-xs text-text-muted">{data.ownedRepoCount - snapshot.repoCount} owned repo{data.ownedRepoCount - snapshot.repoCount === 1 ? " is" : "s are"} missing from this scan.</p> : null}
+          <p className="mb-3 text-xs text-text-subtle">
+            Scan coverage: {snapshot.source.local} local · {snapshot.source.github} GitHub repo{snapshot.source.github === 1 ? "" : "s"}.
+            {diff?.comparison ? <> Compared with {timeAgo(diff.comparison.fromCreatedAt)}.</> : null}
+            {diff?.comparison && (diff.comparison.addedRepoCount > 0 || diff.comparison.missingRepoCount > 0) ? (
+              <> Coverage changed: {diff.comparison.addedRepoCount} repos added, {diff.comparison.missingRepoCount} previous repos not scanned. New coverage can reveal existing technologies.</>
+            ) : null}
+          </p>
           {diff && (diff.drift.length > 0 || (diff.acknowledged?.drift.length ?? 0) > 0) && (
-            <DriftPanel
-              drift={diff.drift}
-              acknowledged={diff.acknowledged?.drift ?? []}
-              aiConfigured={data?.aiConfigured ?? false}
-              onChange={() => void mutate()}
-            />
+            <RadarDetails title="Knowledge drift" description={`${diff.drift.length} signals to revisit`}>
+              <DriftPanel
+                drift={diff.drift}
+                acknowledged={diff.acknowledged?.drift ?? []}
+                aiConfigured={data?.aiConfigured ?? false}
+                snapshot={snapshot}
+                onChange={() => void mutate()}
+              />
+            </RadarDetails>
           )}
-          <section>
-            <SectionTitle icon={<Boxes size={15} />} title="Dependency divergence">
-              Where your repos disagree about a major version - the newest line names the repo to copy the upgrade from
-            </SectionTitle>
-            <ReleaseRadarPanel />
-          </section>
-          <LabsSection />
+          {diff && <EvolutionFeed key={scope} diff={diff} scope={scope} aiConfigured={data?.aiConfigured ?? false} onChange={() => void mutate()} />}
+          <RadarDetails title="Stack coverage" description={`${Object.keys(snapshot.signals).length} signals by area`}><Coverage snapshot={snapshot} /></RadarDetails>
+          <RadarDetails title="Dependency versions" description="Compare versions across these repos"><ReleaseRadarPanel key={scope} scope={scope} /></RadarDetails>
+          {scope === "all" ? <RadarDetails title="Scan summary" description="Across all scanned repos"><DigestSection includeGithub={includeGithub} githubFilter={githubFilter} scanning={scanning} onRunningChange={setScanning} onScan={() => void mutate()} /></RadarDetails> : null}
+          <RadarDetails title="Learning labs" description="Saved labs across all repos"><LabsSection /></RadarDetails>
         </div>
       ) : null}
+
+      <div className="mt-5">
+        <Link href="/notes/area/radar" className="inline-flex min-h-11 items-center text-xs text-accent hover:underline sm:min-h-8">Saved Radar notes in Library</Link>
+        <PersonalRadarPanel />
+        <RadarDetails title="Scan options">
+          <ScanControls includeGithub={includeGithub} setIncludeGithub={setIncludeGithub} githubFilter={githubFilter} setGithubFilter={setGithubFilter} disabled={scanning} />
+        </RadarDetails>
+      </div>
     </div>
   );
 }
@@ -325,16 +326,18 @@ function ScanControls({
   setIncludeGithub,
   githubFilter,
   setGithubFilter,
+  disabled,
 }: {
   includeGithub: boolean;
   setIncludeGithub: (v: boolean) => void;
   githubFilter: string;
   setGithubFilter: (v: string) => void;
+  disabled: boolean;
 }) {
   return (
     <div className="card flex flex-wrap items-center gap-4 mt-3" style={{ padding: "10px 14px" }}>
       <label className="flex items-center gap-2 text-xs cursor-pointer text-text-muted">
-        <input type="checkbox" checked={includeGithub} onChange={(e) => setIncludeGithub(e.target.checked)} />
+        <input type="checkbox" checked={includeGithub} disabled={disabled} onChange={(e) => setIncludeGithub(e.target.checked)} />
         <Globe size={13} /> Also scan un-cloned GitHub repos
       </label>
       {includeGithub && (
@@ -342,6 +345,8 @@ function ScanControls({
           value={githubFilter}
           onChange={(e) => setGithubFilter(e.target.value)}
           placeholder="Filter by owner/org (optional)"
+          aria-label="GitHub owner or organisation filter"
+          disabled={disabled}
           className="input text-xs"
           style={{ maxWidth: 240 }}
         />
@@ -357,16 +362,13 @@ interface DigestPayload {
     markdown: string;
     createdAt: string;
     source: string;
+    fromCreatedAt?: string | null;
+    warnings?: string[];
   } | null;
 }
 
-/**
- * "This week" evolution digest — the human-readable weekly summary produced by
- * the scheduled `capability_digest` job (or on demand here). Collapsed to the
- * headline; expands to the full markdown.
- */
-function DigestSection({ includeGithub, githubFilter }: { includeGithub: boolean; githubFilter: string }) {
-  const { data, mutate } = useLive<DigestPayload>("/api/capability/digest", {
+function DigestSection({ includeGithub, githubFilter, scanning, onRunningChange, onScan }: { includeGithub: boolean; githubFilter: string; scanning: boolean; onRunningChange: (running: boolean) => void; onScan: () => void }) {
+  const { data, error, mutate } = useLive<DigestPayload>("/api/capability/digest", {
     refreshInterval: 0,
     revalidateOnFocus: false,
   });
@@ -377,46 +379,52 @@ function DigestSection({ includeGithub, githubFilter }: { includeGithub: boolean
 
   async function refresh() {
     setRunning(true);
+    onRunningChange(true);
     try {
       const res = await fetch("/api/capability/digest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ includeGithub, githubFilter: githubFilter.trim() || undefined }),
       });
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; warnings?: string[] };
       if (!res.ok) throw new Error(body.error || "Digest failed");
       setOpen(true);
+      for (const warning of body.warnings ?? []) toast.info(warning);
       await mutate();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Digest failed");
     } finally {
+      onScan();
       setRunning(false);
+      onRunningChange(false);
     }
   }
 
   return (
-    <section id="this-week" className="scroll-mt-4">
+    <section id="scan-summary" className="scroll-mt-4">
       <div className="flex items-center gap-2">
-        <SectionTitle icon={<CalendarDays size={15} />} title="This week">
-          Your engineering environment, summarised - runs weekly, or on demand
+        <SectionTitle icon={<CalendarDays size={15} />} title="Scan summary">
+          Generate runs a new scan and summarises changes since the previous scan.
         </SectionTitle>
         <button
           type="button"
-          className="btn btn-ghost text-xs ml-auto shrink-0"
-          style={{ padding: "4px 8px" }}
+          className="btn btn-ghost min-h-11 text-xs ml-auto shrink-0 sm:min-h-8"
           onClick={() => void refresh()}
-          disabled={running}
+          disabled={running || scanning}
         >
           <RefreshCw size={12} className={running ? "animate-spin" : ""} />
           {running ? "Running…" : "Generate"}
         </button>
       </div>
+      {error ? <FetchError message={error.message} onRetry={() => void mutate()} /> : null}
+      {!data && !error ? <SkeletonRows count={1} height={44} variant="list" /> : null}
+      {data ? (
       <div className="card mt-2" style={{ padding: "12px 14px" }}>
         {latest ? (
           <>
             <button
               type="button"
-              className="flex items-center gap-2 w-full text-left"
+              className="flex min-h-11 items-center gap-2 w-full text-left sm:min-h-8"
               onClick={() => setOpen((o) => !o)}
               aria-expanded={open}
             >
@@ -427,10 +435,10 @@ function DigestSection({ includeGithub, githubFilter }: { includeGithub: boolean
                 aria-hidden
               />
               <span className="text-sm font-medium flex-1 min-w-0 text-text">
-                {latest.headline}
+                {latest.headline.replace(/^This week:/, "Scan summary:")}
               </span>
               <span className="text-[11px] shrink-0 text-text-subtle">
-                {latest.id} · {open ? "hide" : "view"}
+                {timeAgo(latest.createdAt)} · {open ? "hide" : "view"}
               </span>
             </button>
             {open && (
@@ -438,93 +446,126 @@ function DigestSection({ includeGithub, githubFilter }: { includeGithub: boolean
                 className="lab-panel-enter border-t mt-3 pt-3 text-xs"
                 style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
               >
-                <SimpleMarkdown text={latest.markdown} compact />
+                <p className="mb-3">{latest.fromCreatedAt ? `Compared with ${timeAgo(latest.fromCreatedAt)}.` : "Saved scan summary."}</p>
+                {latest.warnings?.map((warning) => <p key={warning} className="mb-2 text-warning">{warning}</p>)}
+                <SimpleMarkdown text={latest.markdown.replace(/^#[^\n]*\n+/, "")} compact />
               </div>
             )}
           </>
         ) : (
           <p className="text-xs text-text-subtle">
-            No digest yet. Click <strong>Generate</strong> - or schedule the <code>capability_digest</code> job to run
-            weekly.
+            No summary yet. Generate one after scanning, or set up a recurring scan in <Link href="/jobs" className="text-accent hover:underline">Jobs</Link>.
           </p>
         )}
       </div>
+      ) : null}
     </section>
   );
 }
 
-function EvolutionFeed({ diff, aiConfigured }: { diff: CapabilityDiff; aiConfigured: boolean }) {
-  const { bySignal } = useLabRecords();
-  const nothing = diff.added.length === 0 && diff.spread.length === 0 && diff.removed.length === 0;
+interface RadarChange {
+  entry: DiffEntry;
+  tone: "new" | "spread" | "removed";
+  acknowledged?: boolean;
+}
+
+function EvolutionFeed({ diff, scope, aiConfigured, onChange }: { diff: RadarDiff; scope: RepoInsightScope; aiConfigured: boolean; onChange: () => void }) {
+  const { records } = useLabRecords();
+  const [showAll, setShowAll] = useState(false);
+  const [showAcknowledged, setShowAcknowledged] = useState(false);
+  const changes: RadarChange[] = [
+    ...diff.added.map((entry) => ({ entry, tone: "new" as const })),
+    ...diff.spread.map((entry) => ({ entry, tone: "spread" as const })),
+    ...diff.removed.map((entry) => ({ entry, tone: "removed" as const })),
+  ];
+  const acknowledged: RadarChange[] = [
+    ...(diff.acknowledged?.added ?? []).map((entry) => ({ entry, tone: "new" as const, acknowledged: true })),
+    ...(diff.acknowledged?.spread ?? []).map((entry) => ({ entry, tone: "spread" as const, acknowledged: true })),
+  ];
+  const visible = showAll ? changes : changes.slice(0, 6);
+  const nothing = changes.length === 0;
+  function renderChange({ entry, tone, acknowledged: seen }: RadarChange) {
+    return <DeltaCard key={`${tone}-${entry.id}`} entry={entry} scope={scope} tone={tone} aiConfigured={aiConfigured}
+      record={records.find((record) => record.signalId === entry.id && entry.repos.includes(record.repoName))}
+      acknowledged={seen} onChange={onChange} />;
+  }
   return (
-    <section>
-      <SectionTitle icon={<TrendingUp size={15} />} title="Engineering evolution">
-        {diff.fromId ? "Since your previous scan" : "First scan - baseline established"}
+    <section className="mb-6">
+      <SectionTitle icon={<TrendingUp size={15} />} title="Changes since last scan">
+        {diff.fromId ? `${changes.length} change${changes.length === 1 ? "" : "s"} detected` : "First scan — your starting point for future changes"}
       </SectionTitle>
       {nothing ? (
         <p className="text-xs mt-2 text-text-subtle">
-          {diff.fromId ? "No changes since the last scan." : "Everything here is new - this is your baseline. The next scan will show what changed."}
+          {acknowledged.length ? "All changes reviewed. You can show them again below." : diff.fromId ? "No changes detected since the last scan." : "This is your baseline. The next scan will show what changed."}
         </p>
       ) : (
         <div className="flex flex-col gap-2 mt-2">
-          {[
-            ...diff.added.map((e) => ({ entry: e, tone: "new" as const })),
-            ...diff.spread.map((e) => ({ entry: e, tone: "spread" as const })),
-            ...diff.removed.map((e) => ({ entry: e, tone: "removed" as const })),
-          ].map(({ entry, tone }) => (
-            <DeltaCard
-              key={`${tone}-${entry.id}`}
-              entry={entry}
-              tone={tone}
-              aiConfigured={aiConfigured}
-              record={bySignal.get(entry.id)}
-            />
-          ))}
+          {visible.map(renderChange)}
+          {changes.length > 6 ? (
+            <button type="button" className="btn btn-ghost mt-1 self-start text-xs" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}>
+              {showAll ? "Show fewer changes" : `Show all ${changes.length} changes`}
+            </button>
+          ) : null}
         </div>
       )}
+      {acknowledged.length > 0 ? (
+        <div className="mt-2 flex flex-col gap-2">
+          <button type="button" className="btn btn-ghost min-h-11 self-start text-xs sm:min-h-8" aria-expanded={showAcknowledged} onClick={() => setShowAcknowledged((value) => !value)}>
+            {showAcknowledged ? "Hide" : "Show"} {acknowledged.length} already seen
+          </button>
+          {showAcknowledged ? acknowledged.map(renderChange) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
 
 const TONE_META = {
-  new: { label: "NEW", badgeClass: "radar-badge radar-badge-new" },
-  spread: { label: "SPREADING", badgeClass: "radar-badge radar-badge-spread" },
-  removed: { label: "GONE", badgeClass: "radar-badge radar-badge-gone" },
+  new: { label: "NEWLY DETECTED", badgeClass: "radar-badge radar-badge-new" },
+  spread: { label: "MORE REPOS", badgeClass: "radar-badge radar-badge-spread" },
+  removed: { label: "NOT DETECTED", badgeClass: "radar-badge radar-badge-gone" },
 } as const;
 
 function DeltaCard({
   entry,
+  scope,
   tone,
   aiConfigured,
   record,
+  acknowledged = false,
+  onChange,
 }: {
   entry: DiffEntry;
+  scope: RepoInsightScope;
   tone: "new" | "spread" | "removed";
   aiConfigured: boolean;
   record?: LabRecordSummary;
+  acknowledged?: boolean;
+  onChange: () => void;
 }) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const toast = useToast();
-  const labState = useLab(entry.id, undefined, !!record);
+  const detailsId = useId();
+  const labRepo = record?.repoName ?? entry.repos[0];
+  const labState = useLab(entry.id, labRepo, !!record);
 
   async function explain() {
     setOpen(true);
-    if (explanation || loading) return;
+    if (tone === "removed" || explanation || loading) return;
     setLoading(true);
     try {
       const res = await fetch("/api/capability/explain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deltaId: entry.id }),
+        body: JSON.stringify({ deltaId: entry.id, scope }),
       });
       const body = (await res.json()) as { markdown?: string; error?: string };
       if (!res.ok) throw new Error(body.error || "Explain failed");
       setExplanation(body.markdown ?? "_No explanation available._");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Explain failed");
-      setOpen(false);
     } finally {
       setLoading(false);
     }
@@ -532,7 +573,7 @@ function DeltaCard({
 
   return (
     <div className="card radar-card" style={{ padding: "12px 14px" }}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <span className={TONE_META[tone].badgeClass}>{TONE_META[tone].label}</span>
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium text-text">
@@ -546,40 +587,45 @@ function DeltaCard({
             {entry.repos.length > 0 && <> · {entry.repos.slice(0, 4).join(", ")}{entry.repos.length > 4 ? "…" : ""}</>}
           </div>
         </div>
-        {tone !== "removed" && (
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="ml-auto flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
+            {tone !== "removed" ? <AcknowledgeButton kind="capability" id={entry.id} label={entry.label} watermark={entry.toRepoCount ?? entry.repos.length} acknowledged={acknowledged} onDone={onChange} /> : null}
             <button
               type="button"
-              className="btn btn-ghost text-xs"
-              style={{ padding: "4px 8px" }}
+              className="btn btn-ghost min-h-11 text-xs sm:min-h-8"
+              aria-label={`${open ? "Hide" : "Show"} details for ${entry.label}`}
+              aria-expanded={open}
+              aria-controls={detailsId}
               onClick={() => (open ? setOpen(false) : void explain())}
             >
               <CircleHelp size={12} />
-              {loading ? "Thinking…" : open ? "Hide" : "Why?"}
+              {loading ? "Thinking…" : open ? "Hide details" : "Details"}
             </button>
-            <LabButton
-              onClick={() => void labState.toggle()}
-              label={labState.label}
-              done={labState.lab?.done ?? record?.done}
-              loading={labState.loading}
-            />
           </div>
-        )}
       </div>
       {open && (
-        <div className="lab-panel-enter border-t mt-3 pt-3 text-xs" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
+        <div id={detailsId} className="lab-panel-enter border-t mt-3 pt-3 text-xs" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
+          {entry.evidence.length > 0 ? <div className="mb-3">
+            <h4 className="mb-1 font-medium text-text">{tone === "removed" ? "Evidence from the previous scan" : "Detected in"}</h4>
+            <ul className="space-y-1 break-words font-mono text-xs">{entry.evidence.map((path) => <li key={path}>{path}</li>)}</ul>
+          </div> : null}
+          {tone === "removed" ? <p>Not detected when the previous repos were rescanned. Check the earlier evidence before treating this as a removal.</p> : <>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span>Lab in {labRepo}</span>
+            <LabButton onClick={() => void labState.toggle()} label={labState.label} done={labState.lab?.done ?? record?.done} loading={labState.loading} />
+          </div>
           {loading ? (
             <span className="text-text-subtle">Gathering evidence…</span>
           ) : explanation ? (
             <>
               {!aiConfigured && (
                 <p className="mb-2 text-[11px] text-text-subtle">
-                  AI is off (set <code>AI_API_KEY</code>) - showing commit evidence only.
+                  Showing commit evidence. AI explanations are unavailable.
                 </p>
               )}
               <SimpleMarkdown text={explanation} compact />
             </>
           ) : null}
+          </>}
         </div>
       )}
       <LabSlot state={labState} aiConfigured={aiConfigured} />
@@ -608,15 +654,16 @@ function Coverage({ snapshot }: { snapshot: CapabilitySnapshot }) {
             </div>
             <div className="flex flex-col gap-1">
               {group.items.map((item) => (
-                <div
+                <details
                   key={item.id}
-                  className="flex items-center gap-2"
-                  title={`${item.label} - ${item.repos.join(", ")}`}
+                  className="group"
                 >
-                  <div className="text-xs w-24 sm:w-40 shrink-0 truncate text-text">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 sm:min-h-8 [&::-webkit-details-marker]:hidden">
+                  <ChevronRight size={12} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+                  <div className="text-xs w-24 sm:w-40 shrink-0 break-words text-text">
                     {item.label}
                   </div>
-                  <div className="flex-1 h-3 rounded overflow-hidden bg-bg-muted">
+                  <div className="flex-1 h-3 rounded overflow-hidden bg-bg-muted" aria-hidden>
                     <div
                       className="radar-bar-fill"
                       style={{ width: `${(item.repos.length / maxRepos) * 100}%` }}
@@ -625,7 +672,11 @@ function Coverage({ snapshot }: { snapshot: CapabilitySnapshot }) {
                   <div className="text-[11px] w-16 text-right shrink-0 text-text-subtle">
                     {item.repos.length} repo{item.repos.length === 1 ? "" : "s"}
                   </div>
-                </div>
+                  </summary>
+                  <ul className="mb-2 flex flex-wrap gap-x-3 pl-5 text-xs">
+                    {item.repos.map((repo) => <li key={repo}><Link href={`/repos/${encodeURIComponent(repo)}`} className="inline-flex min-h-11 items-center text-accent hover:underline sm:min-h-8">{repo}</Link></li>)}
+                  </ul>
+                </details>
               ))}
             </div>
           </div>
@@ -639,20 +690,22 @@ function DriftPanel({
   drift,
   acknowledged,
   aiConfigured,
+  snapshot,
   onChange,
 }: {
   drift: DriftEntry[];
   acknowledged: AcknowledgedDrift[];
   aiConfigured: boolean;
+  snapshot: CapabilitySnapshot;
   onChange: () => void;
 }) {
-  const { bySignal } = useLabRecords();
+  const { records } = useLabRecords();
   const [showAcknowledged, setShowAcknowledged] = useState(false);
 
   return (
     <section>
       <SectionTitle icon={<Activity size={15} />} title="Knowledge drift">
-        Growing across repos while your hands-on exposure goes stale - close the gap with a lab
+        Old or unavailable authorship history. Review the signal or refresh your knowledge with a lab.
       </SectionTitle>
       <div className="flex flex-col gap-2 mt-2">
         {drift.map((d) => (
@@ -660,7 +713,8 @@ function DriftPanel({
             key={d.id}
             d={d}
             aiConfigured={aiConfigured}
-            record={bySignal.get(d.id)}
+            record={records.find((record) => record.signalId === d.id && snapshot.signals[d.id]?.repos.includes(record.repoName))}
+            repoName={snapshot.signals[d.id]?.repos[0]}
             onChange={onChange}
           />
         ))}
@@ -677,7 +731,8 @@ function DriftPanel({
           <>
             <button
               type="button"
-              className="btn-ghost text-xs self-start"
+              className="btn btn-ghost min-h-11 text-xs self-start sm:min-h-8"
+              aria-expanded={showAcknowledged}
               onClick={() => setShowAcknowledged((v) => !v)}
             >
               {showAcknowledged ? "Hide" : "Show"} {acknowledged.length} already seen
@@ -688,7 +743,8 @@ function DriftPanel({
                   key={d.id}
                   d={d}
                   aiConfigured={aiConfigured}
-                  record={bySignal.get(d.id)}
+                  record={records.find((record) => record.signalId === d.id && snapshot.signals[d.id]?.repos.includes(record.repoName))}
+                  repoName={snapshot.signals[d.id]?.repos[0]}
                   acknowledged
                   onChange={onChange}
                 />
@@ -704,39 +760,46 @@ function DriftRow({
   d,
   aiConfigured,
   record,
+  repoName,
   acknowledged = false,
   onChange,
 }: {
   d: DriftEntry;
   aiConfigured: boolean;
   record?: LabRecordSummary;
+  repoName?: string;
   acknowledged?: boolean;
   onChange: () => void;
 }) {
-  const labState = useLab(d.id, undefined, !!record);
+  const labRepo = record?.repoName ?? repoName;
+  const labState = useLab(d.id, labRepo, !!record);
   return (
     <div
       className="card radar-card flex flex-col"
       style={{ padding: "10px 14px", opacity: acknowledged ? 0.6 : undefined }}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Clock size={14} className="shrink-0 text-warning" />
         <div className="flex-1 min-w-0">
           <div className="text-sm text-text">{d.label}</div>
           <div className="text-xs mt-0.5 text-text-subtle">
             {d.daysSinceMine === null
-              ? "You haven't authored any of these files"
-              : `${d.daysSinceMine} days since you touched it`}
+              ? "No recorded authorship available"
+              : `${d.daysSinceMine} days since your last recorded change`}
             {d.repoDelta > 0 && <> · now in {d.repoDelta} more repo{d.repoDelta === 1 ? "" : "s"} ({d.repoCount} total)</>}
           </div>
+          {labRepo ? <div className="mt-1 text-xs text-text-subtle">Lab in {labRepo}</div> : null}
         </div>
+        <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-1 sm:w-auto">
         <AcknowledgeButton
           kind="capability"
           id={d.id}
+          label={d.label}
           watermark={d.repoCount}
           acknowledged={acknowledged}
           onDone={onChange}
         />
+        </div>
         <LabButton
           onClick={() => void labState.toggle()}
           label={labState.label}
@@ -755,14 +818,16 @@ function DriftRow({
  * hunting through signals.
  */
 function LabsSection() {
-  const { records } = useLabRecords();
+  const { records, error, isLoading, mutate } = useLabRecords();
   const toast = useToast();
-  if (records.length === 0) return null;
+  if (error) return <FetchError message={error.message} onRetry={() => void mutate()} />;
+  if (isLoading) return <SkeletonRows count={2} height={44} variant="list" />;
+  if (records.length === 0) return <p className="text-xs text-text-muted">No saved labs yet. Open a signal&apos;s details or Knowledge drift, then choose Build lab.</p>;
 
   return (
     <section>
       <SectionTitle icon={<GraduationCap size={15} />} title="Your labs">
-        Hands-on labs you&apos;ve generated - saved to Learnings, workspaces under kitchen-sink
+        Saved labs across all repos. Open a lab to continue or use its workspace.
       </SectionTitle>
       <div className="flex flex-col gap-1.5 mt-2">
         {records.map((r) => (
@@ -808,10 +873,10 @@ function LabsSection() {
 function SectionTitle({ icon, title, children }: { icon: React.ReactNode; title: string; children?: React.ReactNode }) {
   return (
     <div>
-      <div className="flex items-center gap-2 text-sm font-semibold text-text">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-text">
         <span className="text-accent">{icon}</span>
         {title}
-      </div>
+      </h3>
       {children && (
         <div className="text-xs mt-0.5 text-text-subtle">
           {children}

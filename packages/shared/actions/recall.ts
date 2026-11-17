@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineAction } from "./define.ts";
+import { searchDateRangeInput } from "../search-date-range.ts";
 
 interface RecallContext<Input> { execute: (input: Input) => unknown }
 
@@ -83,7 +84,7 @@ export const recallIndex = defineAction<typeof recallIndexInput, RecallContext<z
 function localRecall<Schema extends z.ZodObject>(input: Schema, method: "GET" | "POST", path: string, reason: string, discriminator?: string) {
   return defineAction<Schema, RecallContext<z.output<Schema>>, unknown>({ input, http: { method, path, discriminator }, mcp: { reason }, handler: (value, context) => context.execute(value) });
 }
-export const recallQueryInput = z.object({
+export const recallQueryInput = searchDateRangeInput.safeExtend({
   q: recallInput.shape.query,
   limit: z.coerce.number().pipe(recallInput.shape.limit.unwrap()).optional(),
   budget: z.coerce.number().pipe(recallInput.shape.budgetTokens.unwrap()).optional(),

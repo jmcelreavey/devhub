@@ -51,7 +51,7 @@ export function summarizeChecks(rows: GhCheckRow[] | undefined): {
       counts.pending += 1;
     } else if (["SUCCESS", "NEUTRAL", "SKIPPED"].includes(verdict)) {
       counts.passed += 1;
-    } else if (["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(verdict)) {
+    } else if (["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"].includes(verdict)) {
       counts.failed += 1;
     } else if (verdict === "PENDING" || verdict === "EXPECTED" || status === "IN_PROGRESS") {
       counts.pending += 1;

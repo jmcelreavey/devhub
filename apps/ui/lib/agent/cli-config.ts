@@ -9,7 +9,8 @@
 export type AgentCli = "opencode" | "cursor" | "chatgpt" | "antigravity";
 
 /** Shared provider ids — keep in sync with `lib/ai/preference`. */
-export type AiProviderId = "cursor-cli" | "chatgpt-cli" | "antigravity-cli" | "opencode" | "api";
+export type { AiProviderId } from "../../../../packages/shared/ai/provider-id";
+import type { AiProviderId } from "../../../../packages/shared/ai/provider-id";
 
 export const DEFAULT_CURSOR_AGENT_MODEL = "cursor-grok-4.5-high";
 
@@ -26,6 +27,7 @@ export interface AgentCliConfig {
   antigravityCliInstalled: boolean;
   apiConfigured: boolean;
   opencodeInstalled: boolean;
+  paseoReady: boolean;
   /** Live model ids reported by the provider when it exposes a catalog. */
   models?: Partial<Record<AiProviderId, string[]>>;
 }
@@ -41,6 +43,7 @@ export const AGENT_CLI_DEFAULTS: AgentCliConfig = {
   antigravityCliInstalled: false,
   apiConfigured: false,
   opencodeInstalled: false,
+  paseoReady: false,
   models: {},
 };
 
@@ -56,6 +59,7 @@ function sanitizeCli(raw: string | undefined): AgentCli {
 
 function sanitizeProvider(raw: string | null | undefined): AiProviderId | null {
   if (
+    raw === "paseo" ||
     raw === "cursor-cli" ||
     raw === "chatgpt-cli" ||
     raw === "antigravity-cli" ||
@@ -95,6 +99,7 @@ function sanitize(raw: Partial<AgentCliConfig> | null | undefined): AgentCliConf
     antigravityCliInstalled: raw?.antigravityCliInstalled === true,
     apiConfigured: raw?.apiConfigured === true,
     opencodeInstalled: raw?.opencodeInstalled === true,
+    paseoReady: raw?.paseoReady === true,
     models: Object.fromEntries(
       Object.entries(raw?.models ?? {}).filter((entry): entry is [string, string[]] =>
         Array.isArray(entry[1]) && entry[1].every((model) => typeof model === "string"),

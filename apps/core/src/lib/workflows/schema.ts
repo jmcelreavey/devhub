@@ -10,6 +10,10 @@ export const WorkflowSchema = z.object({
   stage: z.enum(WORKFLOW_STAGES),
   status: z.enum(["active", "waiting-user", "blocked", "paused", "complete", "abandoned"]),
   checks: z.array(z.object({
+    contentFingerprint: text.optional(), base: text.optional(), runtime: text.optional(), logPath: text.optional(),
+    ownerPid: z.number().int().positive().optional(), timeoutMs: z.number().int().positive().optional(),
+    batchId: text.optional(), commandPid: z.number().int().positive().optional(),
+    commandProcess: z.object({ pid: z.number().int().positive(), start: text.min(1), command: text.min(1), cwd: text.min(1), group: z.number().int().positive() }).optional(),
     id: text, runId: text, cwd: text.optional(), fingerprint: text, command: text, startedAt: timestamp,
     finishedAt: timestamp.optional(), exitCode: z.number().int().nullable(),
     executionStarted: z.boolean().optional(), stale: z.boolean().optional(),

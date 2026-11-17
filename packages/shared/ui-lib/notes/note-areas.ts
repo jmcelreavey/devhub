@@ -33,6 +33,11 @@ export interface NoteAreaMeta {
   order: number;
   /** Collapsed by default in the sidebar and sorted last. */
   secondary?: boolean;
+  /**
+   * Written by agents, not by hand. These pile up fastest and are read least,
+   * so the Library keeps them below the notes you wrote and out of "recent".
+   */
+  generated?: boolean;
   groupBy?: NoteGrouping;
 }
 
@@ -58,6 +63,7 @@ export const NOTE_AREAS: NoteAreaMeta[] = [
     description: "Longer records of significant AI-assisted work.",
     icon: "Bot",
     order: 30,
+    generated: true,
   },
   {
     id: "meetings",
@@ -72,6 +78,7 @@ export const NOTE_AREAS: NoteAreaMeta[] = [
     description: "Notes linked to a specific task.",
     icon: "ListTodo",
     order: 45,
+    generated: true,
     groupBy: "period",
   },
   {
@@ -80,6 +87,7 @@ export const NOTE_AREAS: NoteAreaMeta[] = [
     description: "Contract probes, evidence and open questions, one per ticket.",
     icon: "Map",
     order: 47,
+    generated: true,
     groupBy: "ticket",
   },
   {
@@ -88,6 +96,7 @@ export const NOTE_AREAS: NoteAreaMeta[] = [
     description: "Code and DX reviews, and their findings.",
     icon: "Award",
     order: 50,
+    generated: true,
   },
   {
     id: "pr-reviews",
@@ -95,7 +104,16 @@ export const NOTE_AREAS: NoteAreaMeta[] = [
     description: "Generated review notes, one per pull request.",
     icon: "GitPullRequest",
     order: 60,
+    generated: true,
     groupBy: "repo",
+  },
+  {
+    id: "orchestration",
+    label: "Orchestration",
+    description: "Batch run decisions and review rounds.",
+    icon: "Bot",
+    order: 65,
+    generated: true,
   },
   {
     id: "research",
@@ -121,9 +139,17 @@ export const NOTE_AREAS: NoteAreaMeta[] = [
   {
     id: "radar",
     label: "Radar",
-    description: "Capability radar scans and digests.",
+    description: "Your technology decisions and saved scan summaries.",
     icon: "Activity",
     order: 100,
+  },
+  {
+    id: "operation-ho-ho",
+    label: "Operation Ho Ho",
+    description: "",
+    icon: "Folder",
+    order: 150,
+    generated: true,
   },
   {
     id: "archive",

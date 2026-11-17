@@ -7,10 +7,12 @@ import { RotateCw, Smartphone } from "lucide-react";
 import { useLive } from "@/lib/hooks/use-fetch";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { FetchError } from "@/components/ui/FetchError";
+import { useConfirm } from "@/components/shell/ConfirmDialog";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { ProviderError } from "@/components/agents/ProviderError";
 import Link from "@/lib/navigation";
 import { AgentCliUpdates } from "./AgentCliUpdates";
+import { PaseoAgentDefaults } from "@/components/agents/PaseoAgentDefaults";
 
 interface ProviderRow { id: string; label: string; ready: boolean; error?: string }
 interface PaseoStatus {
@@ -35,6 +37,7 @@ export function PaseoConnection({ setup = false }: { setup?: boolean }) {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState("");
   const [pairing, setPairing] = useState<{ url: string; qr: string }>();
+  const confirm = useConfirm();
 
   async function act(action: string, extra: Record<string, string> = {}) {
     setBusy(action); setError("");
@@ -47,6 +50,17 @@ export function PaseoConnection({ setup = false }: { setup?: boolean }) {
       await Promise.all([mutate(), refreshUpdate()]);
     } catch (err) { setError(err instanceof Error ? err.message : "Paseo did not respond."); }
     finally { setBusy(undefined); }
+  }
+
+  /** Restart even when chats are active; the confirm names what stops. */
+  async function forceRestart() {
+    const ok = await confirm({
+      title: "Force restart Paseo?",
+      message: "Running agent chats stop immediately and their unfinished turns are lost. Chats, your password and settings are kept.",
+      confirmLabel: "Force restart",
+      variant: "danger",
+    });
+    if (ok) await act("force-restart");
   }
 
   const installable = !updateError && update?.canUpdate ? update.installable : undefined;
@@ -70,7 +84,7 @@ export function PaseoConnection({ setup = false }: { setup?: boolean }) {
       </div>
       {data.authFailed && <p className="tone-panel tone-panel--warning text-sm">Paseo is already running, but DevHub could not connect. Enter its existing Agents password in <Link href="/setup" className="underline">Setup</Link>, then restart DevHub and retry. Reinstalling is not required.</p>}
       {data.unitBinaryMissing && <p className="tone-panel tone-panel--warning text-sm" role="alert">Paseo&apos;s service points at a Node runtime that no longer exists, so it will not start after a restart. Choose <strong>Reinstall</strong> to repair it; your password and chats are kept.</p>}
-      {data.restartPending && <p className="tone-panel tone-panel--warning text-sm" role="status">Restart Paseo to apply the update. DevHub refreshed Paseo&apos;s service, but chats are running, so it was left alone. Your chats and password are kept.</p>}
+      {data.restartPending && <p className="tone-panel tone-panel--warning text-sm" role="status">Restart Paseo to apply the update. DevHub refreshed Paseo&apos;s service, but chats are running, so it was left alone. Force restart applies it now and stops those chats; your chats and password are kept.</p>}
       {!updateError && update?.latest && <p className="text-sm">Latest on npm: {update.latest}. {update.ageStatus === "too-new" ? "This release is less than 24 hours old and cannot be installed yet." : update.ageStatus === "unknown" ? "Its release age could not be verified." : update.available ? "It meets the 24-hour age check. Updating restarts Paseo; finish active chats first." : "No newer update meets the 24-hour age check."}</p>}
       {data.installed && !update && !updateError && <p className="text-sm text-text-muted">Checking latest on npm…</p>}
       {updateError && <p className="text-sm text-text-muted">Could not check for updates. Try again.</p>}
@@ -79,6 +93,7 @@ export function PaseoConnection({ setup = false }: { setup?: boolean }) {
         {installable && <button type="button" className="btn btn-primary gap-2" disabled={Boolean(busy)} onClick={() => void act("update", { version: installable })}>{spinner("update")}Update to {installable}</button>}
         <button type="button" className={`btn ${data.installed ? "btn-ghost" : "btn-primary"} gap-2`} disabled={Boolean(busy) || Boolean(data.setupBlocked)} onClick={() => void act("setup")}>{spinner("setup")}{data.installed ? "Reinstall" : "Set up Paseo"}</button>
         {data.installed && <button type="button" className="btn btn-ghost gap-2" disabled={Boolean(busy)} onClick={() => void act("restart")}>{spinner("restart")}Restart</button>}
+        {data.installed && <button type="button" className="btn btn-danger-ghost gap-2" disabled={Boolean(busy)} onClick={() => void forceRestart()} title="Restart even if chats are running">{spinner("force-restart")}Force restart</button>}
         {data.installed && <button type="button" className="btn btn-ghost gap-2" disabled={Boolean(busy)} onClick={() => void act("check-update")}>{spinner("check-update")}Check for updates</button>}
       </div>
       {!data.running && data.setupMessage ? (
@@ -99,14 +114,10 @@ export function PaseoConnection({ setup = false }: { setup?: boolean }) {
         <span className={`tone-dot tone-dot--sm mt-1.5 ${p.ready ? "tone-dot--success" : "tone-dot--warning"}`} aria-hidden />
         <div className="flex-1 min-w-0">{p.error ? <ProviderError provider={p.label} error={p.error} onRepaired={() => void mutate()} /> : p.label}</div>
       </li>)}</ul>
-      <label className="block text-sm">Default agent for background work
-        <select className="input w-full mt-1" disabled={Boolean(busy)} value={data.defaultProvider ?? ""} onChange={(e) => void act("default-provider", { provider: e.target.value })}>
-          {data.providers.filter((p) => p.ready).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </label>
       <p className="text-xs text-text-subtle">Codex from the ChatGPT app follows the app&apos;s updates.</p>
-      <p className="text-xs text-text-subtle">Scheduled jobs with their own agent choice keep that choice.</p>
     </div>}
+
+    <PaseoAgentDefaults />
 
     <AgentCliUpdates />
 

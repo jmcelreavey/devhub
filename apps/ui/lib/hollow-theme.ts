@@ -198,6 +198,8 @@ export function advanceBoo(index: number, key: string): number | "trigger" {
 }
 
 export const HOLLOW_SEASON_KEY = "devhub:hollow-season";
+export const CHRISTMAS_PRESET_ID = "christmas";
+export const CHRISTMAS_SEASON_KEY = "devhub:christmas-season";
 
 export interface HollowSeasonSelection {
   preset: string;
@@ -228,6 +230,34 @@ export function parseHollowSeason(raw: string | null, presets: readonly string[]
 }
 
 /** Local calendar policy. Kept self-contained so the same function runs before paint. */
+export function resolveSeasonalTheme(
+  date: Date,
+  current: HollowSeasonSelection,
+  saved: HollowSeasonState | null,
+  available = true,
+  hasSavedChoice = false,
+  presetId = "hollow",
+  inSeason = date.getMonth() === 9,
+): { selection: HollowSeasonSelection; state: HollowSeasonState | null } {
+  if (!available) return { selection: current, state: saved };
+  const year = date.getFullYear();
+  let selection = current;
+  let state = saved;
+  if (state && (!inSeason || state.year !== year) && !state.restored) {
+    const stillAutomatic = selection.preset === presetId;
+    if (state.previous && !state.overridden && stillAutomatic) {
+      selection = { ...selection, preset: state.previous.preset };
+    }
+    state = { ...state, restored: true };
+  }
+  if (inSeason && !hasSavedChoice && (!state || state.year !== year)) {
+    state = { year, previous: selection.preset === presetId ? null : { ...selection },
+      overridden: false, restored: false };
+    selection = { ...selection, preset: presetId };
+  }
+  return { selection, state };
+}
+
 export function resolveHollowSeason(
   date: Date,
   current: HollowSeasonSelection,
@@ -235,34 +265,49 @@ export function resolveHollowSeason(
   available = true,
   hasSavedChoice = false,
 ): { selection: HollowSeasonSelection; state: HollowSeasonState | null } {
-  if (!available) return { selection: current, state: saved };
-  const year = date.getFullYear();
-  const october = date.getMonth() === 9;
-  let selection = current;
-  let state = saved;
-  if (state && (!october || state.year !== year) && !state.restored) {
-    const stillAutomatic = selection.preset === "hollow";
-    if (state.previous && !state.overridden && stillAutomatic) {
-      selection = { ...selection, preset: state.previous.preset };
-    }
-    state = { ...state, restored: true };
-  }
-  if (october && !hasSavedChoice && (!state || state.year !== year)) {
-    state = { year, previous: selection.preset === "hollow" ? null : { ...selection },
-      overridden: false, restored: false };
-    selection = { ...selection, preset: "hollow" };
-  }
-  return { selection, state };
+  return resolveSeasonalTheme(date, current, saved, available, hasSavedChoice, HOLLOW_PRESET_ID, date.getMonth() === 9);
 }
 
-export function overrideHollowSeason(date: Date, state: HollowSeasonState | null): HollowSeasonState | null {
-  return state && state.year === date.getFullYear() && date.getMonth() === 9
+export function resolveChristmasSeason(
+  date: Date,
+  current: HollowSeasonSelection,
+  saved: HollowSeasonState | null,
+  available = true,
+  hasSavedChoice = false,
+): { selection: HollowSeasonSelection; state: HollowSeasonState | null } {
+  return resolveSeasonalTheme(date, current, saved, available, hasSavedChoice, CHRISTMAS_PRESET_ID, date.getMonth() === 11);
+}
+
+export function overrideSeasonalTheme(
+  date: Date,
+  state: HollowSeasonState | null,
+  inSeason: boolean,
+): HollowSeasonState | null {
+  return state && state.year === date.getFullYear() && inSeason
     ? { ...state, overridden: true } : state;
 }
 
+export function overrideHollowSeason(date: Date, state: HollowSeasonState | null): HollowSeasonState | null {
+  return overrideSeasonalTheme(date, state, date.getMonth() === 9);
+}
+
+export function overrideChristmasSeason(date: Date, state: HollowSeasonState | null): HollowSeasonState | null {
+  return overrideSeasonalTheme(date, state, date.getMonth() === 11);
+}
+
 /** Embedded into the theme bootstrap with its already-sanitised preset and mode. */
+export function getSeasonalThemeBootstrapScript(presets: readonly string[]): string {
+  const ids = JSON.stringify(presets);
+  const resolve = resolveSeasonalTheme.toString();
+  const parse = parseHollowSeason.toString();
+  const now = parseHollowNow.toString();
+  const apply = (presetId: string, key: string, inSeason: string) =>
+    `seasonal=(${resolve})(now,{preset:preset,mode:setting},(${parse})(localStorage.getItem("${key}"),${ids}),${presets.includes(presetId)},localStorage.getItem(p)!==null,${JSON.stringify(presetId)},${inSeason});preset=seasonal.selection.preset;setting=seasonal.selection.mode;try{if(seasonal.state)localStorage.setItem("${key}",JSON.stringify(seasonal.state));}catch(e){}`;
+  return `var now=(${now})(window.location.search,new Date());var seasonal;${apply(HOLLOW_PRESET_ID, HOLLOW_SEASON_KEY, "now.getMonth()===9")}${apply(CHRISTMAS_PRESET_ID, CHRISTMAS_SEASON_KEY, "now.getMonth()===11")}try{localStorage.setItem(p,preset);localStorage.setItem(m,setting);}catch(e){}`;
+}
+
 export function getHollowSeasonBootstrapScript(presets: readonly string[]): string {
-  return `var seasonal=(${resolveHollowSeason.toString()})((${parseHollowNow.toString()})(window.location.search,new Date()),{preset:preset,mode:setting},(${parseHollowSeason.toString()})(localStorage.getItem("${HOLLOW_SEASON_KEY}"),${JSON.stringify(presets)}),${presets.includes(HOLLOW_PRESET_ID)},localStorage.getItem(p)!==null);preset=seasonal.selection.preset;setting=seasonal.selection.mode;try{if(seasonal.state)localStorage.setItem("${HOLLOW_SEASON_KEY}",JSON.stringify(seasonal.state));localStorage.setItem(p,preset);localStorage.setItem(m,setting);}catch(e){}`;
+  return getSeasonalThemeBootstrapScript(presets);
 }
 
 /** `YYYY-MM-DD` in local time, for the `?hollowNow=` screenshot/test hook. */

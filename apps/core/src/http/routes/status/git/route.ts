@@ -43,16 +43,20 @@ async function readGitStatus(request: Request) {
   }
   const scope = new URL(request.url).searchParams.get("scope");
   if (scope === "external") {
-    try {
-      return Response.json({ ok: await refreshUpstream(root) });
-    } catch {
-      return Response.json({ ok: false });
-    }
+    // A nudge: the fetch reports through the "git" event when it lands, so the
+    // caller does not hold a connection open for up to ten seconds waiting.
+    const previous = lastUpstreamFetchSucceeded;
+    void refreshUpstream(root).catch(() => {});
+    return Response.json({ ok: previous, started: true });
   }
   try {
-    const branch = await runGitRepoAsync(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
-    const status = await runGitRepoAsync(root, ["status", "--porcelain=v1"], { env: { GIT_OPTIONAL_LOCKS: "0" } });
-    const log = await runGitRepoAsync(root, ["log", "-1", "--format=%H%n%at%n%s"]);
+    // Independent reads: in parallel, not one after another.
+    const [branch, status, log, conflictFiles] = await Promise.all([
+      runGitRepoAsync(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+      runGitRepoAsync(root, ["status", "--porcelain=v1"], { env: { GIT_OPTIONAL_LOCKS: "0" } }),
+      runGitRepoAsync(root, ["log", "-1", "--format=%H%n%at%n%s"]),
+      detectGitConflictsAsync(root),
+    ]);
 
     if (branch.status !== 0 || status.status !== 0 || log.status !== 0) {
       return Response.json({ error: "Unexpected git output" }, { status: 500 });
@@ -141,7 +145,6 @@ async function readGitStatus(request: Request) {
       });
     }
 
-    const conflictFiles = await detectGitConflictsAsync(root);
     if (conflictFiles.length > 0) {
       hints.push({
         severity: "error",

@@ -1,37 +1,29 @@
 ---
-title: Pipeline investigate
-description: Glance CI on PR rows and launch Investigate pipeline (skill + MCP) without posting GitHub reviews.
+title: Pipeline investigation
+description: Read CI status on PR rows and start an agent to investigate failed checks.
 order: 7
 icon: GitPullRequest
 tags: [workflow, github, agents, ci]
 related:
-  - reference/api-routes
-  - architecture/mcp-server
+  - integrations/github
   - guides/auto-pr-review
   - guides/skills
 ---
 
-# Pipeline investigate (P5)
+# Investigate a failing pipeline
 
-Authored and review-requested PR rows show a **CI glance** glyph (passing / failing / pending) from `GET /api/github/prs` — same visual language as the repo-card open-PR chip. Right-click **Investigate pipeline** (highlighted when failing) starts an agent job with the `devhub-fix-pipeline` skill.
+PR rows show passing, failing or pending CI status. Open the row's context menu and choose **Investigate pipeline** to start a Paseo agent with the `devhub-fix-pipeline` skill.
 
-## Behaviour
+The agent reads the PR and failed-check logs, distinguishes flaky infrastructure from a code failure, reproduces locally when practical, and saves findings under `pr-reviews/`. The workflow asks before pushing fixes or rerunning failed Actions. It does not automatically post a GitHub review.
 
-- **Glance:** check buckets folded into the PR list GraphQL meta query (no per-PR `gh pr view`).
-- **Agent:** Paseo agent with `agentPipelineInvestigatePrompt` + note under `pr-reviews/` (same note family as Review with agent).
-- **Skill:** pull PR state + failed checks/logs; classify flake vs real; reproduce locally when practical; fix on branch with **push only on confirm**; write findings to the review note.
-- **Never** auto-posts GitHub PR review comments.
-- **Optional:** confirm-gated re-run of failed Actions (`rerunFailed`) via the API/MCP.
+## API and MCP
 
-## Enable / trigger
+| Action | Entry point |
+| --- | --- |
+| Preview | MCP `prs_pipeline_investigate` |
+| Start | The same tool with `confirm: true`, or `POST /api/github/prs/pipeline-investigate` with `{ "repo": "owner/repo", "number": 123, "confirm": true }` |
+| Rerun failed checks | Optional `rerunFailed` on the confirmed request |
+| Inspect status | MCP `prs_list` or `GET /api/github/pr-state` |
+| Wait for checks | MCP `events_wait` with `kind: "pr"` and `until: "checks_done"` |
 
-| Mechanism | How |
-| --------- | --- |
-| UI | PR row context menu → **Investigate pipeline** |
-| One-shot HTTP | `POST /api/github/prs/pipeline-investigate` with `{ "repo", "number", "confirm": true }` (optional `rerunFailed`, `dryRun`) |
-| MCP | `prs_pipeline_investigate` (preview) or with `confirm: true` |
-| Queue glance | `prs_list` (includes checks) · live wait: `events_wait` (`kind: "pr"`, `until: "checks_done"`) · detail: `GET /api/github/pr-state` |
-
-## Out of scope
-
-Auto-posting GitHub reviews, Confluence MCP, CI green/backport finale.
+See [Agents (Paseo)](paseo-agents.md) if the job cannot start.

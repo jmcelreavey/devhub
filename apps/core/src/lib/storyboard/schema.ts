@@ -29,12 +29,16 @@ const AutoStateSchema = z.object({
   feedbackBrief: text(4000).optional(),
   pauseAfterPlan: z.boolean().optional(),
   createPr: z.boolean().optional(),
+  pushToMain: z.boolean().optional(),
+  publicationRebases: z.number().int().min(0).max(3).optional(),
   recoveryGuidance: z.object({ text: text(4500), phase: AutoPhaseSchema, attempt: z.number().int().nonnegative() }).optional(),
   phase: AutoPhaseSchema,
   round: z.number().int().min(0).max(20),
   maxRounds: z.number().int().min(0).max(20),
   attempt: z.number().int().min(0).max(50),
   tierAttempt: z.number().int().min(0).max(50).optional(),
+  resumeRunId: text(80).optional(),
+  findingsFingerprint: text(128).optional(),
   origin: text(300),
   runs: z.array(z.object({
     feedbackKey: text(80).optional(),
@@ -57,7 +61,9 @@ const AutoStateSchema = z.object({
   verify: z.object({
     reviewRunId: text(80).optional(),
     reviewDone: z.boolean().optional(),
+    reviewFindings: z.array(text(1000)).max(40).optional(),
     qaRunId: text(80).optional(),
+    qaKind: z.enum(["preview", "native"]).optional(),
     qaDone: z.boolean().optional(),
     qaBugs: z.number().int().min(0).max(1000).optional(),
     qaSkipped: text(500).optional(),
@@ -68,6 +74,8 @@ const AutoStateSchema = z.object({
 });
 
 export const OrchestrationRecordSchema = z.object({
+  batchId: z.string().uuid().optional(),
+  planOnly: z.boolean().optional(),
   schemaVersion: z.literal(ORCHESTRATION_SCHEMA_VERSION),
   revision: z.number().int().nonnegative(),
   taskId: TaskIdSchema,
@@ -103,6 +111,7 @@ export const OrchestrateStartSchema = z.object({
   ...AutoLaunchOptionsSchema.shape,
   pauseAfterPlan: z.boolean().optional(),
   createPr: z.boolean().optional(),
+  pushToMain: z.boolean().optional(),
   action: z.literal("start"),
   taskId: TaskIdSchema,
   taskDate: TaskDateSchema,

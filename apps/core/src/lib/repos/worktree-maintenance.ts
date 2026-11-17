@@ -20,6 +20,8 @@ export interface WorktreeMaintenanceResult {
   freedBytes: number;
   plannedBytes: number;
   errors: string[];
+  /** Trees kept on purpose (unpublished, dirty or busy), with why. */
+  kept: string[];
 }
 
 class KeepWorktreeError extends Error {}
@@ -214,16 +216,33 @@ async function trimXcodeCaches(
   }
 }
 
+/** The task's work survives without its worktree: HEAD is on a remote branch (pushed, or merged into main), or is a PR's head. */
 async function requirePublishedHead(repoRoot: string, tree: WorktreeInfo): Promise<void> {
+  const remote = await runGitRepoAsync(tree.path, ["branch", "--remotes", "--contains", "HEAD"]);
+  if (remote.status === 0 && remote.stdout.trim()) return;
   const repo = getGithubFullNameForLocalRepo(repoRoot);
-  if (!repo || !tree.branch) throw new KeepWorktreeError("No GitHub branch to verify; kept");
+  if (!repo || !tree.branch) throw new KeepWorktreeError("Work isn't pushed or merged; kept");
   const prs = await execGhJsonArray<{ headRefOid: string; headRefName: string; isCrossRepository: boolean }>([
     "pr", "list", "-R", repo, "--head", tree.branch, "--state", "all",
     "--json", "headRefOid,headRefName,isCrossRepository",
   ]);
   if (!prs.some((pr) => !pr.isCrossRepository && pr.headRefName === tree.branch && pr.headRefOid === tree.head)) {
-    throw new KeepWorktreeError("Current HEAD is not published in a PR; kept");
+    throw new KeepWorktreeError("Work isn't pushed or merged; kept");
   }
+}
+
+/** Drop empty `.devhub/checkouts` and `.devhub-worktrees/<repo>` roots. Only rmdir: anything with contents stays. */
+export function removeEmptyWorktreeRoots(): void {
+  for (const { checkouts } of cleanupScopes()) if (fs.existsSync(checkouts)) removeEmptyDirs(checkouts, path.dirname(checkouts));
+}
+
+/** rmdir `dir` and its parents up to (not including) `stop` while they are empty. Never deletes contents. */
+function removeEmptyDirs(dir: string, stop: string): boolean {
+  let removed = false;
+  for (let current = dir; inside(stop, current) && current !== stop; current = path.dirname(current)) {
+    try { fs.rmdirSync(current); removed = true; } catch { break; }
+  }
+  return removed;
 }
 
 function space(bytes: number): string {
@@ -231,13 +250,14 @@ function space(bytes: number): string {
 }
 
 export async function cleanupWorktrees(emit: (line: string) => void, options: MaintenanceOptions = {}): Promise<WorktreeMaintenanceResult> {
-  const result: WorktreeMaintenanceResult = { dryRun: options.dryRun === true, removed: [], trimmed: [], freedBytes: 0, plannedBytes: 0, errors: [] };
+  const result: WorktreeMaintenanceResult = { dryRun: options.dryRun === true, removed: [], trimmed: [], freedBytes: 0, plannedBytes: 0, errors: [], kept: [] };
   const now = Date.now();
   const signal = AbortSignal.timeout(12 * 60_000);
   try {
     for (const { repoRoot, checkouts } of cleanupScopes()) {
       if (options.release && (options.release.repoRoot !== repoRoot || !inside(checkouts, options.release.path))) continue;
       if (!fs.existsSync(checkouts)) continue;
+      if (!result.dryRun && removeEmptyDirs(checkouts, path.dirname(checkouts))) continue;
       if (canonical(checkouts) !== checkouts) throw new Error("Checkout directory is a symlink; nothing deleted");
       const inventory = await worktreeInventory(repoRoot, false, undefined, loadWorktreeContext());
       emit(`${result.dryRun ? "DRY RUN: " : ""}Cleanup scope: ${checkouts}; branches are always kept.`);
@@ -264,7 +284,13 @@ export async function cleanupWorktrees(emit: (line: string) => void, options: Ma
             result.freedBytes += assessment.disk.bytes;
             emit(`Removed ${tree.path}; branch ${tree.branch} kept; freed ${space(assessment.disk.bytes)}.`);
             await git(repoRoot, ["worktree", "prune"]);
+            removeEmptyDirs(path.dirname(tree.path), path.dirname(checkouts));
             continue;
+          }
+          if (options.release) {
+            const reason = `${tree.path}: has uncommitted changes or unrecognised ignored files; kept`;
+            result.kept.push(reason);
+            emit(`Kept ${reason}`);
           }
           if (!options.release && assessment.disk.modifiedAt > now - 7 * DAY_MS) { emit(`Kept ${tree.path}: not eligible for removal or 7-day build cleanup.`); continue; }
           for (const build of assessment.disk.builds) {
@@ -289,7 +315,7 @@ export async function cleanupWorktrees(emit: (line: string) => void, options: Ma
           }
         } catch (error) {
           const message = `${tree.path}: ${error instanceof Error ? error.message : "Safety check failed"}`;
-          if (!(error instanceof KeepWorktreeError)) result.errors.push(message);
+          (error instanceof KeepWorktreeError ? result.kept : result.errors).push(message);
           emit(`Kept / stopped: ${message}`);
           if (signal.aborted) break;
         }

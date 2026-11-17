@@ -6,6 +6,7 @@ import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { PersistentAgents } from "@/components/persistent/PersistentAgents";
 import type { EditorSelection } from "../../../core/src/lib/editor/selection";
 import styles from "./SelectionPanel.module.css";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 interface RunChoice { id: string; title: string; provider: string; taskId?: string; busy: boolean; resumable: boolean }
 interface Choices { runs: RunChoice[]; tasks: { id: string; text: string }[] }
@@ -13,7 +14,7 @@ interface Provider { id: string; name: string; ready: boolean }
 interface StartedRun { id: string; conversationId?: string; state: string; error?: string }
 export function SelectionPanel({ selection, close }: { selection: EditorSelection; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const requestId = useRef(crypto.randomUUID());
+  const requestId = useRef(randomUUID());
   const sending = useRef(false);
   const [choices, setChoices] = useState<Choices>();
   const [providers, setProviders] = useState<Provider[]>([]);

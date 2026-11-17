@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import { extractTags, TAG_PARSER_VERSION } from "../../../../../packages/shared/entity-note/index.ts";
 import { readTaskNoteWithMigration } from "../../../../../packages/shared/task-note/sections.ts";
 import { getNotesDir } from "../../lib/notes/dir";
 
-/** Task-note files are `task-notes/<YYYY-MM-DD>-<taskId>.json`. */
-const NOTE_FILE = /^\d{4}-\d{2}-\d{2}-(.+)\.json$/;
+/** Task-note files are `task-notes/<YYYY-MM-DD>-<taskId>.md`. */
+const NOTE_FILE = /^\d{4}-\d{2}-\d{2}-(.+)\.(?:json|md)$/;
 
 let cache: { key: string; map: Record<string, string[]> } | null = null;
 
@@ -23,7 +24,7 @@ export function taskNoteTags(notesDir = getNotesDir()): Record<string, string[]>
   const map: Record<string, string[]> = {};
   for (const [name] of stats) {
     try {
-      const view = readTaskNoteWithMigration(JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as unknown[]);
+      const view = readTaskNoteWithMigration(parseNoteFile(fs.readFileSync(path.join(dir, name), "utf8"), name) as unknown[]);
       const tags = [...new Set([...(view.meta?.tags ?? []), ...extractTags(view.title ?? "")].map((tag) => tag.replace(/^#/, "").toLowerCase()))];
       if (!tags.length) continue;
       const taskId = NOTE_FILE.exec(name)![1];

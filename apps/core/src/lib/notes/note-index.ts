@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isNoteFile, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import { getNotesDir } from "../content/dirs";
 import { isDiagramStoragePath, toDiagramRoutePath } from "../../../../../packages/shared/ui-lib/diagrams/utils";
 import { parseCommitRefs } from "../git/commit-refs";
@@ -99,7 +100,7 @@ function walk(root: string, dir = ""): string[] {
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       out.push(...walk(root, rel));
-    } else if (entry.isFile() && (entry.name.endsWith(".json") || entry.name.endsWith(".tldr"))) {
+    } else if (entry.isFile() && (isNoteFile(entry.name) || entry.name.endsWith(".tldr"))) {
       out.push(rel);
     }
   }
@@ -212,10 +213,10 @@ interface Derived {
  * a review note is about. Reads blocks rather than serialised markdown so link
  * syntax and `::directives` never leak into a list row.
  */
-function deriveFromBlocks(raw: string): Derived {
+function deriveFromBlocks(raw: string, filename: string): Derived {
   let blocks: BlockNode[];
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed = parseNoteFile(raw, filename);
     blocks = (Array.isArray(parsed) ? parsed : [parsed]) as BlockNode[];
   } catch {
     return {};
@@ -262,23 +263,25 @@ function deriveFromBlocks(raw: string): Derived {
   return derived;
 }
 
+const RELATIVE_DAY = /^(today|yesterday|tomorrow)$/i;
+
 function toIndexed(root: string, rel: string): IndexedNote | null {
   const abs = path.join(root, rel);
-  let modified = 0;
+  let modified: number;
   try {
     modified = fs.statSync(abs).mtimeMs;
   } catch {
     return null;
   }
 
-  const slug = rel.replace(/\.(json|tldr)$/, "");
+  const slug = rel.replace(/\.(json|md|tldr)$/, "");
   const isDiagram = rel.endsWith(".tldr") || isDiagramStoragePath(slug);
   const base = slug.split("/").pop() ?? slug;
 
   let derived: Derived = {};
   if (!isDiagram) {
     try {
-      derived = deriveFromBlocks(fs.readFileSync(abs, "utf8"));
+      derived = deriveFromBlocks(fs.readFileSync(abs, "utf8"), rel);
     } catch {
       derived = {};
     }
@@ -288,7 +291,11 @@ function toIndexed(root: string, rel: string): IndexedNote | null {
     note: {
       slug,
       href: isDiagram ? toDiagramRoutePath(slug) : notesPageHref(slug),
-      title: derived.title || prettifyFilename(base),
+      // "Today" stops being true the day after it was typed; the dated filename doesn't.
+      title:
+        derived.title && !(filenameDate(base) !== undefined && RELATIVE_DAY.test(derived.title.trim()))
+          ? derived.title
+          : prettifyFilename(base),
       summary: derived.summary,
       area: areaIdForSlug(slug),
       modified,
@@ -439,7 +446,9 @@ function sectionsFor(entries: IndexedNote[], meta: NoteAreaMeta, weekStart: numb
 
 function areaRank(meta: NoteAreaMeta): number {
   if (meta.id === ROOT_AREA_ID) return 0;
-  return meta.secondary ? 2 : 1;
+  if (meta.secondary) return 3;
+  // Hand-written areas lead; agent output follows, however much of it there is.
+  return meta.generated ? 2 : 1;
 }
 
 function build(root: string, files: string[], weekStart: number): NoteIndex {

@@ -5,6 +5,7 @@ import { FieldError } from "@/components/ui/FieldError";
 import { TYPESAFE_KEYS_URL } from "../../../../packages/shared/ui-lib/qa/typesafe-key";
 import { FormField } from "./FormField";
 import { SECRET_FIELD_MASK } from "./shared";
+import { JevRouting } from "./JevRouting";
 
 export type TypesafeKeySource = "setup" | "env" | "repo-env" | null;
 
@@ -78,6 +79,7 @@ export function JevStep({
       </button>
       {checkOk && <p className="mt-2 text-[12px] leading-snug" style={{ color: "var(--accent-text, var(--accent))" }}>{checkOk}</p>}
       {error && <FieldError>{error}</FieldError>}
+      <JevRouting />
     </div>
   );
 }

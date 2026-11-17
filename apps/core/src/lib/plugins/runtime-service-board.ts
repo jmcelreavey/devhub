@@ -1,3 +1,4 @@
+import { existingNoteFilePath } from "../../../../../packages/shared/vault/note-codec";
 import fs from "node:fs";
 import path from "node:path";
 import { findTask, invalidateTaskCache, readItems } from "../../domains/tasks/store";
@@ -74,7 +75,7 @@ export function serviceBoardSnapshot(root: string, directory: string, current: (
     const plans = Object.fromEntries(board.cards.flatMap((card) => {
       const runId = card.auto?.planRunId;
       if (!runId) return [];
-      if (card.notePath) assertSafePath(notes, path.resolve(notes, card.notePath + ".json"));
+      if (card.notePath) assertSafePath(notes, path.resolve(notes, existingNoteFilePath(notes, card.notePath)));
       const markdown = card.notePath ? readTaskNoteMarkdown(card.notePath) ?? "" : "";
       const plan = markdown.match(/^##\s+Plan\b[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im)?.[1]?.trim() ?? "";
       const summary = card.summary?.filter(Boolean).join("\n") || plan.split(/\r?\n/).filter((line) => line.trim()).slice(0, 5).join("\n") || "Open the plan in DevHub to review the details.";

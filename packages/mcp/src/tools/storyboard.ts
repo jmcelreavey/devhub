@@ -106,12 +106,12 @@ export function registerStoryboardTools(server: McpServer, ctx: Context): void {
 
   registerAction(
     server, storyboardStartAuto,
-    { start: async ({ taskId, taskDate, steps, tiers, saveAsDefaults, pauseAfterPlan, createPr }) => {
+    { start: async ({ taskId, taskDate, steps, tiers, saveAsDefaults, pauseAfterPlan, createPr, pushToMain, outputFormat }) => {
         const current = (await dashboard.get<{ settings: TierSettings }>("/api/storyboard/model-tiers")).settings;
         const chosen = mergeTierSettings(current, tiers, steps);
         if (saveAsDefaults && (steps || tiers)) await dashboard.put("/api/storyboard/model-tiers", chosen);
         const result = await dashboard.post<{ summary?: { status?: string; lastError?: string }; runId?: string | null }>("/api/storyboard/orchestrate", {
-          action: "start", taskId, taskDate, idempotencyKey: randomUUID().replaceAll("-", ""), tiers: chosen, ...(pauseAfterPlan !== undefined ? { pauseAfterPlan } : {}), ...(createPr !== undefined ? { createPr } : {}),
+          action: "start", taskId, taskDate, ...(outputFormat !== undefined ? { outputFormat } : {}), idempotencyKey: randomUUID().replaceAll("-", ""), tiers: chosen, ...(pauseAfterPlan !== undefined ? { pauseAfterPlan } : {}), ...(createPr !== undefined ? { createPr } : {}), ...(pushToMain !== undefined ? { pushToMain } : {}),
         });
         return { status: 200, body: { ...result, tiers: chosen.steps, savedAsDefaults: Boolean(saveAsDefaults && (steps || tiers)) } };
       } },

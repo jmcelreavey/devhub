@@ -2,7 +2,18 @@ export const WORKFLOW_STAGES = ["plan", "implement", "verify", "review", "approv
 export type WorkflowStage = typeof WORKFLOW_STAGES[number];
 export type WorkflowStatus = "active" | "waiting-user" | "blocked" | "paused" | "complete" | "abandoned";
 
+export interface CommandProcessIdentity { pid: number; start: string; command: string; cwd: string; group: number }
+
 export interface WorkflowCheck {
+  contentFingerprint?: string;
+  base?: string;
+  runtime?: string;
+  logPath?: string;
+  ownerPid?: number;
+  batchId?: string;
+  commandPid?: number;
+  commandProcess?: CommandProcessIdentity;
+  timeoutMs?: number;
   id: string;
   runId: string;
   /** Checkout fingerprinted when queued; absent on checks saved before checkout pinning. */

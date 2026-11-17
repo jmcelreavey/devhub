@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  Upload,
 } from "lucide-react";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import {
@@ -342,45 +341,25 @@ export function BranchesPanel({
   const ahead = data?.ahead ?? 0;
   const hasUpstream = Boolean(data?.upstream);
   const diverged = ahead > 0 && behind > 0;
-  const canPull = hasUpstream && behind > 0;
-  const canFfPull = canPull && !diverged;
-  const pullTitle = !hasUpstream
-    ? "No upstream configured"
-    : behind === 0
-      ? ahead > 0
-        ? "Nothing to pull — local is ahead of upstream"
-        : "Already up to date"
-      : diverged
-        ? `Diverged from ${data?.upstream} — fast-forward pull will fail. Use rebase or merge.`
-        : `Pull ${behind} commit${behind === 1 ? "" : "s"} from ${data?.upstream} (fast-forward only)`;
   const behindMain = data?.behindMain ?? 0;
 
   return (
     <div className="repo-git-branches">
       <div className="repo-git-changes-toolbar">
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={acting !== null}
-          title="Reload branches from git"
-          onClick={() => void refresh()}
-        >
-          <RefreshCw size={11} className={loading ? "animate-spin" : undefined} />
-          Refresh
-        </button>
-        <button type="button" className="btn btn-ghost" disabled={acting !== null} onClick={() => void act("fetch")}>
-          {acting === "fetch" ? <RefreshCw size={11} className="animate-spin" /> : <Download size={11} />}
-          Fetch
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={acting !== null || !canFfPull}
-          title={pullTitle}
-          onClick={() => void act("pull")}
-        >
-          {acting === "pull" ? <RefreshCw size={11} className="animate-spin" /> : <CornerDownLeft size={11} />}
-          {behind > 0 && !diverged ? `Pull ${behind}` : "Pull"}
+        <label className="repo-git-filter repo-git-filter-search">
+          <Search size={12} aria-hidden />
+          <span className="sr-only">Filter branches</span>
+          <input
+            className="input repo-git-filter-input"
+            type="search"
+            placeholder="Filter branches…"
+            value={branchQuery}
+            onChange={(e) => setBranchQuery(e.target.value)}
+            aria-label="Filter branches"
+          />
+        </label>
+        <button type="button" className="btn btn-ghost" disabled={acting !== null} onClick={() => void createBranch()}>
+          <Plus size={11} /> New branch
         </button>
         {diverged && (
           <>
@@ -406,21 +385,6 @@ export function BranchesPanel({
             </button>
           </>
         )}
-        {(ahead > 0 || pushing) && behind === 0 && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={acting !== null || pushing}
-            title={pushing ? "Push in progress…" : `Push ${ahead} local commit${ahead === 1 ? "" : "s"}`}
-            onClick={onPush}
-          >
-            {pushing ? <RefreshCw size={11} className="animate-spin" /> : <Upload size={11} />}
-            {pushing ? "Pushing…" : `Push ${ahead}`}
-          </button>
-        )}
-        <button type="button" className="btn btn-ghost" disabled={acting !== null} onClick={() => void createBranch()}>
-          <Plus size={11} /> New branch
-        </button>
         {behindMain > 0 && (
           <button type="button" className="btn btn-ghost" disabled={acting !== null} title={`Stash local work, merge ${data?.mainBranch}, push, and restore the stash`} onClick={() => void syncWithMain()}>
             {acting === "sync-main" ? <RefreshCw size={11} className="animate-spin" /> : <GitMerge size={11} />}
@@ -437,9 +401,19 @@ export function BranchesPanel({
           {acting === "prune-backup-branches" ? <RefreshCw size={11} className="animate-spin" /> : <Trash2 size={11} />}
           Prune backups
         </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={acting !== null}
+          title="Reload branches from git"
+          onClick={() => void refresh()}
+        >
+          <RefreshCw size={11} className={loading ? "animate-spin" : undefined} />
+          Refresh
+        </button>
         <div className="repo-git-spacer" />
         <span className="text-xs text-text-subtle">
-          on <span className="text-accent">{data?.currentBranch}</span>
+          on <span className="text-accent font-mono">{data?.currentBranch}</span>
           {hasUpstream && (ahead > 0 || behind > 0) && (
             <span style={{ marginLeft: 6 }}>
               {ahead > 0 ? `↑${ahead}` : null}
@@ -447,27 +421,10 @@ export function BranchesPanel({
               {behind > 0 ? `↓${behind}` : null}
             </span>
           )}
-          {data?.mainBranch && <span style={{ marginLeft: 6 }}>{behindMain > 0 ? `${behindMain} behind main` : "aligned with main"}</span>}
+          {data?.mainBranch && <span style={{ marginLeft: 6 }}>· {behindMain > 0 ? `${behindMain} behind main` : "aligned with main"}</span>}
         </span>
       </div>
-      {/*
-        Its own class rather than `.repo-git-filter`, which carries
-        `flex: 1 1 180px`. That is right in the History toolbar — a horizontal
-        row — but this panel is a flex *column*, so the same rule stretched the
-        box to a third of the panel's height.
-      */}
-      <label className="repo-git-branch-filter">
-        <Search size={12} aria-hidden />
-        <span className="sr-only">Filter branches</span>
-        <input
-          type="search"
-          placeholder="Filter branches…"
-          value={branchQuery}
-          onChange={(e) => setBranchQuery(e.target.value)}
-          aria-label="Filter branches"
-        />
-      </label>
-      <div className="repo-git-branch-hint">Double-click to switch. Right-click or ⋮ for merge, rebase, rename and more.</div>
+      <div className="repo-git-branch-hint">Local branches · double-click to switch, right-click or ⋮ for merge, rebase, rename and more.</div>
       <div className="repo-git-branch-list">
         {localGroups.length === 0 && branchQuery.trim() && (
           <div className="repo-git-empty-sm">No local branch matches “{branchQuery.trim()}”.</div>

@@ -1,9 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { jiraTicketAssign, jiraTicketCreate, jiraTicketGet, jiraTickets, jiraTicketTransition, prAutoReview, prAutoReviewSettingsGet, prAutoReviewSettingsSet, prList, prOpen, prPipelineInvestigate, standupMarkdown, tasksWeekly } from "../../../../packages/shared/actions/work.ts";
+import { jiraTicketAssign, jiraTicketCreate, jiraTicketGet, jiraTickets, jiraTicketTransition, prAutoReview, prAutoReviewRead, prAutoReviewSettingsGet, prAutoReviewSettingsSet, prList, prOpen, prPipelineInvestigate, standupMarkdown, tasksWeekly } from "../../../../packages/shared/actions/work.ts";
+import type { PrReviewQueueEntry } from "../../../../packages/shared/github/pr-types.ts";
 import { registerAction } from "../actions/register.ts";
 import type { Context } from "../context.ts";
 import { withDashboardErrors, type DashboardToolResult } from "../dashboard-client.ts";
 import { listWidgetHtml, uiResult } from "../ui.ts";
+import { registerBatchTools } from "./orchestration-batches.ts";
 
 interface PrRow {
   number: number;
@@ -42,6 +44,7 @@ export function formatJiraTicket(ticket: JiraTicketDetail): string {
 }
 
 export function registerWorkTools(server: McpServer, ctx: Context): void {
+  registerBatchTools(server, ctx);
   const { dashboard } = ctx;
 
   registerAction(
@@ -52,7 +55,12 @@ export function registerWorkTools(server: McpServer, ctx: Context): void {
           configured: boolean;
           authored?: PrRow[];
           reviews?: PrRow[];
+          assigned?: PrRow[];
+          linked?: PrRow[];
           recentlyReviewed?: PrRow[];
+          sourceErrors?: Partial<Record<"authored" | "reviews" | "assigned", string>>;
+          stale?: boolean;
+          warning?: string;
         };
         if (!data.configured) {
           return {
@@ -81,6 +89,10 @@ export function registerWorkTools(server: McpServer, ctx: Context): void {
           `\nAwaiting my review (${data.reviews?.length ?? 0}):`,
           fmt(data.reviews),
         ];
+        if (data.assigned) out.push(`\nAssigned to me (${data.assigned.length}):`, fmt(data.assigned));
+        if (data.linked?.length) out.push(`\nLinked reviews (${data.linked.length}):`, fmt(data.linked));
+        for (const [source, error] of Object.entries(data.sourceErrors ?? {})) out.push(`\n${source} search unavailable: ${error}`);
+        if (data.stale) out.push(`\n${data.warning ?? "Showing the last cached PR list."}`);
         const items = [
           ...(data.authored ?? []).map((p) => ({
             label: `${p.repo}#${p.number} ${p.title}`,
@@ -90,9 +102,13 @@ export function registerWorkTools(server: McpServer, ctx: Context): void {
             label: `${p.repo}#${p.number} ${p.title}`,
             meta: "review",
           })),
+          ...(data.assigned ?? []).filter(p => ![...(data.authored ?? []), ...(data.reviews ?? [])].some(row => row.url === p.url)).map(p => ({
+            label: `${p.repo}#${p.number} ${p.title}`,
+            meta: "assigned",
+          })),
         ];
         const html = items.length ? listWidgetHtml("Pull requests", "Open PRs", items) : null;
-        return { ...uiResult(out.join("\n"), html, "ui://devhub/prs"), structuredContent: { authored: data.authored ?? [], reviews: data.reviews ?? [] } };
+        return { ...uiResult(out.join("\n"), html, "ui://devhub/prs"), structuredContent: { authored: data.authored ?? [], reviews: data.reviews ?? [], ...(data.assigned ? { assigned: data.assigned } : {}), ...(data.linked ? { linked: data.linked } : {}), ...(data.sourceErrors ? { sourceErrors: data.sourceErrors } : {}), ...(data.stale ? { stale: true } : {}) } };
     },
     (operation) => withDashboardErrors(async () => await operation() as DashboardToolResult),
     { omitInputSchema: true },
@@ -197,9 +213,25 @@ export function registerWorkTools(server: McpServer, ctx: Context): void {
             lines.push(`  - ${e.repo}#${e.number}: ${e.error}`);
           }
         }
-        return { content: [{ type: "text", text: lines.join("\n") }] };
+        return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: { ...data } };
     },
     (operation) => withDashboardErrors(async () => await operation() as DashboardToolResult),
+  );
+
+  registerAction(
+    server, prAutoReviewRead,
+    { read: async (scope) => ({ status: 200, body: await dashboard.get("/api/github/prs/auto-review", { scope }, 120_000) }) },
+    response => {
+      const data = response.body as { reviews?: PrReviewQueueEntry[]; candidates?: Array<{ row: { repo: string; number: number; url: string }; notePath: string }>; configured?: boolean; error?: string };
+      if (data.configured === false) return { content: [{ type: "text", text: "GitHub CLI not authenticated — run `gh auth login` then retry." }], isError: true };
+      const text = data.candidates
+        ? data.candidates.map(candidate => `${candidate.row.repo}#${candidate.row.number} → ${candidate.notePath}\n  ${candidate.row.url}`).join("\n") || "No automatic review candidates."
+        : data.reviews
+        ? data.reviews.map(review => `${review.repo}#${review.number} [${review.state}]${review.runId ? ` run ${review.runId}` : ""}${review.notePath ? ` note ${review.notePath}` : ""}\n  ${review.url}`).join("\n") || "No background PR reviews."
+        : JSON.stringify(data, null, 2);
+      return { content: [{ type: "text", text }], structuredContent: { ...data } };
+    },
+    operation => withDashboardErrors(async () => await operation() as DashboardToolResult),
   );
 
   registerAction(

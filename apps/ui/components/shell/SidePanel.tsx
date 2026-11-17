@@ -5,7 +5,11 @@ import { GripVertical, Maximize2, Minimize2, X } from "lucide-react";
 import { DockFrameControls } from "@/components/shell/DockFrameControls";
 import { ResizeHandle } from "@/components/shell/ResizeHandle";
 import { HoverTip } from "@/components/ui/HoverTip";
-import { useIsMobile } from "@/lib/hooks/use-is-mobile";
+import { SkeletonRows } from "@/components/ui/SkeletonRows";
+import { MOBILE_MEDIA_QUERY, useIsMobile } from "@/lib/hooks/use-is-mobile";
+
+/** Below this width every side panel overlays as a sheet instead of docking. Shared with notes, tasks, diagrams, and View progress. */
+export const SIDE_PANEL_OVERLAY_QUERY = MOBILE_MEDIA_QUERY;
 
 interface PanelControls {
   floating: boolean;
@@ -24,11 +28,11 @@ export function SidePanelControls({ closeLabel }: { closeLabel: string }) {
   const { floating, expanded, isMobile, toggleFloating, toggleExpanded, onClose } = controls;
   const expandLabel = expanded ? "Restore panel size" : "Expand panel";
   return <div className="flex shrink-0 items-center gap-1">
-    {floating && !expanded && !isMobile && <span data-panel-drag-handle className="hub-icon-btn cursor-grab" title="Drag panel"><GripVertical size={14} aria-hidden /></span>}
-    {!isMobile && <DockFrameControls frame={floating ? "popout" : "dock"} onPopOut={toggleFloating} />}
+    {floating && !expanded && !isMobile && <span data-panel-drag-handle className="hub-icon-btn cursor-grab" title="Drag panel"><GripVertical size={16} aria-hidden /></span>}
+    {!isMobile && <DockFrameControls frame={floating ? "popout" : "dock"} onPopOut={toggleFloating} iconSize={16} />}
     <HoverTip label={expandLabel}>
       <button type="button" className="hub-icon-btn" aria-label={expandLabel} aria-pressed={expanded} onClick={toggleExpanded}>
-        {expanded ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+        {expanded ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
       </button>
     </HoverTip>
     <HoverTip label={closeLabel}>
@@ -43,13 +47,24 @@ interface SidePanelProps {
   storageKey: string;
   defaultWidth?: number;
   minWidth?: number;
+  topOffset?: number;
   ariaLabel: string;
   trapFocus?: boolean;
   mode?: "panel" | "inline";
   keepMounted?: boolean;
+  /** When true (the default), dock beside content on wide screens. Overlay only below SIDE_PANEL_OVERLAY_QUERY, or when floated/expanded. */
+  reserveSpace?: boolean;
   inlineStyle?: CSSProperties;
   style?: CSSProperties;
   children: ReactNode;
+}
+
+export function readSidePanelWidth(storageKey: string, defaultWidth = 400, minWidth = 320): number {
+  if (typeof window === "undefined") return defaultWidth;
+  let stored: string | null;
+  try { stored = localStorage.getItem(storageKey); }
+  catch { return defaultWidth; }
+  return stored && Number.isFinite(Number(stored)) ? Math.max(minWidth, Number(stored)) : defaultWidth;
 }
 
 export function SidePanel({
@@ -58,19 +73,17 @@ export function SidePanel({
   storageKey,
   defaultWidth = 400,
   minWidth = 320,
+  topOffset,
   ariaLabel,
   trapFocus = false,
   mode = "panel",
   keepMounted = false,
+  reserveSpace = true,
   inlineStyle,
   style,
   children,
 }: SidePanelProps) {
-  const [panelWidth, setPanelWidth] = useState(() => {
-    if (typeof window === "undefined") return defaultWidth;
-    const stored = localStorage.getItem(storageKey);
-    return stored && Number.isFinite(Number(stored)) ? Math.max(minWidth, Number(stored)) : defaultWidth;
-  });
+  const [panelWidth, setPanelWidth] = useState(() => readSidePanelWidth(storageKey, defaultWidth, minWidth));
   const dragging = useRef(false);
   const panelWidthRef = useRef(panelWidth);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -79,6 +92,7 @@ export function SidePanel({
   const isMobile = useIsMobile();
   const [floating, setFloating] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [dockedTop, setDockedTop] = useState(0);
   const [floatingSize, setFloatingSize] = useState<{ width: number; height: number } | null>(null);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const moveStart = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -104,6 +118,28 @@ export function SidePanel({
   }, [panelWidth]);
 
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!reserveSpace || !open || !isPanel || isMobile || floating || expanded || !panel) return;
+    const main = panel.closest<HTMLElement>("#main-content");
+    if (!main) return;
+    const updateWidth = () => {
+      setDockedTop(main.getBoundingClientRect().top);
+      // Keep the page's 320px floor even when the dock must be narrower.
+      main.style.setProperty("--docked-panel-max-width", `${Math.max(0, main.clientWidth - 320)}px`);
+      main.style.setProperty("--docked-panel-width", `${panel.getBoundingClientRect().width}px`);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(main);
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      main.style.removeProperty("--docked-panel-width");
+      main.style.removeProperty("--docked-panel-max-width");
+    };
+  }, [reserveSpace, open, isPanel, isMobile, floating, expanded]);
 
   useLayoutEffect(() => {
     if (!open || !isPanel) return;
@@ -210,10 +246,10 @@ export function SidePanel({
     : {
         position: "fixed",
         right: 0,
-        top: 0,
+        top: topOffset ?? dockedTop,
         bottom: 0,
         width: panelWidth,
-        maxWidth: "100vw",
+        maxWidth: reserveSpace ? "var(--docked-panel-max-width, 100vw)" : "100vw",
         zIndex: "var(--z-dropdown)",
         background: "var(--bg-surface)",
         borderLeft: "1px solid var(--border)",
@@ -289,3 +325,36 @@ export function SidePanel({
     </PanelControlsContext.Provider>
   );
 }
+
+export function SidePanelSkeleton({
+  open,
+  onClose,
+  storageKey,
+  defaultWidth,
+  minWidth,
+  ariaLabel,
+  closeLabel,
+  rows = 6,
+}: {
+  open: boolean;
+  onClose: () => void;
+  storageKey: string;
+  defaultWidth?: number;
+  minWidth?: number;
+  ariaLabel: string;
+  closeLabel: string;
+  rows?: number;
+}) {
+  return (
+    <SidePanel open={open} onClose={onClose} storageKey={storageKey} defaultWidth={defaultWidth} minWidth={minWidth} ariaLabel={ariaLabel}>
+      <div data-panel-drag-handle className="flex items-center gap-2 px-4 py-3 border-b shrink-0" style={{ borderColor: "var(--border)" }}>
+        <span className="skeleton" style={{ width: 140, height: 14, borderRadius: 6 }} />
+        <div className="ml-auto"><SidePanelControls closeLabel={closeLabel} /></div>
+      </div>
+      <div className="p-4" aria-busy="true" aria-label={`Loading ${ariaLabel}`}>
+        <SkeletonRows count={rows} />
+      </div>
+    </SidePanel>
+  );
+}
+

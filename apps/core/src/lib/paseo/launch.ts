@@ -25,6 +25,14 @@ const YOLO_MODE: Record<string, string> = {
 
 type Env = NodeJS.ProcessEnv | Record<string, string | undefined>;
 
+/**
+ * DevHub tool groups a task run gets. The full catalogue is about 51k tokens of tool definitions, loaded into every
+ * chat and re-read every turn; this set is about 31k and covers what the task skills and Auto prompts call (agents
+ * stays for the manual review gate's agent_wait and the dock's agent_interactive_* reports). Left out: the board
+ * itself and personal tools such as calendar, diagrams, sharing, jobs and plugin toolsets.
+ */
+export const TASK_RUN_DEVHUB_TOOLSETS = "tasks,notes,plans,repos,terminal,status,recall,docs,db,workspace,search,events,scripts,work,ui,agents";
+
 /** DEVHUB_AGENT_CLI, with the older `chatgpt` alias mapped onto Paseo's `codex`. */
 export function resolveBackgroundCli(env: Env = process.env): string {
   const raw = (env.DEVHUB_AGENT_CLI?.trim() || "cursor").toLowerCase();
@@ -104,7 +112,7 @@ export function paseoMcpServers(names: readonly string[], repoRoot = getCheckout
   return out;
 }
 
-export function resolvePaseoLaunch(input: { provider: string; model?: string; effort?: string; thinkingOptions?: readonly { id: string; label?: string }[] | null; availableModels?: readonly string[] | null; mcpNames: readonly string[]; depth: number; env?: Env; runtimePlugins?: boolean; planScope?: { taskId: string; date: string } }): PaseoLaunch {
+export function resolvePaseoLaunch(input: { provider: string; model?: string; effort?: string; thinkingOptions?: readonly { id: string; label?: string }[] | null; availableModels?: readonly string[] | null; mcpNames: readonly string[]; depth: number; env?: Env; runtimePlugins?: boolean; batchId?: string; planScope?: { taskId: string; date: string }; /** A task's own run: DevHub tools are scoped to TASK_RUN_DEVHUB_TOOLSETS. */ taskRun?: boolean }): PaseoLaunch {
   const env = input.env ?? process.env;
   const requested = input.provider.trim().toLowerCase();
   const provider = requested === "chatgpt" ? "codex" : requested;
@@ -123,7 +131,8 @@ export function resolvePaseoLaunch(input: { provider: string; model?: string; ef
   const thinking = applied.thinkingOptionId || split?.thinking;
   // The DevHub MCP refuses nested dispatch past DEVHUB_AGENT_MAX_DEPTH; it reads this from its env.
   const plan = input.planScope;
-  const depthEnv = { DEVHUB_AGENT_DEPTH: String(input.depth + 1), ...(plan ? { DEVHUB_PLAN_TASK_ID: plan.taskId, DEVHUB_PLAN_TASK_DATE: plan.date } : {}) };
+  const scopeTools = Boolean(input.taskRun) && !plan;
+  const depthEnv = { DEVHUB_AGENT_DEPTH: String(input.depth + 1), ...(input.batchId ? { DEVHUB_BATCH_ID: input.batchId } : {}), ...(plan ? { DEVHUB_PLAN_TASK_ID: plan.taskId, DEVHUB_PLAN_TASK_DATE: plan.date } : {}), ...(scopeTools ? { DEVHUB_MCP_TOOLSETS: TASK_RUN_DEVHUB_TOOLSETS } : {}) };
   const mcpServers = Object.fromEntries(Object.entries(paseoMcpServers(plan ? ["devhub"] : input.mcpNames, undefined, !plan && input.runtimePlugins)).map(([name, server]) => {
     if (server.type !== "stdio") return [name, server];
     // Cursor drops tools past ~190; it gets the same slimmed DevHub catalog as its synced mcp.json.

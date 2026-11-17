@@ -1,98 +1,72 @@
 ---
-title: Architecture Overview
-description: The main parts of DevHub, how data flows between them, and the local-first constraints that shape everything else.
+title: Architecture overview
+description: The runtime, storage and configuration boundaries that make DevHub a local workspace.
 order: 1
 icon: Compass
 tags: [architecture]
 related:
   - architecture/dashboard
+  - architecture/notes-system
+  - architecture/tasks
+  - architecture/storage
   - architecture/sync-engine
   - architecture/mcp-server
-  - architecture/database-client
 ---
 
-# Architecture Overview
+# Architecture overview
 
-DevHub is a local-first workspace for AI-assisted development.
+DevHub runs a Node core server with a Vite and React dashboard. The desktop app wraps that runtime in Tauri. A checkout and the installed app use the same product code, with different locations for resources and writable data.
 
-It brings together a dashboard, shared agent configuration, persistent notes, task tracking, and optional work integrations.
+## Main parts
 
-## Main Parts
-
-| Part          | Role                                                                  |
-| ------------- | --------------------------------------------------------------------- |
-| Dashboard     | The local web app used day to day                                     |
-| Notes storage | File-backed notes, tasks, learnings, and diagrams                     |
-| MCP server    | Lets AI tools use DevHub filesystem data and dashboard-backed workflows |
-| Sync engine   | Copies shared skills, persona, agents, and MCP configs to local tools |
-| Desktop shell | Tauri app: owns the window, the process tree and updates (`desktop/`) |
-| Integrations  | Calendar, Jira, Datadog, GitHub, Figma, and plugin integrations             |
-| Database client | `/db` workspace + MCP `db_*` tools for Postgres, MongoDB, SQLite    |
-
-## Mental Model
-
-One repo, four consumers. Everything else is plumbing between them.
+| Part | Responsibility |
+| --- | --- |
+| `apps/core/` | HTTP routes, local operations, integrations, task storage and background work |
+| `apps/ui/` | React screens, browser state and the Vite build |
+| `packages/shared/` | Shared contracts and helpers, including browser-facing libraries |
+| `packages/mcp/` | MCP access to local content and dashboard workflows |
+| `apps/desktop/` | Native window, runtime startup, updates and packaging |
+| Plugin repos | Optional skills, agents, integrations and reviewed runtime features |
 
 ```mermaid
-graph LR
-  repo[("DevHub repo<br/>source of truth")]
-  repo --> dash["Dashboard<br/><i>humans</i>"]
-  repo --> mcp["MCP server<br/><i>AI tools</i>"]
-  repo --> sync["Sync engine<br/><i>coding assistants</i>"]
-  repo --> mem["Notes and tasks<br/><i>durable local memory</i>"]
-
-  dash --> files[("Local files")]
-  mcp --> files
-  sync --> tools["~/.claude, ~/.codex,<br/>~/.cursor, OpenCode"]
-  mem --> files
+flowchart LR
+  user["You"] --> ui["Dashboard"]
+  ui --> core["Core server"]
+  agent["AI tool"] --> mcp["DevHub MCP"]
+  mcp --> core
+  mcp --> files[("Local content")]
+  core --> files
+  core --> paseo["Paseo daemon"]
+  core --> integrations["Optional integrations"]
 ```
 
-The repo is the source of truth for shared configuration. Local tool directories receive
-synced copies — never the other way round, unless you explicitly pull from a tool.
+See [Dashboard](dashboard.md) for code boundaries, [Desktop shell](desktop-shell.md) for packaging, and [Plugins](plugins.md) for extensions.
 
-## Local-First Design
+## Storage
 
-DevHub is built for one user on a trusted machine.
+| Data | Canonical storage |
+| --- | --- |
+| Notes and docs | Markdown; legacy BlockNote JSON remains readable |
+| Diagrams | tldraw files under the notes vault |
+| Tasks | One JSON file per task under `tasks/items/`, or the selected profile |
+| Agent runs | Local SQLite by default; see [Local storage](storage.md) for import and rollback |
+| Skills, agents, persona and MCP definitions | Files in the shared catalogue or plugin repo |
+| Recall | Derived search indexes beside the content, plus an append-only event log |
 
-There is no user login or session system. Mutating API routes are guarded globally by `dashboardApiGuard` in `apps/core/src/http/auth.ts` via `requireDashboardAuth` (desktop session cookie, a **strict** same-origin `Origin` matching `Host`, or `X-DevHub-Secret` when `DEVHUB_API_SECRET` is set). Sensitive **GET** routes that need the same guard must enforce it per handler — OpenCode recap, agent usage, the Paseo routes, every `/api/db` route, `GET /api/editor/incoming`, and `/api/integrations`. See [API Routes — Common Behavior](../reference/api-routes.md#common-behavior) and [Environment Variables](../reference/environment-variables.md#core-variables).
+A linked private Git repo can back up selected content. Browser preferences and machine runtime state have their own local stores; they aren't all part of that backup. See [Notes and vaults](notes-system.md), [Tasks](tasks.md) and [Recall](recall.md).
 
-Do not expose DevHub to the public internet without adding a proper perimeter auth layer on top of these guards.
+## Local services
 
-## Data Storage
+| Service | Checkout default | Installed app default |
+| --- | --- | --- |
+| Dashboard | `1437` | `1337` |
+| Terminal peer | `1439` | `1339` |
+| Paseo daemon | `6767` | `6767` |
 
-DevHub stores most user-owned data as files:
+Explicit settings and shell-supervised sessions can use other ports. Use the URL printed at startup. Paseo is managed separately; a missing daemon doesn't stop notes or tasks.
 
-| Data             | Storage Style                            |
-| ---------------- | ---------------------------------------- |
-| Notes            | BlockNote JSON files                     |
-| Diagrams         | tldraw JSON files                    |
-| Tasks            | One JSON file per task (`tasks/items/`). See [Tasks](tasks.md). |
-| Skills           | Markdown files in shared skill folders   |
-| Persona          | Plain text and Markdown files            |
-| Config templates | JSON files with environment placeholders |
-| Saved DB connections | App-data JSON (`db-connections.json`) — credentials never go to the browser. The client queries *your* Postgres/Mongo/SQLite; it does not store DevHub notes in those engines. See [Database client](database-client.md). |
+## Access and configuration
 
-This keeps the system portable, inspectable, and easy to sync with Git.
+DevHub is designed for one user on a trusted machine. The dashboard binds to loopback by default. Its desktop session and origin/secret guards aren't a multi-user login system. See [API access](../reference/api-routes.md#access).
 
-## Runtime Shape
-
-During normal use, DevHub may run several local services:
-
-| Service     | Default port | Typical role                                  |
-| ----------- | ------------ | --------------------------------------------- |
-| Dashboard   | `1337`       | Main web app                                  |
-| Agents      | Paseo `:6767`   | `/agents` coding workspace                  |
-| MCP server  | —            | Stdio server launched by AI tools when needed |
-| Terminal    | `1339`       | Docked PTY                                    |
-
-Only OpenCode session recap still lazy-starts a loopback OpenCode server. See [Agents (Paseo)](../guides/paseo-agents.md) and [Terminal and agent CLI](../guides/terminal-and-agent-cli.md).
-
-The dashboard can also run local actions, such as syncing skills or validating the repo.
-
-## Design Priorities
-
-- Keep configuration portable across machines.
-- Keep memory readable and versionable.
-- Prefer simple local files over external databases.
-- Make tool setup repeatable instead of manual.
-- Keep optional integrations optional.
+The [sync engine](sync-engine.md) copies shared skills, agents, persona and MCP configuration into supported AI tools. Edit the catalogue source, then sync; generated tool copies aren't the source of truth.

@@ -77,7 +77,7 @@ disabled. Plugins must still validate note content and use atomic writes.
 
 Runtime branding supports dark/light colour presets, PNG/WebP logos and WOFF2 fonts. Choose **Use {label} branding** on the plugin page. It does not replace signed app icons or inject arbitrary CSS. Disabling removes the active contribution within the next refresh (up to ten seconds), without overwriting the saved core theme.
 
-Source-only modules, overlays and native addons require migration to runtime plugins. See the [runtime plan](../plans/runtime-plugins-and-node.md) for migration limits and the [portable example](../../templates/runtime-plugin/README.md) for the executable contract.
+Source-only modules, overlays and native addons must move to reviewed runtime contributions. Use the [portable example](../../templates/runtime-plugin/README.md) for the executable contract.
 
 #### Reviewed host reads
 
@@ -98,6 +98,19 @@ Native reads retain their own network/subprocess deadlines. Caller input stays
 limited to 64 KiB; the combined snapshot and input must fit one MiB. Workers
 that declare reads must accept that input size. Core rechecks the reviewed
 snapshot before launch. Read preparation is never replayed as a write.
+
+## Local MCP access to reviewed runtimes
+
+The host publishes a per-process credential in
+`~/.config/devhub/runtime-access-<port>.json` with owner-only permissions.
+Local MCP clients read it only for a live loopback dashboard on the matching port;
+they do not follow redirects with the credential. Secondary review servers have
+their own port-specific file and do not replace the primary dashboard advertisement.
+
+This credential authorises reviewed runtime requests and legacy API aliases.
+It does not authorise plugin installation, trust or other management operations.
+Existing API-secret and desktop-session authentication still work. Restart the
+host and reconnect source MCP clients after upgrading both sides of this contract.
 
 ## Headless runtime toolsets
 
@@ -498,21 +511,19 @@ The scaffold includes a runtime page, its lockfile and matching hashes. Use
 - Plugin assets are **read-only** in DevHub — edit them in the plugin repo. The Skills
   and Agents APIs mark them `readOnly`, the UI hides edit/delete, mutating routes return
   403, and collect never pulls them back into `skills/shared` / `agents/shared`.
-- Origin is exposed as `core` or `plugin:<name>` (see `apps/ui/lib/plugins/types.ts`).
+- Origin is exposed as `core` or `plugin:<name>` (see `apps/core/src/lib/plugins/types.ts`).
 
 ## Where it lives
 
 | Concern | File |
 | ------- | ---- |
-| Types / origin | `apps/ui/lib/plugins/types.ts` |
-| Manifest reader (zod) | `apps/ui/lib/plugins/manifest.ts` |
-| Registry + asset-dir resolution | `apps/ui/lib/plugins/registry.ts` |
-| Agent merge | `apps/ui/lib/sync/agents.ts` (`resolveAgentSources`) |
-| Skill merge | `apps/ui/lib/skill-catalog.ts` (`buildMergedSkillCatalog`) |
-| MCP merge | `apps/ui/lib/sync/mcp.ts` (`pluginMcpServers`, `readCatalogMcpServer`) |
+| Types / origin | `apps/core/src/lib/plugins/types.ts` |
+| Manifest reader (zod) | `apps/core/src/lib/plugins/manifest.ts` |
+| Registry + asset-dir resolution | `apps/core/src/lib/plugins/registry.ts` |
+| Agent merge | `apps/core/src/lib/sync/agents.ts` (`resolveAgentSources`) |
+| Skill merge | `apps/core/src/lib/skills/catalog.ts` (`buildMergedSkillCatalog`) |
+| MCP merge | `apps/core/src/lib/sync/mcp.ts` (`pluginMcpServers`, `readCatalogMcpServer`) |
 
 ## ai-tools
 
-`ai-tools` remains its own merge path (`AI_TOOLS_ROOT`) today; conceptually it is "the
-first plugin" and is slated to fold into this mechanism as a registered plugin. Until
-then, both run side by side and core still wins over both.
+`ai-tools` is a separate asset source configured by `AI_TOOLS_ROOT`. It runs alongside registered plugins and follows the precedence above.

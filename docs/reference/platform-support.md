@@ -1,43 +1,32 @@
 ---
 title: Platform support
-description: Which platforms run DevHub locally.
+description: Supported local installs and the tools needed for source development.
 order: 4
 icon: MonitorSmartphone
 tags: [reference]
 related:
+  - getting-started/desktop-app
   - getting-started/installation
 ---
 
-# Platform Requirements
+# Platform support
 
-DevHub is designed for local developer machines.
+| Platform | Install |
+| --- | --- |
+| macOS | Packaged desktop app, or source checkout |
+| Windows | Native desktop window with the server in WSL2; source development also runs in WSL |
+| Linux | x86_64 AppImage or `.deb`, or source checkout |
 
-## Supported Platforms
+See [Desktop app](../getting-started/desktop-app.md) for installation and platform-specific behaviour. The packaged Linux app quits when its window closes.
 
-| Platform          | Support Level          | Notes                                                |
-| ----------------- | ---------------------- | ---------------------------------------------------- |
-| macOS             | Primary                | Best-supported local development path                |
-| Windows with WSL2 | Supported              | Use WSL for the repo and Node environment            |
-| Linux             | Supported              | Packaged AppImage and `.deb` are x86_64, built on Ubuntu 22.04. Closing the window quits (no tray). Checkout installs use standard Node 22 and Git. |
+## Tools for a source checkout
 
-## Required Tools
+Use the Node version in `.nvmrc`; the workspace requires Node `>=22.23.5` and npm `>=10 <11`. Git is needed for the checkout, sync and repository features.
 
-| Tool        | Purpose                                     |
-| ----------- | ------------------------------------------- |
-| Node.js 22  | Runs dashboard and tooling (see `.nvmrc`)   |
-| npm 10      | Bundled with Node 22; `npm install` refuses other majors |
-| Git         | Repo sync, notes history, and status checks |
+The desktop app bundles its server runtime. Building it from source additionally needs Rust and the platform build tools listed in [Desktop development](../contributing/desktop-development.md).
 
-## Optional Tools
+Optional integrations add their own requirements: GitHub CLI for PR workflows, 1Password CLI for secret loading, and the tools or credentials declared by enabled plugins.
 
-| Tool          | Enables                                   |
-| ------------- | ----------------------------------------- |
-| GitHub CLI    | PR tracking and GitHub-based standup data |
-| 1Password CLI | Local secret loading workflow             |
-| AWS CLI       | Optional infrastructure plugin helpers    |
-| kubectl       | EKS-related workflows                     |
-| Datadog keys  | Datadog alert/event integration           |
+## Network access
 
-## Network Requirements
-
-Local-only use needs only localhost access. Do not expose DevHub directly to the public internet; it has no user login.
+Basic local use needs loopback access. Integrations need access to their services. DevHub has no multi-user login; do not expose it directly to the public internet.

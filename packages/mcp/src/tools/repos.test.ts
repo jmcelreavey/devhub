@@ -289,3 +289,23 @@ describe("repos_worktree_cleanup", () => {
     expect(JSON.stringify(post.mock.calls)).not.toContain("force");
   });
 });
+
+
+describe("repos_list", () => {
+  it("includes the stored upstart path so agents can start it", async () => {
+    const handlers = new Map<string, (args?: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>>();
+    const server = { registerTool: (name: string, _config: unknown, handler: (args?: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>) => handlers.set(name, handler) } as unknown as McpServer;
+    const get = vi.fn().mockResolvedValue({
+      repos: [
+        { name: "app", branch: "main", dirtyCount: 0, unpushedCount: 0, hasUpstart: true, upstartPath: "/devhub/upstarts/app/upstart.sh" },
+        { name: "docs", branch: "main", dirtyCount: 0, unpushedCount: 0, hasUpstart: false, upstartPath: "/devhub/upstarts/docs/upstart.sh" },
+      ],
+    });
+    registerReposTools(server, { dashboard: { get } } as unknown as Context);
+    const result = await handlers.get("repos_list")!();
+    expect(result.content[0].text).toContain("app [main, upstart: /devhub/upstarts/app/upstart.sh]");
+    expect(result.content[0].text).toContain("docs [main]");
+    expect(result.content[0].text).not.toContain("upstarts/docs/upstart.sh");
+    expect(get).toHaveBeenCalledWith("/api/repos");
+  });
+});

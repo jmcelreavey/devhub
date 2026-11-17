@@ -4,11 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Edit3, Save, TerminalSquare, X } from "lucide-react";
 import { useToast } from "@/lib/hooks/use-toast";
 import { SyncButton } from "@/components/runs/SyncButton";
-import { EffortSelect } from "@/components/agents/EffortSelect";
-import { effortInModel, effortOptionsForModel, resolveCursorModelEffort } from "../../../packages/shared/ui-lib/ai/effort";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
+import { PaseoAgentDefaults } from "@/components/agents/PaseoAgentDefaults";
 import {
-  DEFAULT_CURSOR_AGENT_MODEL,
   getAgentCliConfig,
   saveAgentCliConfig,
   type AgentCliConfig,
@@ -23,64 +21,31 @@ interface OpencodeConfigResponse {
   unresolved: string[];
 }
 
-const MODEL_INPUT_STYLE = {
-  background: "var(--bg-elevated)",
-  border: "1px solid var(--border)",
-  borderRadius: "6px",
-  padding: "3px 8px",
-  color: "var(--text)",
-  fontSize: "11px",
-  fontFamily: "var(--font-mono)",
-  width: "180px",
-} as const;
-
-/**
- * Picks which CLI one-shot agent jobs (PR review, DX audit, labs, repo
- * upstart) are handed to, plus per-CLI model overrides. Stored in `.env.local`
- * via `/api/agent-cli` (1Password-backed managed keys) — see
- * `lib/agent-cli-env.ts`. The Cursor option only appears when `cursor-agent`
- * is installed.
- */
-function providerFromConfig(c: AgentCliConfig): AiProviderId {
-  if (c.provider) return c.provider;
-  if (c.cli === "cursor") return "cursor-cli";
-  if (c.cli === "chatgpt") return "chatgpt-cli";
-  if (c.cli === "antigravity") return "antigravity-cli";
-  return "opencode";
+function providerFromConfig(config: AgentCliConfig): AiProviderId {
+  return config.provider === "api" ? "api" : "paseo";
 }
 
 function AgentCliCard() {
   const [config, setConfig] = useState<AgentCliConfig | null>(null);
-  const [provider, setProvider] = useState<AiProviderId>("opencode");
-  const [opencodeModel, setOpencodeModel] = useState("");
-  const [cursorModel, setCursorModel] = useState("");
+  const [provider, setProvider] = useState<AiProviderId>("paseo");
   const [saving, setSaving] = useState(false);
   const toast = useToast();
-  const cursorModels = config?.models?.["cursor-cli"] ?? [];
 
   useEffect(() => {
     void getAgentCliConfig(true).then((c) => {
       setConfig(c);
       setProvider(providerFromConfig(c));
-      setOpencodeModel(c.opencodeModel);
-      setCursorModel(c.cursorModel);
     });
   }, []);
 
-  const dirty =
-    !!config &&
-    (provider !== providerFromConfig(config) ||
-      opencodeModel.trim() !== config.opencodeModel ||
-      (cursorModel.trim() || DEFAULT_CURSOR_AGENT_MODEL) !== config.cursorModel);
+  const dirty = !!config && provider !== providerFromConfig(config);
 
   const save = async () => {
     setSaving(true);
     try {
-      const next = await saveAgentCliConfig({ provider, opencodeModel, cursorModel });
+      const next = await saveAgentCliConfig({ provider });
       setConfig(next);
       setProvider(providerFromConfig(next));
-      setOpencodeModel(next.opencodeModel);
-      setCursorModel(next.cursorModel);
       toast.success("AI provider settings saved to .env.local.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save AI provider settings.");
@@ -95,10 +60,7 @@ function AgentCliCard() {
     available: boolean;
   }> = config
     ? [
-        { value: "cursor-cli", label: "Cursor CLI", available: config.cursorAgentInstalled },
-        { value: "chatgpt-cli", label: "ChatGPT CLI", available: config.chatgptCliInstalled },
-        { value: "antigravity-cli", label: "Antigravity CLI", available: config.antigravityCliInstalled },
-        { value: "opencode", label: "OpenCode", available: config.opencodeInstalled },
+        { value: "paseo", label: "Paseo default", available: config.paseoReady },
         { value: "api", label: "HTTP API", available: config.apiConfigured },
       ]
     : [];
@@ -107,7 +69,7 @@ function AgentCliCard() {
     <div className="card mb-3" style={{ padding: "10px 14px" }}>
       <div className="flex items-center gap-2" style={{ marginBottom: "6px" }}>
         <TerminalSquare size={14} className="text-accent" aria-hidden />
-        <span className="font-medium text-sm text-text">AI Provider</span>
+        <span className="font-medium text-sm text-text">Text generation</span>
         {dirty && (
           <button
             onClick={() => void save()}
@@ -120,8 +82,7 @@ function AgentCliCard() {
         )}
       </div>
       <p className="text-xs" style={{ color: "var(--text-muted)", lineHeight: 1.5, marginBottom: "8px" }}>
-        Default for learn-repo, briefings, and agent launches. Local CLIs preferred; HTTP API is
-        optional. Saved as <code>DEVHUB_AI_PROVIDER</code> in <code>.env.local</code>.
+        Summaries, repo explanations and briefings use the Paseo provider and model selected above.
       </p>
       {!config ? (
         <div role="status" aria-label="Loading AI provider settings">
@@ -151,59 +112,9 @@ function AgentCliCard() {
                 {opt.label}
               </label>
             ))}
-            {provider === "opencode" ? (
-              <label className="text-xs flex items-center gap-1 text-text-muted">
-                Model
-                <input
-                  type="text"
-                  value={opencodeModel}
-                  placeholder="opencode.json default"
-                  onChange={(e) => setOpencodeModel(e.target.value)}
-                  spellCheck={false}
-                  style={MODEL_INPUT_STYLE}
-                />
-              </label>
-            ) : provider === "cursor-cli" ? (
-              <>
-                <label className="text-xs flex items-center gap-1 text-text-muted">
-                  Model
-                  <input
-                    type="text"
-                    value={cursorModel}
-                    placeholder={DEFAULT_CURSOR_AGENT_MODEL}
-                    onChange={(e) => setCursorModel(e.target.value)}
-                    spellCheck={false}
-                    style={MODEL_INPUT_STYLE}
-                  />
-                </label>
-                {cursorModel.trim() && effortOptionsForModel({
-                  provider: "cursor",
-                  model: cursorModel,
-                  availableModels: cursorModels,
-                }) && (
-                  <label className="text-xs flex items-center gap-1 text-text-muted">
-                    Effort
-                    <EffortSelect
-                      labelled={false}
-                      provider="cursor"
-                      model={cursorModel}
-                      availableModels={cursorModels}
-                      value={effortInModel(cursorModel)}
-                      className=""
-                      style={MODEL_INPUT_STYLE}
-                      onChange={(effort) => {
-                        setCursorModel(resolveCursorModelEffort(cursorModel, effort, cursorModels));
-                      }}
-                    />
-                  </label>
-                )}
-              </>
-            ) : null}
           </div>
           <p className="text-xs" style={{ color: "var(--text-subtle)", lineHeight: 1.5, marginTop: "6px" }}>
-            Unavailable options need the matching CLI (or <code>AI_API_KEY</code> for HTTP API).
-            Cursor: <code>curl https://cursor.com/install -fsS | bash</code>. ChatGPT: macOS app or Codex CLI.
-            Same switch under Setup → AI Provider.
+            Manage providers and authentication in Paseo. HTTP API remains available when configured.
           </p>
         </>
       )}
@@ -211,7 +122,7 @@ function AgentCliCard() {
   );
 }
 
-export function OpencodeConfigPanel() {
+function TextGenerationSettings() {
   const [data, setData] = useState<OpencodeConfigResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -410,4 +321,15 @@ export function OpencodeConfigPanel() {
       )}
     </>
   );
+}
+
+export function OpencodeConfigPanel() {
+  const [loaded, setLoaded] = useState(false);
+  return <>
+    <PaseoAgentDefaults />
+    <details className="card mt-4" onToggle={(event) => { if (event.currentTarget.open) setLoaded(true); }}>
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Text generation and OpenCode settings</summary>
+      {loaded && <div className="card-body border-t border-border"><TextGenerationSettings /></div>}
+    </details>
+  </>;
 }

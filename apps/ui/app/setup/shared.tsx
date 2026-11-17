@@ -46,7 +46,8 @@ export interface SetupStatus {
   infraVars: { awsProfile: string | null; account: string | null; scriptsRepoPath: string | null };
   agentVars: {
     cli: "opencode" | "cursor" | "chatgpt" | "antigravity";
-    provider?: "cursor-cli" | "chatgpt-cli" | "antigravity-cli" | "opencode" | "api" | null;
+    provider?: "paseo" | "cursor-cli" | "chatgpt-cli" | "antigravity-cli" | "opencode" | "api" | null;
+    paseoReady?: boolean;
     opencodeModel: string;
     cursorModel: string;
     cursorAgentInstalled: boolean;

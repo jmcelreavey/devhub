@@ -33,7 +33,7 @@ export function updateTaskNoteSections(
   let notePath = target.notePath;
   let scaffold: (() => unknown[]) | undefined;
   if (fields.op !== "read") {
-    const task = target.taskId ? findTask(getActiveTasksDir(), target.taskId) : readItems(getActiveTasksDir()).find((entry) => createTaskNoteResolver()(entry, entry.startDate).notePath === notePath?.replace(/\.json$/, ""));
+    const task = target.taskId ? findTask(getActiveTasksDir(), target.taskId) : readItems(getActiveTasksDir()).find((entry) => createTaskNoteResolver()(entry, entry.startDate).notePath === notePath?.replace(/\.(?:json|md)$/, ""));
     if (isTaskOwnershipBlocked(task)) throw new TaskNoteOpError("This task's ownership is pending or handed off and is read-only.");
   }
 

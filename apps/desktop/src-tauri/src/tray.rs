@@ -147,16 +147,32 @@ pub(crate) fn set_visible(_app: &tauri::AppHandle, _visible: bool) {}
 /// macOS keeps a monochrome template; Windows uses the same colour icon as the window.
 pub(crate) fn set_icon(
     _app: &tauri::AppHandle,
-    _halloween: bool,
+    _kind: &crate::icon::DesktopIconKind,
     _png: &[u8],
 ) -> Result<(), String> {
     #[cfg(any(target_os = "macos", windows))]
     if let Some(tray) = _app.tray_by_id("devhub-status") {
         #[cfg(target_os = "macos")]
-        let bytes: &[u8] = if _halloween {
-            include_bytes!("../icons/halloween/trayTemplate@2x.png")
-        } else {
-            include_bytes!("../icons/trayTemplate@2x.png")
+        let bytes: &[u8] = match _kind {
+            crate::icon::DesktopIconKind::Halloween => {
+                include_bytes!("../icons/halloween/trayTemplate@2x.png")
+            }
+            crate::icon::DesktopIconKind::Christmas => {
+                include_bytes!("../icons/seasonal/christmas/trayTemplate@2x.png")
+            }
+            crate::icon::DesktopIconKind::Easter => {
+                include_bytes!("../icons/seasonal/velvet-warren/trayTemplate@2x.png")
+            }
+            crate::icon::DesktopIconKind::StPatrick => {
+                include_bytes!("../icons/seasonal/clover-room/trayTemplate@2x.png")
+            }
+            crate::icon::DesktopIconKind::Valentine => {
+                include_bytes!("../icons/seasonal/love-letters/trayTemplate@2x.png")
+            }
+            crate::icon::DesktopIconKind::NewYear => {
+                include_bytes!("../icons/seasonal/midnight-toast/trayTemplate@2x.png")
+            }
+            _ => include_bytes!("../icons/trayTemplate@2x.png"),
         };
         #[cfg(windows)]
         let bytes = _png;

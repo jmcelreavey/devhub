@@ -42,6 +42,7 @@ export async function loadOpenRouterUsage(): Promise<ProviderUsage | null> {
   return {
     id: "openrouter",
     name: "OpenRouter",
+    billingMode: "api",
     status: "ok",
     balance,
     meters: limit ? [{ label: "Key spend limit", percent: (usage / limit) * 100 }] : [],

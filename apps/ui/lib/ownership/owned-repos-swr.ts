@@ -20,4 +20,7 @@ export function isOwnedReposListKey(key: unknown): key is string {
  */
 export function revalidateOwnedRepos(): void {
   void mutate(isOwnedReposListKey);
+  void mutate("/api/capability/radar?scope=owned");
+  void mutate("/api/radar/releases?scope=owned");
+  void mutate("/api/conventions");
 }

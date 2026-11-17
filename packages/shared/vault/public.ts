@@ -24,7 +24,8 @@ export interface VaultPublicConfig {
 const notesPaths = createVaultPathHelpers({
   pagePrefix: "/notes",
   apiPrefix: "/api/notes",
-  extension: ".json",
+  extension: ".md",
+  legacyExtensions: [".json"],
   treeRefreshEvent: "devhub:notes-tree-changed",
 });
 
@@ -42,7 +43,7 @@ export const VAULT_PUBLIC: Record<VaultId, VaultPublicConfig> = {
     apiPrefix: "/api/notes",
     treeApi: "/api/tree",
     orderApi: "/api/note-order",
-    extension: ".json",
+    extension: ".md",
     treeRefreshEvent: notesPaths.treeRefreshEvent,
     newItemEvent: "devhub:new-note",
     itemLabel: "note",

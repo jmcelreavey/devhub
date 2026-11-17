@@ -1,4 +1,5 @@
 import path from "node:path";
+import { existingNoteFilePath } from "../../../../../packages/shared/vault/note-codec";
 import { getCheckoutRoot } from "../desktop/runtime-paths";
 import { runGitRepoAsync } from "../git/repo-local";
 import { isSafeRepoRelPath } from "../git/ref-safety";
@@ -27,7 +28,7 @@ export function resolveVaultGitPath(vaultId: VaultId, slug: string): VaultGitTar
   const normalized = vault.paths.normalizeSlug(slug).replace(/\\/g, "/");
   if (!normalized || normalized.split("/").includes("..")) return null;
 
-  const diskName = normalized.endsWith(vault.extension)
+  const diskName = vaultId === "notes" ? existingNoteFilePath(vault.getRoot(), normalized) : normalized.endsWith(vault.extension)
     ? normalized
     : `${normalized}${vault.extension}`;
   if (!isSafeRepoRelPath(diskName)) return null;

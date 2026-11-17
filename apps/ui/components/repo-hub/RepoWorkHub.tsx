@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import Link, { useHistory, useSearchParams } from "@/lib/navigation";
+import { useId, useMemo, useState, type ReactNode } from "react";
+import Link from "@/lib/navigation";
 import { mutate as globalMutate } from "swr";
 import { AlertTriangle, ChevronDown, ChevronRight, NotebookPen, RefreshCw } from "lucide-react";
 import { FetchError, SkeletonRows } from "@/components";
@@ -60,15 +60,6 @@ function matchesWorkSearch(work: TaskWork, query: string): boolean {
 /** Past this many queued items the backlog starts collapsed. */
 const BACKLOG_AUTO_COLLAPSE = 4;
 
-const HUB_TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "work", label: "Active work" },
-  { id: "notes", label: "Notes" },
-  { id: "prs", label: "My PRs" },
-] as const;
-
-type HubTab = (typeof HUB_TABS)[number]["id"];
-
 function asCalendarEvent(event: WorkHubEvent): CalendarEvent {
   return {
     id: event.id,
@@ -122,12 +113,7 @@ export function RepoWorkHub({
   repo: RepoInfo;
   onMutate: () => void;
 }) {
-  const searchParams = useSearchParams();
-  const history = useHistory();
-  const requestedTab = searchParams.get("tab");
-  const tab = HUB_TABS.find((item) => item.id === requestedTab)?.id ?? "overview";
-  const tabId = useId();
-  const tabsRef = useRef<HTMLDivElement>(null);
+  const sectionId = useId();
   const workUrl = `/api/repos/${encodeURIComponent(repo.name)}/work`;
   const work = useLive<RepoWorkPayload>(`${workUrl}?scope=local`);
   const remote = useLive<{ ok: boolean }>(`${workUrl}?scope=external`, { /* GitHub work status changes independently. */ refreshInterval: 20_000 });
@@ -177,6 +163,7 @@ export function RepoWorkHub({
   const notes = useMemo(() => [...new Map([...(model?.clusters.flatMap((cluster) => cluster.notes) ?? []), ...(model?.leftoverNotes ?? [])].map((note) => [note.slug, note])).values()].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)), [model]);
   const backlogCount = backlogTasks.length + otherTickets.length;
   const doneTasks = taskWork.done;
+  const finishedFeedbackCount = doneTasks.filter(({ card }) => card.finishedFeedback).length;
 
   const [backlogOpen, setBacklogOpen] = useStoredState(
     "devhub:repo-hub:backlog-open",
@@ -207,25 +194,6 @@ export function RepoWorkHub({
     () => doneTasks.filter((work) => matchesWorkSearch(work, doneQuery)),
     [doneTasks, doneQuery],
   );
-
-  function changeTab(next: HubTab) {
-    if (next === tab) return;
-    const params = new URLSearchParams(searchParams);
-    params.set("tab", next);
-    history.push(`/repos/${encodeURIComponent(repo.name)}?${params}${window.location.hash}`, history.getState());
-  }
-
-  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const nextIndex = event.key === "ArrowRight" ? (index + 1) % HUB_TABS.length
-      : event.key === "ArrowLeft" ? (index + HUB_TABS.length - 1) % HUB_TABS.length
-      : event.key === "Home" ? 0
-      : event.key === "End" ? HUB_TABS.length - 1
-      : null;
-    if (nextIndex === null) return;
-    event.preventDefault();
-    changeTab(HUB_TABS[nextIndex].id);
-    tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
-  }
 
   function refreshTasks() {
     void board.mutate();
@@ -270,23 +238,6 @@ export function RepoWorkHub({
 
   return (
     <>
-      <div ref={tabsRef} role="tablist" aria-label="Repository views" className="mt-4 flex flex-wrap gap-x-4 border-b border-border">
-        {HUB_TABS.map(({ id, label }, index) => {
-          const count = id === "work" ? !tasksLoading && !tasksError ? taskWork.active.length : undefined
-            : id === "notes" ? work.data && !work.error ? notes.length : undefined
-            : id === "prs" ? work.data && !work.error && !degraded.some((entry) => entry.source === "GitHub") ? mine.length : undefined
-            : undefined;
-          return (
-            <button key={id} type="button" role="tab" id={`${tabId}-tab-${id}`}
-              aria-controls={`${tabId}-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
-              className={`flex min-h-11 items-center gap-2 border-b-2 px-1 text-sm ${tab === id ? "border-accent font-semibold text-text" : "border-transparent text-text-muted hover:text-text"}`}
-              onClick={() => changeTab(id)} onKeyDown={(event) => onTabKeyDown(event, index)}>
-              {label}
-              {count !== undefined && count > 0 ? <span className="repo-hub-section-count">{count}</span> : null}
-            </button>
-          );
-        })}
-      </div>
       <div className="mt-4">
         {degraded.length > 0 ? (
           <div className="mb-3 rounded-lg border border-border p-3">
@@ -319,18 +270,27 @@ export function RepoWorkHub({
         {remote.error ? <FetchError bare message={remote.error.message} onRetry={() => void remote.mutate()} /> : null}
       </div>
 
-      {/* Keep each view mounted so switching tabs preserves drafts and open context panels. */}
-      <div role="tabpanel" id={`${tabId}-panel-work`} aria-labelledby={`${tabId}-tab-work`} hidden={tab !== "work"} tabIndex={0}>
-      <section>
+      <div className="repo-hub-overview">
+      <div className="repo-hub-work">
+      <section aria-labelledby={`${sectionId}-work`}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-text">Active work</h2>
+          <h2 id={`${sectionId}-work`} className="flex items-center gap-2 text-sm font-semibold text-text">
+            Active work
+            {!tasksLoading && !tasksError ? <span className="repo-hub-section-count">{taskWork.active.length}</span> : null}
+          </h2>
           <Link className="text-xs text-text-muted hover:text-accent" href={`/storyboard?repo=${encodeURIComponent(repo.name)}`}>Open Storyboard</Link>
         </div>
         {tasksError ? <FetchError bare message={profile.error ? "Couldn’t confirm the task profile." : "Task status unavailable. Refresh before starting work."} onRetry={() => { void profile.mutate(); refreshTasks(); }} /> : null}
         {tasksLoading ? <SkeletonRows count={3} /> : taskWork.active.length ? (
           <div className="space-y-2">{taskWork.active.map(renderTask)}</div>
         ) : !tasksError ? (
-          <p className="text-sm text-text-muted">{backlogTasks.length ? "Nothing running. Start a backlog task on auto when you’re ready." : "No active work. Add a task to start on auto."}</p>
+          <p className="text-sm text-text-muted">{backlogTasks.length ? "No active work. Pick a task from the backlog when you’re ready." : "No active work."}</p>
+        ) : null}
+        {finishedFeedbackCount > 0 ? (
+          <p className="mt-2 text-xs text-text-muted">
+            {finishedFeedbackCount} finished {finishedFeedbackCount === 1 ? "task has" : "tasks have"} new PR feedback.{" "}
+            <a href={`#${sectionId}-done`} className="text-accent hover:underline" onClick={() => { setDoneQuery(""); setDoneOpen(true); }}>View finished work</a>
+          </p>
         ) : null}
         <div className="mt-3 space-y-3">
           <TaskComposer
@@ -370,6 +330,7 @@ export function RepoWorkHub({
       ) : null}
 
       {doneTasks.length > 0 ? (
+        <div id={`${sectionId}-done`}>
         <HubSection
           title="Done"
           count={doneTasks.length}
@@ -392,65 +353,16 @@ export function RepoWorkHub({
             </div>
           )}
         </HubSection>
+        </div>
       ) : null}
       </div>
 
-      <div role="tabpanel" id={`${tabId}-panel-overview`} aria-labelledby={`${tabId}-tab-overview`} hidden={tab !== "overview"} tabIndex={0}>
-      <section>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            className="flex min-h-11 items-center gap-1 text-sm font-semibold text-text"
-            aria-expanded={historyOpen}
-            aria-controls={`${tabId}-commits`}
-            onClick={() => setHistoryOpen(!historyOpen)}
-          >
-            {historyOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            Commits
-          </button>
-          <RepoGitWorkspace
-            repoName={repo.name}
-            repoPath={repo.path}
-            dirtyCount={repo.dirtyCount}
-            unpushedCount={repo.unpushedCount ?? 0}
-            onMutate={onMutate}
-            open={gitOpen}
-            onOpenChange={(next) => {
-              setGitOpen(next);
-              if (!next) setGitFocusPath(null);
-            }}
-            initialTab={gitFocusPath ? "changes" : undefined}
-            focusPath={gitFocusPath}
-            onFocusPathConsumed={() => setGitFocusPath(null)}
-          />
-        </div>
-        <div id={`${tabId}-commits`} className="repo-hub-history repo-git-tab-body" data-collapsed={historyOpen ? undefined : ""}>
-          <HistoryPanel
-            repoName={repo.name}
-            repoPath={repo.path}
-            onMutate={onMutate}
-            collapsed={!historyOpen}
-            defaultScope="current"
-          />
-        </div>
-      </section>
-
-      <section className="mt-5">
-        <HubWorkingTree repoName={repo.name} onOpenFile={openFileInGit} />
-      </section>
-      {calendar.length > 0 ? (
-        <section className="mt-5">
-          <h2 className="mb-2 text-sm font-semibold text-text">Calendar</h2>
-          <div className="divide-y divide-border">
-            <HubCappedList items={calendar} limit={HUB_LONG_LIST_PREVIEW} render={renderEvent} />
-          </div>
-        </section>
-      ) : null}
-      </div>
-
-      <div role="tabpanel" id={`${tabId}-panel-prs`} aria-labelledby={`${tabId}-tab-prs`} hidden={tab !== "prs"} tabIndex={0}>
-        <section>
-          <h2 className="text-sm font-semibold text-text mb-2">My PRs</h2>
+      <div className="repo-hub-sidebar">
+        <section aria-labelledby={`${sectionId}-prs`}>
+          <h2 id={`${sectionId}-prs`} className="mb-2 flex items-center gap-2 text-sm font-semibold text-text">
+            My PRs
+            {work.data && !work.error && !degraded.some((entry) => entry.source === "GitHub") ? <span className="repo-hub-section-count">{mine.length}</span> : null}
+          </h2>
           {work.isLoading ? (
             <SkeletonRows count={3} />
           ) : mine.length ? (
@@ -488,11 +400,12 @@ export function RepoWorkHub({
             </details>
           ) : null}
         </section>
-      </div>
-      <div role="tabpanel" id={`${tabId}-panel-notes`} aria-labelledby={`${tabId}-tab-notes`} hidden={tab !== "notes"} tabIndex={0}>
-        <section>
+        <section aria-labelledby={`${sectionId}-notes`}>
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-text">Notes</h2>
+            <h2 id={`${sectionId}-notes`} className="flex items-center gap-2 text-sm font-semibold text-text">
+              Notes
+              {work.data && !work.error ? <span className="repo-hub-section-count">{notes.length}</span> : null}
+            </h2>
             <HubRepoNoteButton repoName={repo.name} repoPath={repo.path} />
           </div>
           {work.isLoading ? (
@@ -501,7 +414,7 @@ export function RepoWorkHub({
             <div className="divide-y divide-border">
               <HubCappedList
                 items={notes}
-                limit={HUB_NOTES_PREVIEW}
+                limit={Math.min(HUB_NOTES_PREVIEW, 5)}
                 render={renderNote}
               />
             </div>
@@ -509,6 +422,56 @@ export function RepoWorkHub({
             <p className="text-xs text-text-subtle">{work.error ? "Notes could not be loaded." : "No notes linked to this repo."}</p>
           )}
         </section>
+        {calendar.length > 0 ? (
+          <section aria-labelledby={`${sectionId}-calendar`}>
+            <h2 id={`${sectionId}-calendar`} className="mb-2 text-sm font-semibold text-text">Calendar</h2>
+            <div className="divide-y divide-border">
+              <HubCappedList items={calendar} limit={HUB_LONG_LIST_PREVIEW} render={renderEvent} />
+            </div>
+          </section>
+        ) : null}
+      </div>
+      <section className="repo-hub-git" aria-label="Repository activity">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            className="flex min-h-11 items-center gap-1 text-sm font-semibold text-text"
+            aria-expanded={historyOpen}
+            aria-controls={`${sectionId}-commits`}
+            onClick={() => setHistoryOpen(!historyOpen)}
+          >
+            {historyOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Commits
+          </button>
+          <RepoGitWorkspace
+            repoName={repo.name}
+            repoPath={repo.path}
+            dirtyCount={repo.dirtyCount}
+            unpushedCount={repo.unpushedCount ?? 0}
+            onMutate={onMutate}
+            open={gitOpen}
+            onOpenChange={(next) => {
+              setGitOpen(next);
+              if (!next) setGitFocusPath(null);
+            }}
+            initialTab={gitFocusPath ? "changes" : undefined}
+            focusPath={gitFocusPath}
+            onFocusPathConsumed={() => setGitFocusPath(null)}
+          />
+        </div>
+        <div id={`${sectionId}-commits`} className="repo-hub-history repo-git-tab-body" data-collapsed={historyOpen ? undefined : ""}>
+          <HistoryPanel
+            repoName={repo.name}
+            repoPath={repo.path}
+            onMutate={onMutate}
+            collapsed={!historyOpen}
+            defaultScope="current"
+          />
+        </div>
+        <div className="mt-4">
+          <HubWorkingTree repoName={repo.name} onOpenFile={openFileInGit} />
+        </div>
+      </section>
       </div>
     </>
   );

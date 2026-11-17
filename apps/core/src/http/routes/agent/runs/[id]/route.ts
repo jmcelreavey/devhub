@@ -1,4 +1,5 @@
 import { AgentDispatchError,dispatchAgentRun } from "../../../../../lib/agent-runs/dispatch";
+import { freshContinuationPrompt } from "../../../../../lib/agent-runs/fresh-continuation";
 import { clip } from "../../../../../lib/agent-runs/events";
 import { isActiveAgentRunState,readRunEvents } from "../../../../../lib/agent-runs/run-files";
 import { cancelAgentRun,readAgentRun,toAgentRunSummary } from "../../../../../lib/agent-runs/store";
@@ -75,13 +76,10 @@ export const POST = withErrorHandler(async (req: Request, { params }: RouteConte
   if (isActiveAgentRunState(run.status.state)) {
     return Response.json({ error: "Run is still active — wait for it or cancel it first." }, { status: 409 });
   }
+  // No session id (the agent never reported one) means a new session with the
+  // saved context rather than a refusal; dispatch does the same when the id
+  // exists but the session does not.
   const resumeSessionId = run.status.sessionId;
-  if (!resumeSessionId) {
-    return Response.json(
-      { error: `${run.spec.providerLabel} did not report a session id for this run, so it cannot be resumed.` },
-      { status: 409 },
-    );
-  }
   return httpAction(agentFollowup, {
     input: () => ({ runId: run.spec.id, ...parsed.data }),
     context: () => ({ resume: async () => {
@@ -90,7 +88,7 @@ export const POST = withErrorHandler(async (req: Request, { params }: RouteConte
           requestId: parsed.data.requestId,
           activity: run.spec.activity ? { ...run.spec.activity, source: "interactive", action: "resume" } : undefined,
           provider: run.spec.provider,
-          prompt: parsed.data.prompt,
+          prompt: resumeSessionId ? parsed.data.prompt : freshContinuationPrompt(run, parsed.data.prompt),
           cwd: run.spec.cwd,
           title: clip(`↳ ${run.spec.title}`, 80),
           model: parsed.data.model ?? run.spec.model,
@@ -98,7 +96,7 @@ export const POST = withErrorHandler(async (req: Request, { params }: RouteConte
           maxTurns: parsed.data.maxTurns,
           depth: parsed.data.depth,
           parentRunId: run.spec.id,
-          resumeSessionId,
+          ...(resumeSessionId ? { resumeSessionId } : {}),
           inherit: { baseSha: run.spec.baseSha, worktree: run.spec.worktree },
         });
         return { status: 201, body: { run: toAgentRunSummary(next) } };

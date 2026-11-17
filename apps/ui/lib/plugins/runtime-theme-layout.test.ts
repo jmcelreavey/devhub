@@ -76,7 +76,7 @@ describe("runtime scene privacy boundary", () => {
     expect(measureRuntimeScene()).toBeNull();
   });
 
-  it("hides stale geometry immediately, coalesces remeasurement and disconnects", () => {
+  it("keeps the last geometry until remasurement and disconnects", () => {
     vi.useFakeTimers();
     const disconnect = vi.fn();
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect = disconnect; });
@@ -84,10 +84,11 @@ describe("runtime scene privacy boundary", () => {
     const stop = observeRuntimeScene(value => updates.push(value));
     vi.advanceTimersByTime(80);
     expect(updates.at(-1)?.layout).toBeDefined();
+    const previous = updates.at(-1);
     window.dispatchEvent(new Event("scroll"));
-    expect(updates.at(-1)).toBeNull();
+    expect(updates.at(-1)).toBe(previous);
     vi.advanceTimersByTime(199);
-    expect(updates.at(-1)).toBeNull();
+    expect(updates.at(-1)).toBe(previous);
     vi.advanceTimersByTime(1);
     expect(updates.at(-1)?.layout).toBeDefined();
     stop();

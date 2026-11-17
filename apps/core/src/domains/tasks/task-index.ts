@@ -20,12 +20,12 @@ function connect(aliases: Map<string, Set<string>>, from: string, to: string): v
 }
 
 /** One node per item. Legacy day-file ids resolve to the surviving item. */
-export function loadTaskIndex(): TaskIndex {
+export function loadTaskIndex(directory = getActiveTasksDir()): TaskIndex {
   const byId = new Map<string, TaskNode>();
   const aliases = new Map<string, Set<string>>();
-  let tasks: Task[] = [];
+  let tasks: Task[];
   try {
-    tasks = readItems(getActiveTasksDir());
+    tasks = readItems(directory);
   } catch {
     tasks = [];
   }

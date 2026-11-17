@@ -1,4 +1,5 @@
 import Link from "@/lib/navigation";
+import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ChevronRight, NotebookPen, PenTool } from "lucide-react";
 import { DocIcon } from "@/components/docs/doc-icons";
 import { NoteListRow } from "@/components/notes/NoteListRow";
@@ -45,11 +46,13 @@ export function NotesAreaPage({
   sections,
   prev,
   next,
+  children,
 }: {
   meta: NoteAreaMeta;
   sections: NoteSection[];
   prev: NoteAreaMeta | null;
   next: NoteAreaMeta | null;
+  children?: ReactNode;
 }) {
   const labelled = sections.some((section) => section.label !== null);
   const thisYear = new Date().getFullYear();
@@ -77,6 +80,8 @@ export function NotesAreaPage({
             <SectionMenuHint className="ml-auto mt-1 shrink-0" />
           </div>
         </header>
+
+        {children}
 
         {labelled && sections.length > 2 ? (
           <nav className="lib-jump" aria-label={`${meta.label} sections`}>

@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export function taskRunRole(action?: string): TaskRunRole {
+  if (action === "qa") return "verify";
   return action === "plan" || action === "verify" || action === "review" || action === "discuss" ? action : "implement";
 }
 

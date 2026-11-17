@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isNoteFile, parseNoteFile } from "../vault/note-codec.ts";
 import {
   detectJsonFileType,
   extractPlainTextFromBlockNote,
@@ -44,12 +45,12 @@ export function searchNotes(
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(fullPath);
-      } else if (entry.isFile() && entry.name.endsWith(".json")) {
+      } else if (entry.isFile() && isNoteFile(entry.name)) {
         const relPath = path.relative(resolvedRoot, fullPath);
         if (!includePath(relPath)) continue;
         try {
           const raw = fs.readFileSync(fullPath, "utf-8");
-          const parsed = JSON.parse(raw);
+          const parsed = parseNoteFile(raw, entry.name);
           const fileType = detectJsonFileType(parsed);
           let text: string | null = null;
           if (fileType === "tldraw" && includeTldraw) {

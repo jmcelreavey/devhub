@@ -1,7 +1,8 @@
 ---
 title: Slack
 description: Set up the Slack bot, answer tasks and follow agent progress.
-order: 28
+section: integrations
+order: 6
 icon: Plug
 tags: [slack, tasks]
 related:
@@ -10,6 +11,8 @@ related:
 ---
 
 # Slack
+
+The optional Team runtime plugin provides Slack integration. Install and enable it before using these settings.
 
 The Slack bot posts new **Needs you** items, accepts task answers in threads and answers read-only questions over Socket Mode. It doesn't need a public URL. Retrying auto mode needs a separate **Confirm retry** click; typing `retry` or `start` in the channel doesn't run those commands. The bot has one settings form in [Setup → Slack](/setup#slack).
 

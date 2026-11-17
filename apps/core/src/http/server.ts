@@ -37,12 +37,12 @@ async function handleRequest(req: Request, rawTarget: string, uiDist?: string): 
     ?? new Response("Not Found", { status: 404 });
 }
 
-function webRequest(incoming: IncomingMessage, signal: AbortSignal): Request {
+export function webRequest(incoming: IncomingMessage, signal: AbortSignal, publicOrigin?: string): Request {
   const target = incoming.url ?? "/";
   if (!target.startsWith("/") || target.startsWith("//")) throw new URIError("Invalid request target");
   const host = incoming.headers.host ?? "localhost:1337";
   let base: URL;
-  try { base = new URL(`http://${host}`); } catch { throw new URIError("Invalid Host"); }
+  try { base = new URL(publicOrigin ?? `http://${host}`); } catch { throw new URIError("Invalid Host"); }
   if (base.username || base.password || base.pathname !== "/" || base.search || base.hash) throw new URIError("Invalid Host");
   const url = new URL(target, base);
   if (url.origin !== base.origin) throw new URIError("Invalid request target");
@@ -51,12 +51,13 @@ function webRequest(incoming: IncomingMessage, signal: AbortSignal): Request {
     if (Array.isArray(value)) for (const item of value) headers.append(name, item);
     else if (value !== undefined) headers.set(name, value);
   }
+  if (publicOrigin) headers.set("host", base.host);
   const method = incoming.method ?? "GET";
   const body = method === "GET" || method === "HEAD" ? undefined : Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
   return new Request(url, { method, headers, body, signal, ...(body ? { duplex: "half" } : {}) } as RequestInit);
 }
 
-async function sendResponse(response: Response, outgoing: ServerResponse, head: boolean): Promise<void> {
+export async function sendResponse(response: Response, outgoing: ServerResponse, head: boolean): Promise<void> {
   outgoing.statusCode = response.status;
   response.headers.forEach((value, name) => {
     if (name !== "set-cookie") outgoing.setHeader(name, value);
@@ -74,14 +75,17 @@ async function sendResponse(response: Response, outgoing: ServerResponse, head: 
   stream.pipe(outgoing);
 }
 
-export function createCoreServer(options: { uiDist?: string; localAgent?: { hub: LocalAgentHub; workspaceId: string } } = {}) {
+export function createCoreServer(options: { uiDist?: string; localAgent?: { hub: LocalAgentHub; workspaceId: string }; publicOrigin?: string; requestGate?: (request: Request) => Promise<Request | Response> } = {}) {
   const server = createServer((incoming, outgoing) => {
     const controller = new AbortController();
     incoming.on("aborted", () => controller.abort());
     outgoing.on("close", () => controller.abort());
     void (async () => {
       try {
-        const request = webRequest(incoming, controller.signal);
+        const checked = webRequest(incoming, controller.signal, options.publicOrigin);
+        const gated = options.requestGate ? await options.requestGate(checked) : checked;
+        if (gated instanceof Response) { await sendResponse(gated, outgoing, checked.method === "HEAD"); return; }
+        const request = gated;
         const handle = () => handleRequest(request, incoming.url ?? "/", options.uiDist);
         const response = await (options.localAgent
           ? withRequestContext({ workspaceId: options.localAgent.workspaceId, localOps: options.localAgent.hub.ops }, handle)

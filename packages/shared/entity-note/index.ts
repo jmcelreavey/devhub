@@ -207,7 +207,7 @@ export function parseEntityLinksFromMarkdown(markdown: string): EntityRef[] {
         kind: "task",
         id: taskMatch[1],
         label: taskMatch[3]?.trim() || taskMatch[1],
-        href: "/work?tab=tasks",
+        href: "/work",
         marker: line,
       });
       continue;
@@ -251,7 +251,7 @@ function decodePathSegment(segment: string): string {
 function refFromParsedLink(kind: EntityKind, label: string, href?: string): EntityRef {
   const raw = (href || label).trim();
   if (kind === "diagram") {
-    let id = raw.replace(/^\/+/, "").replace(/\.json$/i, "");
+    let id = raw.replace(/^\/+/, "").replace(/\.(?:json|md)$/i, "");
     if (id.startsWith("notes/diagrams/")) id = id.slice("notes/".length);
     if (!id.startsWith("diagrams/")) id = id ? `diagrams/${id}` : "diagrams";
     id = id.split("/").map(decodePathSegment).join("/");
@@ -265,7 +265,7 @@ function refFromParsedLink(kind: EntityKind, label: string, href?: string): Enti
   if (kind === "note") {
     // Only strip the app route prefix (`/notes/…`). Vault paths may legitimately
     // start with `notes/` (nested folder under the vault root).
-    let id = raw.replace(/\.json$/i, "");
+    let id = raw.replace(/\.(?:json|md)$/i, "");
     if (id.startsWith("/notes/")) id = id.slice("/notes/".length);
     id = id.replace(/^\/+/, "");
     id = id.split("/").map(decodePathSegment).join("/");
@@ -341,7 +341,7 @@ export function defaultHrefForRef(ref: EntityRef): string | undefined {
   if (ref.href) return ref.href;
   switch (ref.kind) {
     case "task":
-      return "/work?tab=tasks";
+      return "/work";
     case "note":
       return `/notes/${ref.id.split("/").map(encodeURIComponent).join("/")}`;
     case "diagram": {
@@ -417,7 +417,7 @@ function calendarIdFromEventUrl(url: string): string | null {
 
 /**
  * Normalize EntityRef ids so the same logical hop collapses under `entityKey`.
- * Drops unusable task hops (e.g. id=`/work?tab=tasks` from BlockNote round-trips).
+ * Drops unusable task hops (e.g. id=`/work?tab=tasks` or id=`/work` from BlockNote round-trips).
  */
 export function canonicalizeEntityRef(ref: EntityRef): EntityRef | null {
   if (ref.kind === "jira") {
@@ -432,11 +432,11 @@ export function canonicalizeEntityRef(ref: EntityRef): EntityRef | null {
   }
 
   if (ref.kind === "note") {
-    let id = ref.id.replace(/\.json$/i, "");
+    let id = ref.id.replace(/\.(?:json|md)$/i, "");
     if (ref.href) {
       let fromHref = ref.href.trim();
       if (fromHref.startsWith("/notes/")) fromHref = fromHref.slice("/notes/".length);
-      fromHref = fromHref.replace(/^\/+/, "").replace(/\.json$/i, "");
+      fromHref = fromHref.replace(/^\/+/, "").replace(/\.(?:json|md)$/i, "");
       try {
         fromHref = fromHref.split("/").map((s) => decodeURIComponent(s)).join("/");
       } catch {
@@ -462,7 +462,7 @@ export function canonicalizeEntityRef(ref: EntityRef): EntityRef | null {
   }
 
   if (ref.kind === "task") {
-    // Round-tripped "Open in Work" lines often become id=/work?tab=tasks.
+    // Round-tripped "Open in Work" lines often become id=/work or /work?tab=tasks.
     if (ref.id.startsWith("/") || ref.id.includes("?")) return null;
     return ref;
   }

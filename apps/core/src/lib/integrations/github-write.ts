@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { githubRequest } from "./github-transport";
+import { prepareGithubMerge, executeGithubMerge } from "./github-merge";
 import { IntegrationError, type IntegrationContext } from "./types";
 import type { WriteInput, PreparedWrite, WriteContext, WriteReceipt } from "./write-types";
 
@@ -18,7 +19,7 @@ async function currentUser(account: string, context: IntegrationContext) {
 export function clearGithubUserCache() { users.clear(); }
 
 export async function prepareGithubWrite(input: WriteInput, context: IntegrationContext): Promise<PreparedWrite> {
-  if (input.action !== "pr.create" && input.action !== "pr.update" && input.action !== "pr.publish") throw new IntegrationError("unsupported", "Choose a GitHub action.");
+  if (input.action !== "pr.create" && input.action !== "pr.update" && input.action !== "pr.publish" && input.action !== "pr.merge") throw new IntegrationError("unsupported", "Choose a GitHub action.");
   if (input.provider !== "github") throw new IntegrationError("unsupported", "Choose a GitHub action.");
   if (input.action === "pr.create") {
     if (input.head === input.base) throw new IntegrationError("invalid", "Choose different head and base branches.");
@@ -41,14 +42,16 @@ export async function prepareGithubWrite(input: WriteInput, context: Integration
   const actor = user.login + " (" + user.id + ")";
   const pr = Pr.parse(raw);
   if (pr.state !== "open") throw new IntegrationError("conflict", "Only open pull requests can be changed.");
+  if (input.action === "pr.merge") return prepareGithubMerge(input, pr.node_id, actor, context);
   if (input.action === "pr.publish" && !pr.draft) throw new IntegrationError("conflict", "This pull request is already published.");
   return { destination: pr.html_url, actor, summary: input.action === "pr.publish" ? "Mark PR #" + pr.number + " ready for review" : "Update PR #" + pr.number,
     details: input.action === "pr.publish" ? { title: pr.title, head: pr.head.ref, base: pr.base.ref, headSha: pr.head.sha } : { previousTitle: pr.title, previousBody: pr.body ?? "", title: input.title, body: input.body },
     native: { actorId: user.id, endpoint, nodeId: pr.node_id, revision: pr.updated_at, headSha: pr.head.sha, baseSha: pr.base.sha, payload: input.action === "pr.update" ? { title: input.title, body: input.body } : null } };
 }
 export async function executeGithubWrite(input: WriteInput, prepared: PreparedWrite, context: WriteContext): Promise<WriteReceipt> {
-  if (input.action !== "pr.create" && input.action !== "pr.update" && input.action !== "pr.publish") throw new IntegrationError("unsupported", "Choose a GitHub action.");
+  if (input.action !== "pr.create" && input.action !== "pr.update" && input.action !== "pr.publish" && input.action !== "pr.merge") throw new IntegrationError("unsupported", "Choose a GitHub action.");
   if (input.provider !== "github" || !context.requestId) throw new IntegrationError("unsupported", "A GitHub action is required.");
+  if (input.action === "pr.merge") return executeGithubMerge(input, prepared, context);
   if (input.action === "pr.publish") {
     const result = z.object({ errors: z.array(z.unknown()).optional(), data: z.object({ markPullRequestReadyForReview: z.object({ pullRequest: z.object({ url: z.string() }) }).nullable() }).nullable().optional() }).parse(await githubRequest(input.account, "graphql", context, "POST", {
       query: "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{url}}}", variables: { id: prepared.native.nodeId },

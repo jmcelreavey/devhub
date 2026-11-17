@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { buildSearchUrl, type SearchFileGroup, type SearchMode } from "@/lib/search-ui";
+import type { SearchDateRange } from "@shared/search-date-range";
 
-export interface SearchResponse {
+export interface SearchResponse extends SearchDateRange {
   query: string;
   total: number;
   mode?: string;
@@ -29,7 +30,7 @@ export function useDebouncedSearch(debounceMs = 300) {
 
   useEffect(() => cancel, [cancel]);
 
-  const runSearch = useCallback(async (q: string, searchMode: SearchMode) => {
+  const runSearch = useCallback(async (q: string, searchMode: SearchMode, dates: SearchDateRange) => {
     if (!q.trim()) {
       setResults(null);
       setError(null);
@@ -42,7 +43,7 @@ export function useDebouncedSearch(debounceMs = 300) {
     setLoading(true);
     setError(null);
     try {
-      const r = await fetch(buildSearchUrl(q, { mode: searchMode }), { signal: controller.signal });
+      const r = await fetch(buildSearchUrl(q, { mode: searchMode, ...dates }), { signal: controller.signal });
       if (!r.ok) throw new Error("Search failed");
       const response = (await r.json()) as SearchResponse;
       if (requestId === requestRef.current) setResults(response);
@@ -59,7 +60,7 @@ export function useDebouncedSearch(debounceMs = 300) {
     }
   }, []);
 
-  const scheduleSearch = useCallback((q: string, searchMode: SearchMode) => {
+  const scheduleSearch = useCallback((q: string, searchMode: SearchMode, dates: SearchDateRange = {}) => {
     cancel();
     setLoading(false);
     setResults(null);
@@ -72,15 +73,15 @@ export function useDebouncedSearch(debounceMs = 300) {
     debounceRef.current = setTimeout(() => {
       debounceRef.current = null;
       setPending(false);
-      void runSearch(q, searchMode);
+      void runSearch(q, searchMode, dates);
     }, debounceMs);
   }, [cancel, debounceMs, runSearch]);
 
-  const retry = useCallback((q: string, searchMode: SearchMode) => {
+  const retry = useCallback((q: string, searchMode: SearchMode, dates: SearchDateRange = {}) => {
     cancel();
     setPending(false);
     setLoading(false);
-    if (q.trim()) void runSearch(q, searchMode);
+    if (q.trim()) void runSearch(q, searchMode, dates);
   }, [cancel, runSearch]);
 
   const clear = useCallback(() => {

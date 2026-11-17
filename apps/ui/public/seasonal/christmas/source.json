@@ -1,0 +1,131 @@
+{
+  "generator": "SpriteForge",
+  "provider": "xai",
+  "model": "grok-imagine-image-2.0",
+  "costUsd": 0.12,
+  "sceneAsset": "mistletoe-workshop-c35dd3",
+  "markAsset": "christmas-lantern-mark-afcf27",
+  "animatedAsset": "mistletoe-workshop-chimney-smoke-8c6684",
+  "sceneRequest": {
+    "kind": "scenery",
+    "prompt": "One charming miniature Christmas workshop as an isolated isometric cutout, for the lower corner of a cosy desktop app. A small timber cottage with a steep snow-covered roof, a short brick chimney with NO smoke yet, a warmly glowing amber window and a red front door with a tiny holly wreath. One dark evergreen Christmas tree with a few warm gold lights beside the cottage, and two small cranberry-red wrapped presents. Everything stands together on one small irregular snowy base. Polished handcrafted pixel-art diorama with crisp readable clusters, gentle warm shading and a strong silhouette at 160 pixels. Deep pine green, warm cream snow, cranberry red and candlelit gold. Entire object centred and fully visible with generous clear margin above the chimney. No people, no text, no lettering, no border, no frame, no sky, no surrounding landscape, no cast shadow outside the snow base. Flat chroma background for clean transparency. No smoke: it will be animated separately.",
+    "view": "three_quarter",
+    "size": [
+      160,
+      160
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "Mistletoe Workshop",
+    "asset_kind": "static",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#09110d",
+      "#17251b",
+      "#244838",
+      "#39745b",
+      "#83b39a",
+      "#c9d8d1",
+      "#f6f3ea",
+      "#fffdf8",
+      "#571d30",
+      "#a82f45",
+      "#e37b82",
+      "#765125",
+      "#a37c45",
+      "#d9b66f",
+      "#fff0c5",
+      "#d5d0c3"
+    ]
+  },
+  "markRequest": {
+    "kind": "prop",
+    "prompt": "A single distinctive Christmas app emblem: a small antique brass lantern glowing candlelit gold, topped with a soft cap of cream snow and a simple dark evergreen holly sprig with three cranberry red berries. Polished handcrafted pixel art, same warm storybook quality as a tiny Christmas workshop. Front view, chunky bold silhouette, centred with clear padding, very few large readable shapes. It must remain legible as a 32 pixel app logo. Warm brass gold, ivory snow, pine green and cranberry only. Transparent cutout silhouette on flat chroma background. No words, no letters, no extra objects, no scene, no frame, no badge background, no shadow outside the object.",
+    "view": "side",
+    "size": [
+      96,
+      96
+    ],
+    "tier": "final",
+    "extra_colors": 4,
+    "name": "Christmas lantern mark",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#17251b",
+      "#39745b",
+      "#83b39a",
+      "#f6f3ea",
+      "#fffdf8",
+      "#571d30",
+      "#a82f45",
+      "#e37b82",
+      "#765125",
+      "#d9b66f",
+      "#fff0c5"
+    ]
+  },
+  "animationRequest": {
+    "base_id": "mistletoe-workshop-c35dd3",
+    "name": "Mistletoe Workshop chimney smoke",
+    "mode": "procedural",
+    "provider": "xai",
+    "frames": 24,
+    "hold_ticks": 8,
+    "effects": [
+      {
+        "type": "smoke",
+        "emitter": [
+          94,
+          18
+        ],
+        "rise": 24,
+        "drift": 4,
+        "size": 2.5,
+        "puffs": 3,
+        "behind": true
+      }
+    ],
+    "palette": [
+      "#09110d",
+      "#17251b",
+      "#244838",
+      "#39745b",
+      "#83b39a",
+      "#c9d8d1",
+      "#f6f3ea",
+      "#fffdf8",
+      "#571d30",
+      "#a82f45",
+      "#e37b82",
+      "#765125",
+      "#a37c45",
+      "#d9b66f",
+      "#fff0c5",
+      "#d5d0c3"
+    ]
+  },
+  "frameSize": [
+    192,
+    192
+  ],
+  "frameCount": 24,
+  "durationMs": 3192,
+  "loopScore": 100,
+  "stripRepeatsFirstFrame": true,
+  "export": {
+    "baseOffset": [
+      16,
+      16
+    ],
+    "pointerSize": [
+      32,
+      32
+    ],
+    "pointerHotspot": [
+      16,
+      16
+    ]
+  }
+}

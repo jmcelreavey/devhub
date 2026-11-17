@@ -860,3 +860,108 @@ describe("scaffold list lines", () => {
     expect(blocks.map((b) => b.type)).toEqual(["heading", "bulletListItem"]);
   });
 });
+
+// Markdown is the format notes are stored in, so anything the editor can
+// produce has to come back the same after a save. Ids are regenerated on parse.
+describe("stored-note round trip", () => {
+  const withoutIds = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(withoutIds)
+      : value && typeof value === "object"
+        ? Object.fromEntries(
+            Object.entries(value)
+              .filter(([key]) => key !== "id")
+              .map(([key, entry]) => [key, withoutIds(entry)]),
+          )
+        : value;
+  const roundTrip = (blocks: unknown[]) => withoutIds(textToBlocks(blocksToText(blocks)));
+  const text = (value: string, styles: Record<string, boolean> = {}) => ({ type: "text", text: value, styles });
+
+  it("keeps nested list items nested", () => {
+    const blocks = [
+      { ...b("bulletListItem", "Funnel"), children: [
+        { ...b("bulletListItem", "Navigate to"), children: [b("bulletListItem", "Source"), b("paragraph", "a note under it")] },
+        b("checkListItem", "SendGrid", { checked: true }),
+      ] },
+      b("bulletListItem", "Breakdown"),
+    ];
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("nests indented list items that an agent wrote by hand", () => {
+    const blocks = textToBlocks("- parent\n    - child\n        - grandchild\n- sibling") as Array<{ children: Array<{ children: unknown[] }> }>;
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].children).toHaveLength(1);
+    expect(blocks[0].children[0].children).toHaveLength(1);
+  });
+
+  it("keeps a code block nested under a list item, without its indentation", () => {
+    const code = { ...b("codeBlock", "if (x) {\n  run();\n}", { language: "ts" }) };
+    const blocks = [{ ...b("numberedListItem", "Step"), children: [code] }];
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("keeps toggles nested inside toggles", () => {
+    const blocks = [
+      { ...b("toggleListItem", "Outer"), children: [{ ...b("toggleListItem", "Inner"), children: [b("paragraph", "deep")] }, b("paragraph", "after inner")] },
+    ];
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("keeps text that only looks like markdown as text", () => {
+    const blocks = [
+      b("paragraph", "-"),
+      b("paragraph", "- not a bullet"),
+      b("paragraph", "# not a heading"),
+      b("paragraph", "1. not a list"),
+      b("paragraph", "> not a quote"),
+      b("paragraph", "---"),
+      b("paragraph", "| not | a table |"),
+      b("paragraph", "::toggle not a toggle"),
+      b("paragraph", "2 * 3 * 4 and *.ts or `raw` and ~~x~~ and [label](url)"),
+      b("paragraph", "C:\\path\\to and a trailing slash\\"),
+      b("bulletListItem", "[ ] not a checkbox"),
+    ];
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("keeps quotes, deep headings and empty headings", () => {
+    const blocks = [b("quote", "said"), b("heading", "Deep", { level: 5 }), bInline("heading", [text("")], { level: 2 })];
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("keeps a line break inside a block", () => {
+    const blocks = [b("paragraph", "first line\nsecond line"), b("bulletListItem", "a\nb")];
+    expect(blocksToText(blocks)).toBe("first line\\\nsecond line\n- a\\\nb");
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("keeps code spans that contain backticks or end in a backslash", () => {
+    const blocks = [
+      bInline("paragraph", [text("run "), text("echo `date`", { code: true }), text(" then "), text("C:\\", { code: true }), text(".")]),
+    ];
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("keeps a code block that contains a fence", () => {
+    const blocks = [b("codeBlock", "```js\nnested\n```", { language: "markdown" })];
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("wraps emphasis around a whole run and reads it back, code and links included", () => {
+    const content = [
+      text("see ", { bold: true }),
+      text("foo()", { bold: true, code: true }),
+      text(" in ", { bold: true }),
+      { type: "link", href: "https://example.test/a", styles: {}, content: [text("[HOLD] the docs", { bold: true })] },
+    ];
+    const blocks = [bInline("paragraph", content)];
+    expect(blocksToText(blocks)).toBe("**see `foo()` in [\\[HOLD\\] the docs](https://example.test/a)**");
+    expect(roundTrip(blocks)).toEqual(withoutIds(blocks));
+  });
+
+  it("keeps a pipe inside a table cell", () => {
+    const table = textToBlocks("| a | b |\n| --- | --- |\n| x \\| y | z |") as Array<{ content: { rows: Array<{ cells: Array<Array<{ text: string }>> }> } }>;
+    expect(table[0].content.rows[1].cells.map((cell) => cell[0].text)).toEqual(["x | y", "z"]);
+  });
+});

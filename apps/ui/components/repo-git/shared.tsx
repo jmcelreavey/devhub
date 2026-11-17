@@ -27,10 +27,17 @@ export interface StatusFile {
   staged: boolean;
   unstaged: boolean;
   untracked: boolean;
+  /** Untracked directory rows only: how many files staging it adds. */
+  fileCount?: number;
 }
 
 export interface StatusPayload {
   currentBranch: string;
+  upstream?: string | null;
+  ahead?: number;
+  behind?: number;
+  /** Changes when a ref moves (commit, checkout, fetch); see the status route. */
+  refsStamp?: number;
   files: StatusFile[];
   staged: StatusFile[];
   unstaged: StatusFile[];
@@ -98,8 +105,14 @@ export type CommitMode = "commit-and-push" | "commit-only";
 
 /* ─── Panel props shared by every tab ─── */
 
+/**
+ * What a mutation touched. "index" is staging and unstaging: the file lists
+ * change but no ref does, so branches, history and the repo list are left alone.
+ */
+export type GitMutationScope = "index";
+
 export interface GitPanelHandlers {
-  onMutate: () => void;
+  onMutate: (scope?: GitMutationScope) => void;
   onConflict: (c: StashConflictPayload) => Promise<void>;
   onHookFailure: (f: GitHookFailurePayload) => void;
   /** 409 index_lock from the API; omit to fall back to a toast. */
@@ -195,11 +208,109 @@ export function switchedToast(branch: string, stashed: boolean): string {
   return stashed ? `Switched to ${branch} — your changes came with you` : `Switched to ${branch}`;
 }
 
-/** GET a git API payload; throws a user-facing Error on failure. */
-export async function fetchGitJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(await readError(res));
-  return (await res.json()) as T;
+/**
+ * Bumped whenever a mutation finishes. A read that started before it may hold
+ * pre-mutation state, so reads only share a request within one epoch.
+ */
+let gitEpoch = 0;
+const inflightReads = new Map<string, Promise<unknown>>();
+
+/** Call after a git mutation made outside {@link postGitAction}. */
+export function markGitMutation(): void {
+  gitEpoch += 1;
+}
+
+/**
+ * GET a git API payload; throws a user-facing Error on failure.
+ *
+ * Identical reads in flight share one request. A single commit used to make
+ * the workspace, the panel and the graph each fetch status and branches for
+ * themselves: three round trips for one answer.
+ */
+export function fetchGitJson<T>(url: string): Promise<T> {
+  const key = `${gitEpoch}:${url}`;
+  const pending = inflightReads.get(key);
+  if (pending) return pending as Promise<T>;
+  const read = async () => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(await readError(res));
+    return (await res.json()) as T;
+  };
+  const request = SLOW_READ.test(url) ? slowLane(read) : fastLane(read);
+  inflightReads.set(key, request);
+  const forget = () => {
+    if (inflightReads.get(key) === request) inflightReads.delete(key);
+  };
+  request.then(forget, forget);
+  return request;
+}
+
+/**
+ * Reads that go to GitHub or walk the whole history: pull requests, CI,
+ * contributors, coupling. They take seconds and nothing waits on them to
+ * draw, yet a browser gives a host six connections, and five of these in
+ * flight left status and the log (tens of milliseconds each) queueing for up
+ * to nine seconds. So: one at a time, newest first, and only while no
+ * fast read is in flight.
+ */
+const SLOW_READ = /\/git\/(?:branch-prs?|ci|people|coupling|commit-context)(?:\?|$)/;
+let fastInFlight = 0;
+let slowRunning = false;
+const slowQueue: (() => void)[] = [];
+
+function pumpSlowLane(): void {
+  if (slowRunning || fastInFlight > 0) return;
+  const next = slowQueue.pop();
+  if (!next) return;
+  slowRunning = true;
+  next();
+}
+
+function fastLane<T>(read: () => Promise<T>): Promise<T> {
+  fastInFlight += 1;
+  const request = read();
+  const done = () => {
+    fastInFlight -= 1;
+    // Give a follow-up fast read (the diff after status) the first go.
+    if (fastInFlight === 0) window.setTimeout(pumpSlowLane, 120);
+  };
+  request.then(done, done);
+  return request;
+}
+
+function slowLane<T>(read: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    slowQueue.push(() => {
+      const done = () => {
+        slowRunning = false;
+        pumpSlowLane();
+      };
+      read().then(resolve, reject).then(done, done);
+    });
+    window.setTimeout(pumpSlowLane, 0);
+  });
+}
+
+/**
+ * Last status seen per repository. Opening Changes shows this at once and
+ * refreshes behind it, instead of a skeleton for every tab switch.
+ */
+const lastStatus = new Map<string, StatusPayload>();
+
+export function recallStatus(repoName: string): StatusPayload | null {
+  return lastStatus.get(repoName) ?? null;
+}
+
+/** Read a repository's status and remember it for the next open. */
+export async function fetchRepoStatus(repoName: string): Promise<StatusPayload> {
+  const status = await fetchGitJson<StatusPayload>(repoApi(repoName, "/git/status"));
+  lastStatus.set(repoName, status);
+  return status;
+}
+
+/** Changes when history could have moved, so callers know to reload branches and the graph. */
+export function statusRefsFingerprint(status: StatusPayload): string {
+  return `${status.refsStamp ?? 0}:${status.currentBranch}:${status.ahead ?? 0}:${status.behind ?? 0}`;
 }
 
 export type GitActionFailure =
@@ -317,6 +428,22 @@ async function readNdjsonStream(
  * server buffers the whole response exactly as before.
  */
 export async function postGitAction<T = Record<string, unknown>>(
+  url: string,
+  body: Record<string, unknown>,
+  opts?: {
+    signal?: AbortSignal;
+    stream?: boolean;
+    onProgress?: (line: string, elapsedMs: number) => void;
+  },
+): Promise<GitActionResult<T>> {
+  try {
+    return await postGitActionInner<T>(url, body, opts);
+  } finally {
+    markGitMutation();
+  }
+}
+
+async function postGitActionInner<T = Record<string, unknown>>(
   url: string,
   body: Record<string, unknown>,
   opts?: {

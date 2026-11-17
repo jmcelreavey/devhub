@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderOpen, Plus, Search, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { FileTree } from "@/components/FileTree";
-import { NotesViewToggle, type NotesPanelView } from "@/components/notes/NotesViewToggle";
 import { SectionMenuHint } from "@/components/shell/ContextMenu";
 import { ResizeHandle } from "@/components/shell/ResizeHandle";
 import { createPersistedBoolStore } from "@/lib/hooks/use-persisted-bool";
@@ -38,20 +37,14 @@ function subscribeStoredWidth(callback: () => void): () => void {
 }
 
 export function NotesFilesSidebar({
-  panel,
-  onPanelChange,
   search,
   onSearch,
   onNew,
-  showFileSearch,
   children,
 }: {
-  panel: NotesPanelView;
-  onPanelChange: (view: NotesPanelView) => void;
   search: string;
   onSearch: (q: string) => void;
   onNew: () => void;
-  showFileSearch: boolean;
   /** Replaces the raw file tree. Notes pass an area-grouped nav instead. */
   children?: ReactNode;
 }) {
@@ -70,6 +63,34 @@ export function NotesFilesSidebar({
   const width = collapsed ? COLLAPSED_WIDTH : expandedWidth;
   const mobileDrawer = isMobile && !collapsed;
   const layoutWidth = mobileDrawer ? COLLAPSED_WIDTH : width;
+  const sidebarRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!mobileDrawer) return;
+    const previousFocus = document.activeElement;
+    sidebarRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") setCollapsed(true);
+      if (event.key !== "Tab") return;
+      const focusable = [...(sidebarRef.current?.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), input:not(:disabled)") ?? [])]
+        .filter((element) => element.getClientRects().length > 0);
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+    };
+  }, [mobileDrawer, setCollapsed]);
 
   const toggle = () => setCollapsed((prev) => !prev);
 
@@ -115,6 +136,13 @@ export function NotesFilesSidebar({
         />
       ) : null}
       <aside
+        ref={sidebarRef}
+        role={mobileDrawer ? "dialog" : undefined}
+        aria-modal={mobileDrawer || undefined}
+        aria-label={mobileDrawer ? "Browse notes" : undefined}
+        onClick={(event) => {
+          if (mobileDrawer && event.target instanceof Element && event.target.closest("a[href]")) setCollapsed(true);
+        }}
         className="relative flex shrink-0 flex-col border-r overflow-hidden"
         style={{
           width: layoutWidth,
@@ -138,38 +166,31 @@ export function NotesFilesSidebar({
       >
       {collapsed ? (
         <div className="flex flex-1 min-h-0 flex-col items-center py-2 gap-1">
-          <NotesViewToggle value={panel} onChange={onPanelChange} collapsed />
-          {panel === "files" ? (
-            <button
-              type="button"
-              onClick={onNew}
-              className="flex items-center justify-center rounded p-1.5 text-accent"
-              title="New note"
-              aria-label="New note"
-            >
-              <Plus size={14} strokeWidth={2.5} aria-hidden />
-            </button>
-          ) : null}
+          <button
+            type="button"
+            onClick={toggle}
+            className="flex min-h-11 w-full items-center justify-center text-text-muted"
+            title="Browse notes"
+            aria-label="Browse notes"
+          >
+            <FolderOpen size={18} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={onNew}
+            className="flex items-center justify-center rounded p-1.5 text-accent"
+            title="New note"
+            aria-label="New note"
+          >
+            <Plus size={14} strokeWidth={2.5} aria-hidden />
+          </button>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <NotesSidebarHeader
-            panel={panel}
-            onPanelChange={onPanelChange}
-            onNew={onNew}
-            search={search}
-            onSearch={onSearch}
-            showFileSearch={showFileSearch}
-          />
-          {panel === "files" ? (
-            <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-              {children ?? <FileTree search={search} />}
-            </div>
-          ) : (
-            <p className="px-3 py-2 text-xs leading-relaxed text-text-subtle">
-              Checklists open in the main area. Switch to Files to browse notes.
-            </p>
-          )}
+          <NotesSidebarHeader onNew={onNew} search={search} onSearch={onSearch} />
+          <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+            {children ?? <FileTree search={search} />}
+          </div>
         </div>
       )}
 
@@ -209,66 +230,53 @@ export function NotesFilesSidebar({
 }
 
 function NotesSidebarHeader({
-  panel,
-  onPanelChange,
   onNew,
   search,
   onSearch,
-  showFileSearch,
 }: {
-  panel: NotesPanelView;
-  onPanelChange: (view: NotesPanelView) => void;
   onNew: () => void;
   search: string;
   onSearch: (q: string) => void;
-  showFileSearch: boolean;
 }) {
   return (
     <div className="shrink-0 border-b" style={{ borderColor: "var(--border)" }}>
-      <div className="px-2 pt-2 pb-2">
-        <NotesViewToggle value={panel} onChange={onPanelChange} />
+      <div className="flex items-center justify-between px-3 pt-2 pb-1">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="text-xs font-semibold text-text-muted">Notes</span>
+          <SectionMenuHint />
+        </span>
+        <button
+          type="button"
+          onClick={onNew}
+          className="text-xs px-1.5 py-0.5 rounded"
+          style={{ color: "var(--accent-text, var(--accent))", background: "var(--bg-elevated)" }}
+          title="New note"
+          aria-label="New note"
+        >
+          <Plus size={12} aria-hidden />
+        </button>
       </div>
-      {showFileSearch ? (
-        <>
-          <div className="flex items-center justify-between px-3 pb-1">
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span className="text-xs font-semibold text-text-muted">
-                FILES
-              </span>
-              <SectionMenuHint />
-            </span>
-            <button
-              type="button"
-              onClick={onNew}
-              className="text-xs px-1.5 py-0.5 rounded"
-              style={{ color: "var(--accent-text, var(--accent))", background: "var(--bg-elevated)" }}
-              title="New note"
-            >
-              <Plus size={12} aria-hidden />
+      <div className="px-2 pb-2">
+        <div
+          className="focus-host flex items-center gap-1.5 px-2 py-1 rounded"
+          style={{ background: "var(--bg-elevated)" }}
+        >
+          <Search size={11} style={{ color: "var(--text-subtle)", flexShrink: 0 }} />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            placeholder="Filter notes"
+            aria-label="Filter notes"
+            className="bg-transparent border-none outline-none text-xs w-full text-text"
+          />
+          {search ? (
+            <button type="button" onClick={() => onSearch("")} className="text-text-subtle" aria-label="Clear filter">
+              <X size={10} aria-hidden />
             </button>
-          </div>
-          <div className="px-2 pb-2">
-            <div
-              className="focus-host flex items-center gap-1.5 px-2 py-1 rounded"
-              style={{ background: "var(--bg-elevated)" }}
-            >
-              <Search size={11} style={{ color: "var(--text-subtle)", flexShrink: 0 }} />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => onSearch(e.target.value)}
-                placeholder="Search…"
-                className="bg-transparent border-none outline-none text-xs w-full text-text"
-              />
-              {search ? (
-                <button type="button" onClick={() => onSearch("")} className="text-text-subtle">
-                  <X size={10} aria-hidden />
-                </button>
-              ) : null}
-            </div>
-          </div>
-        </>
-      ) : null}
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }

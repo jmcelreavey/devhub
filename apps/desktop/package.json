@@ -13,8 +13,8 @@
     "stage:wsl": "node scripts/stage-wsl-payload.mjs"
   },
   "dependencies": {
-    "acorn": "^8.15.0",
-    "adm-zip": "0.6.0"
+    "acorn": "^8.19.0",
+    "adm-zip": "0.6.1"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

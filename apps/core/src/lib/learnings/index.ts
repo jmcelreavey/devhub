@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { existingNoteFilePath, isNoteFile, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import { blocksToText } from "../../../../../packages/shared/ui-lib/markdown-convert";
 import type { LearningDetail, LearningEntry } from "./types";
 import { resolveVaultPath } from "../../../../../packages/shared/vault/vault-storage";
@@ -26,7 +27,7 @@ function buildPreview(text: string): string {
 function parseLearningFile(filePath: string, category: string): LearningEntry | null {
   try {
     const raw = fs.readFileSync(filePath, "utf-8");
-    const blocks = JSON.parse(raw) as unknown;
+    const blocks = parseNoteFile(raw, filePath);
     const stat = fs.statSync(filePath);
     const text = blocksToMarkdown(blocks);
     const lines = text.split("\n");
@@ -52,9 +53,9 @@ function walkLearningsJson(dir: string, baseDir: string, entries: LearningEntry[
       walkLearningsJson(full, baseDir, entries);
       continue;
     }
-    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    if (!entry.isFile() || !isNoteFile(entry.name)) continue;
     const rel = path.relative(baseDir, full).replace(/\\/g, "/");
-    const category = rel.replace(/\.json$/, "");
+    const category = rel.replace(/\.(?:json|md)$/, "");
     const parsed = parseLearningFile(full, category);
     if (parsed) entries.push(parsed);
   }
@@ -73,13 +74,13 @@ export function listLearningEntries(learningsDir: string): LearningEntry[] {
 
 export function readLearningDetail(learningsDir: string, category: string): LearningDetail | null {
   if (category.includes("..") || path.isAbsolute(category)) return null;
-  const filePath = path.join(learningsDir, `${category}.json`);
+  const filePath = path.join(learningsDir, existingNoteFilePath(learningsDir, category));
 
   try {
     const root = path.dirname(learningsDir);
     const confined = resolveVaultPath(root, path.relative(root, filePath));
     const raw = fs.readFileSync(confined, "utf-8");
-    const blocks = JSON.parse(raw) as unknown;
+    const blocks = parseNoteFile(raw, filePath);
     const stat = fs.statSync(confined);
     const content = blocksToMarkdown(blocks);
     const lines = content.split("\n");

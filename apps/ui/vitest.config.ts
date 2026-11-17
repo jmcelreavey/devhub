@@ -51,6 +51,7 @@ export default defineConfig({
       "../../apps/core/src/domains/{tasks,notifications,events}/**/*.test.{ts,tsx}",
       "../../tests/integration/ui-core/**/*.test.ts",
       "../../apps/core/src/lib/**/*.test.{ts,tsx}",
+      "../../apps/core/src/local/*.test.ts",
       "../../packages/shared/ui-lib/**/*.test.{ts,tsx}",
       // Private project scripts keep their tests beside the source; public clones have none.
       "../../upstarts/**/*.test.ts",
@@ -63,6 +64,7 @@ export default defineConfig({
       "../../packages/shared/task-note/**/*.test.ts",
       "../../packages/shared/tasks/**/*.test.ts",
       "../../packages/shared/storage/**/*.test.ts",
+      "../../packages/shared/vault/**/*.test.ts",
       "../../apps/core/src/domains/storage/**/*.test.ts",
       "../../apps/core/src/http/*.test.ts",
       "../../apps/core/src/http/routes/**/*.test.ts",

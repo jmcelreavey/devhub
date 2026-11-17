@@ -85,6 +85,31 @@ beforeEach(() => {
 
 const input = { provider: "codex", prompt: "Fixture investigation", cwd: os.homedir(), title: "Fixture", depth: 0, worktree: false };
 
+it.each([
+  { label: "lets a coordinator delegate to a specialist by default", limit: undefined, depth: 1, reviewRun: false, allowed: true },
+  { label: "stops a specialist delegating again by default", limit: undefined, depth: 2, reviewRun: false, allowed: false },
+  { label: "allows one extra level for server-owned review dispatch", limit: undefined, depth: 2, reviewRun: true, allowed: true },
+  { label: "bounds the extra server-owned review level", limit: undefined, depth: 3, reviewRun: true, allowed: false },
+  { label: "keeps an explicit stricter delegation limit", limit: "1", depth: 1, reviewRun: false, allowed: false },
+  { label: "keeps the reviewer exception with a stricter limit", limit: "1", depth: 1, reviewRun: true, allowed: true },
+  { label: "bounds the stricter reviewer exception", limit: "1", depth: 2, reviewRun: true, allowed: false },
+])("$label", async ({ limit, depth, reviewRun, allowed }) => {
+  vi.stubEnv("DEVHUB_AGENT_MAX_DEPTH", limit);
+  try {
+    const dispatched = dispatchAgentRun({ ...input, depth, reviewRun });
+    if (allowed) {
+      expect((await dispatched).status.state).toBe("running");
+      expect(fixture.submitted).toHaveBeenCalledOnce();
+      return;
+    }
+    await expect(dispatched).rejects.toThrow("Nested dispatch refused");
+    expect(fixture.created).not.toHaveBeenCalled();
+    expect(fixture.submitted).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("refuses a changed review before creating the durable run", async () => {
   let current = true;
   fixture.beforeProviders = async () => { current = false; };

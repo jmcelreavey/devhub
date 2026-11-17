@@ -55,7 +55,7 @@ See [Sharing](../guides/sharing.md) for the full workflow, security model, and t
 | Section       | API                                     | Behavior                                                                                                                                               |
 | ------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Local repos   | `GET /api/repos`                        | Branch, remote, dirty/unpushed counts, `worktreeOf` (owning clone when this folder is a git worktree), and whether a compose file exists (`docker-compose.yml`, `compose.yaml`, etc.). Filter chips: changed / unpushed / worktree. **Changed** ignores macOS/Python/Terraform cache clutter (`.DS_Store`, `__pycache__`, `.pyc`, `.terraform`) so those files do not light the chip; in the DevHub checkout, vault content (`notes/`, `tasks/`, …) is also excluded (it uses content-sync instead). **Unpushed** is `0` when the upstream branch is gone (typical after a merged PR deletes the remote branch) — those commits are not a push queue. |
-| GitHub search | `GET /api/repos/github?q=`              | Requires `gh auth login`. Searches GitHub directly (up to 100 results, including accessible private and public repos); already-cloned repos link to the local card. |
+| GitHub search | `GET /api/repos/github?q=`              | Requires `gh auth login`. Searches names, owners and descriptions across repos you own, collaborate on or can access through an organisation. The repo list is cached for five minutes; already-cloned repos link to the local card. Batch queue repo search uses the same scope. |
 | Clone         | `POST /api/repos/clone`                 | Body `{ fullName: "owner/repo" }`. Clones into the scan directory using the repo name as the folder.                                                   |
 | Remove        | `DELETE /api/repos/<name>`              | Select individual or visible local repos and confirm the list before permanently deleting their folders, including local work. Remote repositories are untouched; the current DevHub checkout is protected. |
 | Open          | `POST /api/repos/<name>/open`           | Cursor CLI when available. Optional `{ notePath }` opens a linked note as a persistent Markdown working copy alongside the repo (see [Cursor note working copies](../architecture/notes-system.md#cursor-note-working-copies)). Optional `{ filePath, commit? }` opens a working-tree file or a historical revision materialized beside the repo. Optional `{ worktree }` (absolute path or branch) opens that linked worktree instead of the main checkout — use it when an agent run's code lives under `<repos-dir>/.devhub-worktrees/<repo>/`. |
@@ -64,7 +64,7 @@ See [Sharing](../guides/sharing.md) for the full workflow, security model, and t
 | GitKraken     | `POST /api/repos/<name>/open-gitkraken` | When `GET /api/repos/apps` reports `gitkraken: true`.                                                                                                  |
 | Compose       | `POST /api/repos/<name>/compose-up`     | `docker compose up -d` when the repo has a compose file and Docker is available.                                                                       |
 
-Click a local card to open `/repos/<name>` — the [work hub](../architecture/dashboard.md#repo-work-hub) for that clone.
+Click a local card to open `/repos/<name>` — the work hub for that clone.
 
 For git across every clone at once, use the sidebar **Git** page (`/git`): a rail of branch, dirty, conflict and ahead/behind state, plus the same workspace for the selected repo. See [Dashboard — Git hub](../architecture/dashboard.md#git-hub-git).
 
@@ -219,9 +219,7 @@ the scaffold with MCP `notes_create_pr`. See [Notes System — Cross-entity link
 ### Review Note Constraints
 
 - Set up Paseo on **Agents → Connection** (`/agents?view=connection`) so Review with agent can start an agent. See [Agents (Paseo)](../guides/paseo-agents.md).
-- When `NEXT_PUBLIC_REPO_ROOT` is set, the launch command exports `REPO_ROOT`
-  and `NOTES_DIR` for the agent run so the notes MCP writes into
-  `notes/pr-reviews/...`, even if the review targets a different repository.
+- The server-side MCP configuration selects DevHub's notes vault, even when the review targets another repository. Use the logical `pr-reviews/...` path from the prompt.
 - The review skill writes through `notes_write`. Do not create review-note files
   by hand; that bypasses the notes MCP conversion and is how this stuff ends up
   in the wrong directory. Charming, but wrong.
@@ -243,7 +241,7 @@ GitHub activity can contribute to standup markdown, especially merged PRs and re
 | PRs do not load                       | `gh auth status` succeeds.                                                                                                                                               |
 | Repo is missing                       | It has a GitHub remote and is discoverable from DevHub's repo search scope.                                                                                              |
 | Archived repo PRs are missing         | Expected: authored and review-requested rows from archived repos are hidden.                                                                                             |
-| **Review with agent** shows a setup hint | Start or set up Paseo on **Agents → Connection**. Background defaults still prefer Cursor + Grok (`DEVHUB_AGENT_CLI` / `DEVHUB_AGENT_CURSOR_MODEL`). See [Agents (Paseo)](../guides/paseo-agents.md). |
+| **Review with agent** shows a setup hint | Connect Paseo and choose a ready provider under **Agents → Connection**. See [Agents (Paseo)](../guides/paseo-agents.md). |
 | Approved tick missing on a reviewed PR | Expected when the repo does not *require* reviews **and** the GraphQL approval lookup failed. The Search API `review:approved` qualifier is not used — it misses those PRs. |
 | **Open in Cursor** fails               | The PR's repo is cloned under the Repos scan directory and `cursor` is on `PATH`.                                                                                          |
 | Repo card says "changed" with no real edits | Expected for leftover `.DS_Store` / `__pycache__` / `.terraform` — those are noise and no longer increment `dirtyCount`. If you still see a count, the Git workspace Changes list is the source of truth. |
@@ -251,5 +249,5 @@ GitHub activity can contribute to standup markdown, especially merged PRs and re
 | Worktrees tab is empty while folders remain | Expected when there is no merged PR and no finished agent run for that path (or the worktree is locked). Check the repo's Git **Worktrees** tab. |
 | **Finish your daily rep first**        | Expected when this PR is today's unfinished [daily review rep](../architecture/dashboard.md#daily-review-reps). Save findings on `/review/rep` first.                     |
 | **Notes** link never appears          | The agent job finished, the skill had notes MCP access, and it wrote to the exact `Notes MCP path` from the prompt.                                                       |
-| Review note landed in the wrong place | `NEXT_PUBLIC_REPO_ROOT` mirrors `REPO_ROOT` in `apps/ui/.env.local`; restart DevHub so the agent run can pin `NOTES_DIR`.                                                |
+| Review note landed in the wrong place | Check DevHub's configured notes vault and the run's notes MCP access. Use the exact logical note path from the prompt. |
 | Standup misses PRs                    | The PR was merged in the selected time window.                                                                                                                           |

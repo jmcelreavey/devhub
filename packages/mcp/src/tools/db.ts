@@ -658,11 +658,12 @@ export function registerDbTools(server: McpServer, ctx: Context): void {
         };
       }) }, (result) => result as CallToolResult);
 
-  registerAction(server, dbHistory, { run: async ({ connectionId: id, q, limit }) =>
+  registerAction(server, dbHistory, { run: async ({ connectionId: id, q, limit, full }) =>
       withDbErrors(async () => {
         const data = await dashboard.get<{
           entries: Array<{
             at: number;
+            connectionId: string;
             connectionLabel: string;
             kind: string;
             statement: string;
@@ -671,7 +672,7 @@ export function registerDbTools(server: McpServer, ctx: Context): void {
             rowCount?: number;
             error?: string;
           }>;
-        }>("/api/db/history", { connectionId: id, q, limit });
+        }>("/api/db/history", { connectionId: id, q, limit, full: full ? "true" : undefined });
 
         if (data.entries.length === 0) {
           return { content: [{ type: "text", text: "No query history yet." }] };
@@ -682,7 +683,10 @@ export function registerDbTools(server: McpServer, ctx: Context): void {
           const outcome = e.ok
             ? `${e.rowCount ?? 0} rows in ${e.durationMs}ms`
             : `failed: ${e.error ?? "unknown"}`;
-          return `- ${when} · ${e.connectionLabel} · [${e.kind}] ${e.statement} — ${outcome}`;
+          // The id is what db_query takes; the label alone made re-running a
+          // statement a second lookup. Full statements go on their own lines.
+          const head = `- ${when} · ${e.connectionLabel} (${e.connectionId}) · [${e.kind}] — ${outcome}`;
+          return full ? `${head}\n${e.statement.replace(/^/gm, "    ")}` : `${head}\n    ${e.statement}`;
         });
         return { content: [{ type: "text", text: lines.join("\n") }] };
       }) }, (result) => result as CallToolResult);

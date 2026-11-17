@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isNoteFile, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import { getNotesDir } from "../content/dirs";
 import { buildReviewNoteRef, type ReviewNoteRef } from "./review-index";
 
@@ -29,7 +30,7 @@ function reviewDirPath(): string {
 function fingerprint(dir: string): { stamp: number; count: number; files: string[] } {
   let names: string[];
   try {
-    names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));
+    names = fs.readdirSync(dir).filter(isNoteFile);
   } catch {
     return { stamp: 0, count: 0, files: [] };
   }
@@ -54,7 +55,7 @@ export function getReviewNoteIndex(): ReviewNoteRef[] {
   for (const name of files) {
     try {
       const raw = fs.readFileSync(path.join(dir, name), "utf8");
-      notes.push(buildReviewNoteRef(`${REVIEW_DIR}/${name}`, JSON.parse(raw)));
+      notes.push(buildReviewNoteRef(`${REVIEW_DIR}/${name}`, parseNoteFile(raw, name)));
     } catch {
       // A single unparseable note must not take the whole feature down.
     }

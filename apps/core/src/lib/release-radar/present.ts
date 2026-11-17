@@ -1,4 +1,4 @@
-import { partitionByAcknowledgement, pruneAcknowledgements } from "../radar/acknowledgements";
+import { partitionByAcknowledgement, pruneAcknowledgements, readAcknowledgements } from "../radar/acknowledgements";
 import type { Advisory } from "./analyse";
 import type { ReleaseRadarResult } from "./scan";
 
@@ -19,8 +19,10 @@ export interface PresentedReleaseRadar extends ReleaseRadarResult {
 export function presentReleaseRadar(
   result: ReleaseRadarResult,
   prodOnly: boolean,
+  options: { prune?: boolean } = {},
 ): PresentedReleaseRadar {
-  const store = pruneAcknowledgements(
+  // A scoped scan cannot tell whether an advisory disappeared from other repos.
+  const store = options.prune === false ? readAcknowledgements() : pruneAcknowledgements(
     "release",
     result.advisories.map((advisory) => advisory.id),
   );

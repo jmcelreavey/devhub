@@ -22,6 +22,11 @@
 .boardSettings summary::-webkit-details-marker { display: none; }
 .boardSettings[open] summary { color: var(--text); background: var(--bg-elevated); }
 .settingsPanel { position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); width: min(520px, calc(100vw - 48px)); display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); }
+/* Opens under its button on the left of the toolbar, so it grows rightwards. */
+.filterPanel { right: auto; left: 0; width: min(340px, calc(100vw - 48px)); }
+.boardSettings summary :global(.badge) { margin-left: 2px; }
+.filterChip { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-elevated); color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.filterChip:hover { color: var(--text); border-color: var(--text-subtle); }
 .field { display: grid; gap: 6px; min-width: 0; max-width: 32rem; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .field :global(.input) { box-sizing: border-box; height: 38px; min-width: 0; width: 100%; max-width: 100%; padding: 8px 12px; line-height: 20px; }
 .headerActions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-subtle); }
@@ -30,14 +35,18 @@
 .notes { font-size: 12px; color: var(--text-muted); line-height: 1.6; padding-left: 18px; }
 
 /* Toolbar */
-.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 20px 0 16px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 16px 0; }
 .search { flex: 1 1 260px; max-width: 420px; min-width: 0; }
 .searchWrap { margin-bottom: 0; }
 /* Direct children only: the Board settings panel sits inside the toolbar and has fields of its own. */
 .toolbar > .field { width: 180px; }
 .check { display: flex; gap: 8px; align-items: center; min-height: 38px; font-size: 12px; color: var(--text-muted); cursor: pointer; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
-.toolbar .boardSettings { margin-left: auto; }
+/* The capture input and the Jira way in share the toolbar's first line. */
+.captureRow { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.captureRow > :first-child { flex: 1 1 auto; width: auto; }
+.captureRow > :global(.btn) { flex: none; white-space: nowrap; gap: 6px; }
+.toolbarMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; }
 .muted { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
 
 /* Board: horizontal scroll belongs to the board, never the page. */
@@ -52,6 +61,8 @@
 .columnLabel { font-weight: 600; }
 .columnCount { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: 22px; height: 20px; margin-left: auto; padding: 0 7px; border-radius: 999px; background: var(--bg-elevated); color: var(--text); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .columnCards { display: grid; gap: 10px; min-width: 0; }
+/* A lone occupied lane would otherwise stretch its cards across the whole page. */
+.column:not([data-collapsed]) { max-width: 560px; }
 
 /* Empty (and manually collapsed) columns: a slim strip; click to expand. */
 /* Strips share one length so the row reads as a set; the longest label ("Ready for review") sets it. */
@@ -75,7 +86,6 @@
   background: color-mix(in srgb, var(--column-attention) 14%, var(--bg-surface));
 }
 /* Reference material, separate from the draggable status lanes. */
-.reviewsColumn { border-style: dashed; background: transparent; }
 
 /* Drag and drop: the column under a dragged card lights up if it takes the drop. */
 .column[data-drop="ok"] { opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg-surface)); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -85,12 +95,12 @@
 
 /* Cards */
 .card { display: grid; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); background: var(--bg-elevated); }
-.card[data-focused] { outline: 2px solid var(--accent); outline-offset: -2px; }
 .card[data-task-only] { border-style: dashed; }
 /* Stuck work stands out: waiting on the user, failing, or an idle agent. */
 .card[data-attention] { border-color: var(--warning); box-shadow: inset 3px 0 0 var(--warning); }
 .card[data-attention="failing"] { border-color: var(--danger); box-shadow: inset 3px 0 0 var(--danger); }
-.attention { margin: 0; padding: 6px 8px; background: color-mix(in srgb, var(--warning) 14%, transparent); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+/* Agent output can run long; the card keeps three lines and Details has the rest. */
+.attention { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; padding: 6px 8px; background: color-mix(in srgb, var(--warning) 14%, transparent); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .attention[data-reason="failing"] { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .shot { position: relative; display: block; width: 100%; height: 110px; padding: 0; border: 0; overflow: hidden; background: var(--bg-surface); cursor: zoom-in; }
 .shotCount { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--text-muted); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -125,7 +135,7 @@ a.title:hover { color: var(--accent-text, var(--accent)); text-decoration: under
 
 @media (max-width: 767px) {
   .board { display: grid; overflow: visible; }
-  .column, .column[data-collapsed] { flex: none; min-width: 0; }
+  .column, .column[data-collapsed] { flex: none; min-width: 0; max-width: none; }
   .column[data-collapsed] { min-height: 0; }
   .column[data-collapsed] .columnToggle { flex-direction: row; min-height: 44px; padding: 6px 10px; }
   .column[data-collapsed] .columnCount { margin: 0 0 0 auto; }
@@ -198,3 +208,190 @@ a.title:hover { color: var(--accent-text, var(--accent)); text-decoration: under
   .columnToggle, .card button, .foot :global(.btn), .noteUtilities > .details > summary { min-height: 44px; }
   .noteUtilities :global(.row-menu-kebab) { min-width: 44px; }
 }
+
+/* Threads: the same cards as rows, grouped by what is running or waiting, each with its pipeline stage. */
+.threads { padding-bottom: 14px; }
+/* Group, head and panel styles are the global .thread-* classes; rows here clip to the panel corners. */
+.threadList { container: threads / inline-size; overflow: hidden; }
+.thread { display: grid; grid-template-columns: auto minmax(0, 1fr) auto max-content; align-items: center; gap: 8px 16px; padding: 10px 12px; box-shadow: inset 3px 0 0 var(--thread-tone, transparent); }
+.thread[data-focused] { background: var(--accent-dim); }
+/* Board rows open their task on click (see isRowOpenClick), like Jira and PR review rows. */
+.thread[data-board] { cursor: pointer; }
+.thread[data-state="needs-you"] { --thread-tone: var(--warning); }
+.thread[data-state="blocked"] { --thread-tone: var(--danger); }
+.thread[data-state="running"] { --thread-tone: var(--accent); }
+.threadToggle { display: inline-flex; align-items: center; justify-content: center; width: 24px; padding: 2px 0; border: none; background: none; cursor: pointer; color: inherit; flex-shrink: 0; }
+.threadToggle:disabled { opacity: .6; cursor: progress; }
+.threadMain { display: grid; gap: 2px; min-width: 0; }
+.threadTitle { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.threadTitle .title { min-width: 0; }
+.threadChrome { margin-top: 4px; min-width: 0; }
+.threadChrome :global(.task-row-actions) { justify-content: flex-start; flex-wrap: wrap; }
+.threadStatus { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-height: calc(1.45em * 2); }
+.thread:is([data-state="needs-you"], [data-state="blocked"]):not([data-pool-wait]) .threadStatus { color: var(--text); }
+.thread[data-pool-wait] { --thread-tone: var(--text-muted); }
+.threadMeta { margin: 0; font-size: 11px; color: var(--text-subtle); overflow-wrap: anywhere; }
+.threadActions { display: grid; grid-template-columns: max-content 28px; align-items: center; column-gap: 8px; }
+/* Always reserve the width of the widest common label so Retry/Answer/Open review line up, including rows with no button. */
+.threadAction { display: grid; justify-items: center; }
+.threadAction::before { content: "Open conversation"; grid-area: 1 / 1; font-size: 12px; font-weight: 500; line-height: 1.4; padding: 2px 10px; border: 1px solid transparent; white-space: nowrap; visibility: hidden; pointer-events: none; }
+.threadAction :global(.btn) { grid-area: 1 / 1; justify-content: center; box-sizing: border-box; width: 100%; min-width: 0; min-height: 28px; padding: 2px 10px; font-size: 12px; text-align: center; }
+.threadActionSplit { grid-area: 1 / 1; display: flex; align-items: center; width: 100%; min-width: 0; }
+.threadActionSplit > :global(.btn) { flex: 1 1 auto; width: auto; min-height: 28px; padding-inline: 7px; border: 1px solid var(--border); border-radius: 0; }
+.threadActionSplit > :global(.btn:first-child) { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.threadActionSplit > :global(.btn:last-child) { border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.threadActionSplit > :global(.btn:focus-visible) { position: relative; z-index: 1; outline-offset: -2px; }
+.threadActions :global(.row-menu-kebab) { opacity: 1; justify-self: center; }
+/* The named stages: a popover under the row's ticks, opened by hover, focus or a click on them. */
+.track { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; width: max-content; max-width: min(460px, 80vw); margin: 0; padding: 8px; list-style: none; font-size: 12px; white-space: nowrap; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); opacity: 0; visibility: hidden; transform: translateY(-2px); transition: opacity .15s cubic-bezier(.22,1,.36,1), transform .15s cubic-bezier(.22,1,.36,1), visibility 0s .15s; }
+.stage[data-open] .track, .stage:focus-within .track { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+/* A short dwell before hover opens it, so sweeping the pointer down the list does not flash seven popovers. */
+@media (hover: hover) { .stage:hover .track { opacity: 1; visibility: visible; transform: none; transition-delay: .25s; } }
+/* The list is a layout container, so a popover hanging below it cannot be scrolled to: the last rows open upward. */
+.threadList > li:nth-last-child(-n+2):not(:nth-child(-n+2)) .track { top: auto; bottom: calc(100% + 4px); }
+@media (prefers-reduced-motion: reduce) { .track { transition: none; transform: none; } }
+:global(body[data-motion="off"]) .track { transition: none; transform: none; }
+.track > li { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 999px; color: var(--text-subtle); }
+.track > li > :is(button, span) { display: grid; justify-items: center; padding: 4px 9px; }
+/* Reserve the current-step weight so a Done row's pills start at the same x as in-progress rows. */
+.track > li > :is(button, span)::before { content: attr(data-stage); grid-area: 1 / 1; font-weight: 650; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.track button { position: relative; cursor: pointer; font: inherit; color: inherit; background: transparent; }
+.track button:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.track button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 999px; }
+.track > li[data-step="todo"] { opacity: 0.55; }
+.track > li[data-step="done"] { border-color: color-mix(in srgb, var(--success) 28%, var(--border)); background: color-mix(in srgb, var(--success) 8%, transparent); color: color-mix(in srgb, var(--success) 80%, var(--text)); font-weight: 500; }
+.track > li[data-step="current"] { border-color: var(--thread-tone, var(--accent)); background: color-mix(in srgb, var(--thread-tone, var(--accent)) 28%, var(--bg-surface)); color: var(--text); font-weight: 650; box-shadow: 0 0 0 2px color-mix(in srgb, var(--thread-tone, var(--accent)) 40%, transparent); }
+.track > li[data-active]::after { content: ""; position: absolute; pointer-events: none; inset: auto 0 0; height: 2px; background: var(--accent); transform: scaleX(.2); transform-origin: left; animation: threadActivity 1.8s ease-in-out infinite alternate; }
+@keyframes threadActivity { to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .track > li[data-active]::after { animation: none; transform: none; } }
+:global(body[data-motion="off"]) .track > li[data-active]::after { animation: none; transform: none; }
+@media (max-width: 640px) {
+  .thread { grid-template-columns: auto minmax(0, 1fr); }
+  .threadMain { grid-column: 2; }
+  .threadActions { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; }
+}
+@media (pointer: coarse) {
+  .track > li > button { min-height: 44px; min-width: 44px; }
+  .threadActions { grid-template-columns: max-content 44px; }
+}
+@media (max-width: 900px) {
+  .thread { grid-template-columns: auto minmax(0, 1fr) auto; }
+}
+/* The sidebar and docked panels narrow the list well before the viewport does; without this the title wrapped to five lines beside the pills. */
+@container threads (max-width: 800px) {
+  .thread { grid-template-columns: auto minmax(0, 1fr) auto; }
+}
+
+/*
+ * Board threads ([data-board]; PR reviews keep the plain .thread above). Every chip sits in a fixed
+ * column so one can be scanned down the list. The list's own width picks the layout, because the
+ * sidebar and docked panels narrow it long before the viewport does:
+ *   wide    two lines: the rail drops under the title, still in columns
+ *   narrow  the rail wraps and the action gets its own line
+ */
+/* Popovers must escape the panel, so the corners are rounded on the rows instead of clipped here. */
+.threadList[data-board] { overflow: visible; }
+.threadList[data-board] > li:first-child { border-top-left-radius: calc(var(--radius) - 1px); border-top-right-radius: calc(var(--radius) - 1px); }
+.threadList[data-board] > li:last-child { border-bottom-left-radius: calc(var(--radius) - 1px); border-bottom-right-radius: calc(var(--radius) - 1px); }
+.thread[data-board] { grid-template-columns: 24px minmax(0, 1fr) 104px 56px minmax(186px, max-content); grid-template-areas: "toggle head stage age actions" ". chrome chrome chrome chrome"; gap: 2px 12px; padding: 6px 12px;
+  /* No coloured left edge here: every row in a group shares its state, so the bar only repeated the heading.
+     The heading's count carries the colour, and the tone still marks the current stage tick. */
+  box-shadow: none; }
+.thread[data-board] > .threadToggle { grid-area: toggle; }
+.threadBatchSelect { grid-area: toggle; display: inline-flex; align-items: center; justify-content: center; width: 24px; }
+.threadBatchSelect :global(input) { margin: 0; }
+.threadHead { grid-area: head; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.threadHead .title { flex: 0 1 auto; min-width: 0; overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
+/* The title shrinks first: a basis on the reason keeps the "why" readable beside a long title. */
+.threadReason { flex: 1 1 180px; min-width: 96px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.thread[data-board][data-failure] .threadHead { flex-wrap: wrap; row-gap: 2px; }
+.thread[data-board][data-failure] .threadReason { flex-basis: 100%; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.thread[data-board]:is([data-state="needs-you"], [data-state="blocked"]):not([data-pool-wait]) .threadReason { color: var(--text); }
+/* --accent-text, not --accent: light themes keep a pale accent for fills, and a 6px dot in it would vanish. */
+.threadUnread { flex: none; align-self: center; width: 6px; height: 6px; border-radius: 999px; background: var(--accent-text, var(--accent)); }
+.thread[data-board] > .threadChrome { grid-area: chrome; margin-top: 0; }
+.thread[data-board] > .threadChrome:empty { display: none; }
+/* The state chips (one or two: "Ready for review" + "New PR comments") get the flexible left space and wrap
+   rather than overflow. Everything after them is a fixed column pinned to the right edge, so repo, PR, CI, note
+   and links line up down the list however many state chips a row has. Fixed widths on the state cell kept
+   squeezing a second chip over the repo pill. */
+.thread[data-board] .threadChrome :global(.task-row-actions) { display: grid; grid-template-columns: minmax(0, 1fr) max-content 144px minmax(128px, max-content) 72px 56px; gap: 0 6px; margin: 0; }
+.thread[data-board] .threadChrome :global(.rail-cell) { grid-row: 1; display: flex; align-items: center; gap: 2px; min-width: 0; }
+.thread[data-board] .threadChrome :global(.rail-cell[data-rail="state"]) { grid-column: 1; flex-wrap: wrap; gap: 4px; }
+.thread[data-board] .threadChrome :global(.rail-cell[data-rail="jira"]) { grid-column: 2; }
+.thread[data-board] .threadChrome :global(.rail-cell[data-rail="repo"]) { grid-column: 3; }
+.thread[data-board] .threadChrome :global(.rail-cell[data-rail="pr"]) { grid-column: 4; }
+.thread[data-board] .threadChrome :global(.rail-cell[data-rail="pipeline"]) { grid-column: 5; }
+.thread[data-board] .threadChrome :global(.rail-cell[data-rail="links"]) { grid-column: 6; }
+.thread[data-board] .threadChrome :global(.entity-link-chips), .thread[data-board] .threadChrome :global(.linked-pr-pills) { margin-right: 0; }
+.thread[data-board] .threadChrome :global(.rail-cell[data-rail="repo"] .entity-link-chip) { box-sizing: border-box; max-width: 100%; }
+/* The pipeline has its own column here, so the PR pill's failing dot would say it twice. */
+.thread[data-board] .threadChrome :global(.linked-pr-pill-ci) { display: none; }
+.stage { grid-area: stage; position: relative; justify-self: start; min-width: 0; }
+.stageSummary { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 2px 4px; border: none; border-radius: 6px; background: none; color: var(--text-muted); font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.stageSummary:hover, .stage[data-open] .stageSummary { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.stageSummary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ticks { display: inline-flex; flex: none; gap: 2px; }
+.ticks > i { width: 6px; height: 5px; border-radius: 1px; background: color-mix(in srgb, var(--text-subtle) 38%, transparent); }
+.ticks > i[data-step="done"] { background: color-mix(in srgb, var(--success) 80%, var(--bg-surface)); }
+.ticks > i[data-step="current"] { background: var(--thread-tone, var(--accent-text, var(--accent))); }
+.thread[data-board][data-state="running"] .ticks > i[data-step="current"] { background: var(--accent-text, var(--accent)); }
+.threadAge { grid-area: age; justify-self: end; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-subtle); }
+.threadAge[data-stale] { color: var(--warning); }
+.thread[data-board] > .threadActions { grid-area: actions; justify-self: end; grid-template-columns: minmax(150px, max-content) 28px; }
+/* A long label truncates rather than widening one row's column. */
+.thread[data-board] .threadAction :global(.btn) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 26px; line-height: 20px; }
+@container threads (max-width: 800px) {
+  /* A docked panel's width: the action, stage and age stack beside the title, and the rail gets the full width under it so it stays on one line. */
+  .thread[data-board] { grid-template-columns: 24px minmax(0, 1fr) auto auto; grid-template-rows: auto 1fr auto; grid-template-areas: "toggle head actions actions" "toggle head stage age" ". chrome chrome chrome"; gap: 4px 12px; padding: 8px 12px; align-items: start; }
+  .stage { justify-self: end; }
+  .threadAge { line-height: 24px; }
+  .threadHead { flex-wrap: wrap; row-gap: 2px; }
+  .threadHead .title { flex: 1 1 60%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
+  .threadReason { flex: 1 1 100%; min-width: 0; }
+  .thread[data-board] .threadChrome :global(.task-row-actions) { display: flex; flex-wrap: wrap; gap: 4px; }
+  .thread[data-board] .threadChrome :global(.rail-cell) { display: contents; }
+  /* Note and link count wrap as one unit at the end, so the count never sits alone on a line. */
+  .thread[data-board] .threadChrome :global(.rail-cell[data-rail="links"]) { display: flex; margin-left: auto; }
+}
+/* A phone: there is no room beside the title, so the action drops to its own line. */
+@container threads (max-width: 520px) {
+  .thread[data-board] { grid-template-columns: 24px minmax(0, 1fr) auto; grid-template-rows: auto; grid-template-areas: "toggle head head" ". chrome chrome" ". stage age" ". actions actions"; row-gap: 6px; }
+  .stage { justify-self: start; }
+  .track { right: auto; left: 0; justify-content: flex-start; }
+  .thread[data-board] > .threadActions { justify-self: stretch; grid-template-columns: minmax(0, 1fr) 28px; }
+}
+@media (pointer: coarse) {
+  .stageSummary { min-height: 44px; }
+}
+
+/*
+ * PR review rows ([data-pr]): the board's thread language without a checkbox or stages. Label, title and
+ * verdict on the left; author, review state and pipeline in fixed columns; then age and the action.
+ */
+.thread[data-pr] { grid-template-columns: minmax(0, 1fr) 56px minmax(186px, max-content); grid-template-areas: "head age actions" "chrome chrome chrome"; gap: 2px 12px; padding: 6px 12px; box-shadow: none; }
+.thread[data-pr][data-state="needs-you"] .threadReason { color: var(--text); }
+.prKey { flex: none; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--text-subtle); text-decoration: none; }
+.prKey:hover { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }
+/* Inside the verdict text, so it stays with the words when the title wraps onto its own line. */
+.verdictDot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 999px; background: var(--thread-tone, var(--warning)); vertical-align: 1px; }
+.prRail { grid-area: chrome; display: grid; grid-template-columns: 140px minmax(136px, max-content) 78px; align-items: center; gap: 0 6px; min-width: 0; }
+.prRail > * { display: flex; align-items: center; min-width: 0; }
+.prAuthor { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-subtle); }
+/* The pipeline has its own column here too. */
+.thread[data-pr] :global(.linked-pr-pill-ci) { display: none; }
+.thread[data-pr] > .threadActions { grid-area: actions; justify-self: end; grid-template-columns: minmax(150px, max-content) 28px; }
+.thread[data-pr] .threadAction :global(.btn) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 26px; line-height: 20px; }
+@container threads (min-width: 1100px) {
+  .thread[data-pr] { grid-template-columns: minmax(0, 1fr) minmax(366px, max-content) 56px minmax(186px, max-content); grid-template-areas: "head chrome age actions"; }
+}
+@container threads (max-width: 800px) {
+  .prRail { display: flex; flex-wrap: wrap; gap: 6px; }
+}
+@container threads (max-width: 520px) {
+  .thread[data-pr] { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head head" "chrome age" "actions actions"; row-gap: 6px; }
+  .thread[data-pr] > .threadActions { justify-self: stretch; grid-template-columns: minmax(0, 1fr) 28px; }
+}
+
+.doneFlag { color: var(--warning); font-weight: 600; }
+.doneToggle { display: inline-flex; align-items: center; gap: 6px; margin: 16px 0 8px; padding: 0; border: none; background: none; font: inherit; font-size: .8rem; font-weight: 600; color: var(--text-subtle); cursor: pointer; }

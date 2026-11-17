@@ -136,6 +136,7 @@ export function DiagramsOverlay({ open, onClose }: DiagramsOverlayProps) {
   return (
     <SidePanel
       open={open}
+      reserveSpace
       onClose={handleClose}
       storageKey="diagrams-panel-width"
       ariaLabel="Diagrams"
@@ -163,10 +164,10 @@ export function DiagramsOverlay({ open, onClose }: DiagramsOverlayProps) {
             onClick={() => void handleRefresh()}
             disabled={isRefreshing}
             aria-label="Refresh diagrams list"
-            className="shrink-0 rounded p-0.5 disabled:opacity-50 hover:bg-[var(--bg-elevated)]"
+            className="hub-icon-btn shrink-0 disabled:opacity-50"
           >
             <RefreshCw
-              size={14}
+              size={16}
               className={`${isRefreshing ? "animate-spin" : ""} text-text-muted`}
               aria-hidden
             />
@@ -175,11 +176,11 @@ export function DiagramsOverlay({ open, onClose }: DiagramsOverlayProps) {
         <button
           type="button"
           onClick={() => void createDiagram()}
-          className="shrink-0 rounded p-0.5 hover:bg-[var(--bg-elevated)]"
+          className="hub-icon-btn shrink-0"
           title="New diagram"
           aria-label="New diagram"
         >
-          <Plus size={14} className="text-text-muted" aria-hidden />
+          <Plus size={16} className="text-text-muted" aria-hidden />
         </button>
         <SidePanelControls closeLabel="Close diagrams panel" />
       </div>

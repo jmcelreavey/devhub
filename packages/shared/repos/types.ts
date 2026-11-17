@@ -187,6 +187,8 @@ export interface RepoGitOverviewRepo {
   lastActivityMs: number;
   /** True when git status itself failed; counters are zero and must not be trusted as "clean". */
   error?: boolean;
+  /** Branch origin/HEAD points at (usually main or master); null when unknown. */
+  defaultBranch?: string | null;
 }
 
 /** Cross-repo snapshot behind the Git hub rail. */
@@ -194,4 +196,6 @@ export interface RepoGitOverviewPayload {
   scanDir: string;
   repos: RepoGitOverviewRepo[];
   scannedAt: string;
+  /** Background fetch of every clone's remotes, when one is running. */
+  sync?: { running: boolean; done: number; total: number };
 }

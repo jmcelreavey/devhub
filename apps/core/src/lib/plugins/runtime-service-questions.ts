@@ -9,7 +9,7 @@ import { NotesStorage } from "../../domains/storage/notes";
 import { orchestrationsDir, readOrchestration } from "../storyboard/orchestration-store";
 import { assertSafePath } from "./filesystem";
 import { createFileContentStorage } from "../../../../../packages/shared/storage/file-content.ts";
-import { jsonVaultCodec } from "../../../../../packages/shared/vault/vault-codec.ts";
+import { existingNoteFilePath, noteMarkdownCodec } from "../../../../../packages/shared/vault/note-codec.ts";
 
 interface ServiceQuestion {
   id: string;
@@ -23,12 +23,12 @@ function questionSources(task: Task, directory: string) {
   const root = fs.existsSync(configured) ? fs.realpathSync(configured) : path.resolve(configured);
   const safeNote = (candidate: string) => {
     const notePath = normalizeTaskNotePath(candidate);
-    assertSafePath(root, path.join(root, notePath + ".json"));
+    assertSafePath(root, path.join(root, existingNoteFilePath(root, notePath)));
     return notePath;
   };
   const resolved = resolveStoredTaskNotes(task, task.startDate, {
     readTask: (_date, id) => findTask(directory, id) ?? undefined,
-    noteExists: (candidate) => fs.existsSync(path.join(root, safeNote(candidate) + ".json")),
+    noteExists: (candidate) => fs.existsSync(path.join(root, existingNoteFilePath(root, safeNote(candidate)))),
   });
   const notePath = safeNote(resolved.notePath);
   const storage = new NotesStorage(root);
@@ -91,7 +91,8 @@ export async function answerServiceQuestion(task: Task | null, directory: string
       if (source.notePath !== current.notePath || source.ids.filter((id) => id === expected.id).length !== 1 || same.length !== 1 || same[0].kind !== "note" || same[0].text !== expected.text || (expected.option !== undefined && !same[0].options?.includes(expected.option))) throw new Error("The question changed or was already answered");
       if (!authorised()) throw new Error("Service is not authorised");
     } });
-    await writer.write(current.notePath + ".json", jsonVaultCodec.serialize(updated), existing?.revision ?? null);
+    const filename = existing?.path ?? existingNoteFilePath(current.root, current.notePath);
+    await writer.write(filename, noteMarkdownCodec.serialize(updated, filename), existing?.revision ?? null);
   }
   return { question: matches[0], remaining: readServiceQuestions(task, directory).questions.length };
 }

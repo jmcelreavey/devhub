@@ -17,10 +17,8 @@ import { detectRepoUpstart, safeUpstartScriptPath } from "./upstart";
 import { pMap } from "../p-limit";
 
 export { isGithubCliAuthenticated };
-const SEARCH_RESULTS_TTL_MS = 30 * 1000;
 const ACCESSIBLE_REPOS_TTL_MS = 5 * 60 * 1000;
-const searchResultsCache = new Map<string, { repos: GhApiRepo[]; expiresAt: number }>();
-const pendingGithubSearches = new Map<string, Promise<GhApiRepo[]>>();
+let pendingAccessibleRepos: Promise<GhApiRepo[]> | null = null;
 let cachedAccessibleRepos:
   | { repos: GhApiRepo[]; expiresAt: number }
   | null = null;
@@ -308,57 +306,60 @@ async function getLocalGithubMappings(): Promise<Map<string, string>> {
   return mappings;
 }
 
+async function fetchAccessibleGithubRepos(): Promise<GhApiRepo[]> {
+  const pageSize = 100;
+  const concurrency = 4;
+  const deadline = Date.now() + 30_000;
+  const fetchPage = (page: number) => execGhJsonLines<GhApiRepo>([
+    "api",
+    `/user/repos?per_page=${pageSize}&affiliation=owner,collaborator,organization_member&page=${page}`,
+    "--jq",
+    ".[] | {name: .name, fullName: .full_name, owner: .owner.login, url: .html_url, description: .description, isPrivate: .private, defaultBranch: .default_branch}",
+  ], { timeoutMs: Math.max(1, deadline - Date.now()) });
+
+  const repos = await fetchPage(1);
+  if (repos.length < pageSize) return repos;
+
+  // Large organisations need several pages; keep the initial search within its deadline.
+  for (let page = 2; ; page += concurrency) {
+    const pageNumbers = Array.from({ length: concurrency }, (_, index) => page + index);
+    const pages = await pMap(pageNumbers, concurrency, fetchPage);
+    repos.push(...pages.flat());
+    if (pages.some((batch) => batch.length < pageSize)) return repos;
+  }
+}
+
 async function getAccessibleGithubRepos(): Promise<GhApiRepo[]> {
   const now = Date.now();
   if (cachedAccessibleRepos && cachedAccessibleRepos.expiresAt > now) {
     return cachedAccessibleRepos.repos;
   }
 
-  const repos = await execGhJsonLines<GhApiRepo>([
-    "api",
-    "--paginate",
-    "/user/repos?per_page=100&affiliation=owner,collaborator,organization_member",
-    "--jq",
-    ".[] | {name: .name, fullName: .full_name, owner: .owner.login, url: .html_url, description: .description, isPrivate: .private, defaultBranch: .default_branch}",
-  ]);
-  cachedAccessibleRepos = { repos, expiresAt: now + ACCESSIBLE_REPOS_TTL_MS };
-  return repos;
-}
-
-async function searchGithubRepos(query: string): Promise<GhApiRepo[]> {
-  const key = query.toLowerCase();
-  const cached = searchResultsCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.repos;
-  const existing = pendingGithubSearches.get(key);
-  if (existing) return existing;
+  if (pendingAccessibleRepos) return pendingAccessibleRepos;
 
   const pending = (async () => {
     try {
-      const repos = await execGhJsonLines<GhApiRepo>([
-        "api", "--method", "GET", "search/repositories",
-        "-f", `q=${query} in:name,description fork:true`, "-F", "per_page=100",
-        "--jq", ".items[] | {name: .name, fullName: .full_name, owner: .owner.login, url: .html_url, description: .description, isPrivate: .private, defaultBranch: .default_branch}",
-      ], { timeoutMs: 10_000 });
-      if (searchResultsCache.size >= 100) searchResultsCache.delete(searchResultsCache.keys().next().value!);
-      searchResultsCache.set(key, { repos, expiresAt: Date.now() + SEARCH_RESULTS_TTL_MS });
+      const repos = await fetchAccessibleGithubRepos();
+      cachedAccessibleRepos = { repos, expiresAt: Date.now() + ACCESSIBLE_REPOS_TTL_MS };
       return repos;
     } finally {
-      pendingGithubSearches.delete(key);
+      pendingAccessibleRepos = null;
     }
   })();
-  pendingGithubSearches.set(key, pending);
+  pendingAccessibleRepos = pending;
   return pending;
 }
 
 export async function listGithubRepos(query?: string): Promise<GithubRepoInfo[]> {
-  const normalizedQuery = query?.trim();
+  const normalizedQuery = query?.trim().toLowerCase();
   if (!normalizedQuery) return [];
 
   const [localRepoMappings, repos] = await Promise.all([
     getLocalGithubMappings(),
-    searchGithubRepos(normalizedQuery),
+    getAccessibleGithubRepos(),
   ]);
   return repos
+    .filter((repo) => `${repo.fullName} ${repo.description ?? ""}`.toLowerCase().includes(normalizedQuery))
     .map((repo) => {
       const localRepoName = localRepoMappings.get(repo.fullName.toLowerCase()) ?? null;
       return {

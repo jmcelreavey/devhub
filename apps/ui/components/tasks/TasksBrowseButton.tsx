@@ -2,6 +2,7 @@
 
 import { ListTodo } from "lucide-react";
 import { useShortcutLabel } from "@/lib/hooks/use-modifier-key";
+import { preloadTasksPanel } from "@/lib/panels/preload-side-panels";
 import { HoverTip } from "@/components/ui/HoverTip";
 
 export function TasksBrowseButton() {
@@ -11,6 +12,8 @@ export function TasksBrowseButton() {
       <button
         type="button"
         className="hub-icon-btn"
+        onPointerEnter={preloadTasksPanel}
+        onFocus={preloadTasksPanel}
         onClick={() => window.dispatchEvent(new Event("devhub:tasks-toggle"))}
         aria-label="Today's tasks"
       >

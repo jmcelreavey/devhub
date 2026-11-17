@@ -12,7 +12,7 @@ import { normalizeTaskNotePath, updateTaskNote } from "../../../../../packages/s
 import { buildTaskNoteMarkdown } from "../../../../../packages/shared/task-note/index.ts";
 import { textToBlocks } from "../../../../../packages/shared/markdown-convert/index.ts";
 import { createFileContentStorage } from "../../../../../packages/shared/storage/file-content.ts";
-import { jsonVaultCodec } from "../../../../../packages/shared/vault/vault-codec.ts";
+import { existingNoteFilePath, noteMarkdownCodec } from "../../../../../packages/shared/vault/note-codec.ts";
 import type { ServiceWorkflowRequest } from "../../../../../packages/shared/plugin-runtime";
 
 /** Bind a reviewed plan to both the run and the full plan section. */
@@ -54,12 +54,12 @@ export async function serviceWorkflowOperation(request: ServiceWorkflowRequest, 
 
     const safeNote = (candidate: string) => {
       const notePath = normalizeTaskNotePath(candidate);
-      assertSafePath(root, path.join(root, notePath + ".json"));
+      assertSafePath(root, path.join(root, existingNoteFilePath(root, notePath)));
       return notePath;
     };
     const resolveNote = () => resolveStoredTaskNotes(task, task.startDate, {
       readTask: (_date, id) => findTask(directory, id) ?? undefined,
-      noteExists: (candidate) => fs.existsSync(path.join(root, safeNote(candidate) + ".json")),
+      noteExists: (candidate) => fs.existsSync(path.join(root, existingNoteFilePath(root, safeNote(candidate)))),
     });
     const notePath = safeNote(resolveNote().notePath);
     const storage = new NotesStorage(root);
@@ -76,7 +76,8 @@ export async function serviceWorkflowOperation(request: ServiceWorkflowRequest, 
         safeNote(notePath);
         if (JSON.stringify(readTask()) !== JSON.stringify(task) || safeNote(resolveNote().notePath) !== notePath) throw new Error("The task changed");
       } });
-      await writer.write(notePath + ".json", jsonVaultCodec.serialize(updated), existing?.revision ?? null);
+      const filename = existing?.path ?? existingNoteFilePath(root, notePath);
+      await writer.write(filename, noteMarkdownCodec.serialize(updated, filename), existing?.revision ?? null);
     }
     return null;
   });

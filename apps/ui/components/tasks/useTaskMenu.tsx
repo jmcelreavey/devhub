@@ -62,6 +62,8 @@ export function useTaskMenu({
   extraGroups = [],
   notePath: knownNotePath,
   pending = false,
+  jiraStatus,
+  hasLinkedPr = false,
 }: {
   task: Task;
   date: string;
@@ -76,6 +78,8 @@ export function useTaskMenu({
   /** The task's note when the caller already found it (the board does): shown as Open note straight away. */
   notePath?: string;
   pending?: boolean;
+  jiraStatus?: string;
+  hasLinkedPr?: boolean;
 }) {
   const toast = useToast();
   const [linkOpen, setLinkOpen] = useState(false);
@@ -91,6 +95,8 @@ export function useTaskMenu({
     enabled: !inactive,
     onComplete: handlers.onComplete ?? (() => void complete({ taskId: task.id, date })),
     onAbandon: handlers.onAbandon,
+    jiraStatus,
+    hasLinkedPr,
   });
 
   const noteSource = {
@@ -170,7 +176,8 @@ export function useTaskMenu({
       onSelect: () => void openInBrowser(jiraBrowseUrl(task.jiraKey!)),
     }),
     ...when(handlers.onStartEdit && !inactive, { id: "edit", label: "Edit", icon: <Pencil size={12} aria-hidden />, onSelect: () => handlers.onStartEdit?.() }),
-    ...when(!inactive && !task.done && handlers.onEdit, {
+    // A task that already has a ticket does not need a second one generated; relinking stays under "Add to Jira manually".
+    ...when(!inactive && !task.done && handlers.onEdit && !task.jiraKey, {
       id: "generate-jira",
       label: "Generate Jira ticket…",
       icon: <Ticket size={12} aria-hidden />,

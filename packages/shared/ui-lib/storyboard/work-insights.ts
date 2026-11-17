@@ -20,6 +20,8 @@ export function oneLine(text: string): string {
 export function failureSummary(error?: string, exitCode?: number | null, role = "Agent"): string {
   const detail = error?.trim();
   if (detail) {
+    if (/already has an active writer/i.test(detail)) return "Paseo could not reopen the chat because another session is using it.";
+    if (/Agent is archived:/i.test(detail)) return "Paseo could not reopen the archived chat.";
     if (isCheckoutContention(detail)) return `Checkout busy: ${oneLine(detail)}`;
     const reason = /ECONNREFUSED|connection refused/i.test(detail) ? "Couldn’t connect to the agent service."
       : /timed? ?out|timeout/i.test(detail) ? "The run timed out before it finished."

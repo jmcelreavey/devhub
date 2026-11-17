@@ -15,6 +15,8 @@ import type { HttpActionRoute } from "../../../packages/shared/actions/define.ts
  * authentication instead of relying on a loose same-origin check.
  */
 
+import { readRuntimeAccessToken, RUNTIME_ACCESS_HEADER } from "../../shared/runtime-access.ts";
+
 export interface DashboardRequestOptions {
   method?: "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
   /** JSON body (object) — serialized and sent with application/json. */
@@ -95,6 +97,8 @@ export class DashboardClient {
     const headers: Record<string, string> = { Origin: baseUrl, "X-DevHub-Client": "mcp" };
     const secret = process.env.DEVHUB_API_SECRET?.trim();
     if (secret) headers["X-DevHub-Secret"] = secret;
+    const runtimeToken = readRuntimeAccessToken(baseUrl);
+    if (runtimeToken) headers[RUNTIME_ACCESS_HEADER] = runtimeToken;
     return headers;
   }
 
@@ -104,6 +108,7 @@ export class DashboardClient {
     // One resolution per request, so the URL, Origin and error all agree.
     const baseUrl = this.baseUrl;
     const url = this.buildUrl(baseUrl, path, query);
+    if (new URL(url).origin !== new URL(baseUrl).origin) throw new Error("Dashboard requests must stay on the configured origin.");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res: Response;
@@ -111,6 +116,7 @@ export class DashboardClient {
     try {
       res = await fetch(url, {
         method,
+        redirect: "error",
         signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
         headers: {
           ...headers,

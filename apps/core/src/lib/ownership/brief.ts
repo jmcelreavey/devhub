@@ -1,3 +1,4 @@
+import { noteMarkdownCodec } from "../../../../../packages/shared/vault/note-codec";
 import { createFileContentStorage } from "../../../../../packages/shared/storage/file-content";
 import fs from "node:fs";
 import path from "node:path";
@@ -70,10 +71,10 @@ export async function runOwnershipBrief(options: { emit?: (line: string) => void
   };
   fs.mkdirSync(cacheDir(), { recursive: true });
   await writeAtomic(path.join(cacheDir(), `${id}.json`), JSON.stringify(brief, null, 2) + "\n");
-  const notePath = path.join(getNotesDir(), "learnings", "ownership-briefs", `${id}.json`);
+  const notePath = path.join(getNotesDir(), "learnings", "ownership-briefs", `${id}.md`);
   const content = createFileContentStorage(getNotesDir());
   const relative = path.relative(getNotesDir(), notePath);
-  if (!await content.read(relative)) await content.write(relative, JSON.stringify(textToBlocks(markdown)), null);
+  if (!await content.read(relative)) await content.write(relative, noteMarkdownCodec.serialize(textToBlocks(markdown)), null);
   emit(`Ownership brief ready for ${briefs.length} repo${briefs.length === 1 ? "" : "s"}.`);
   return brief;
 }

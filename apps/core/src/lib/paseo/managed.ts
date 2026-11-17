@@ -6,10 +6,11 @@ import { z } from "zod";
 import { withMutex } from "../atomic-write";
 import { resolveBackgroundCli } from "./launch";
 
-/** Written by scripts/install-paseo.mjs; DevHub adds only `defaultProvider`. */
+/** Written by scripts/install-paseo.mjs; DevHub adds agent defaults. */
 const manifestSchema = z.object({
   root: z.string(), home: z.string(), version: z.string(), url: z.string(), web: z.string(),
   defaultProvider: z.string().regex(/^[a-z][a-z0-9-]*$/).optional(),
+  defaultModels: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.string().trim().min(1).max(512)).optional(),
 }).passthrough();
 export type PaseoManaged = z.infer<typeof manifestSchema>;
 
@@ -25,7 +26,7 @@ export function readPaseoManaged(): PaseoManaged | null {
   let raw: string;
   try { raw = fs.readFileSync(paseoManifestFile(), "utf8"); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error("Cannot read the managed Paseo manifest.");
+    throw new Error("Cannot read the managed Paseo manifest.", { cause: error });
   }
   const parsed = manifestSchema.safeParse(JSON.parse(raw));
   if (!parsed.success) throw new Error("The managed Paseo manifest is invalid. Run setup again.");
@@ -45,11 +46,20 @@ export function preferredPaseoProvider(): string {
   try { return readPaseoManaged()?.defaultProvider ?? resolveBackgroundCli(); } catch { return resolveBackgroundCli(); }
 }
 
-export async function setDefaultPaseoProvider(provider: string): Promise<void> {
+export function preferredPaseoModel(provider: string): string | undefined {
+  return readPaseoManaged()?.defaultModels?.[provider];
+}
+
+export async function setDefaultPaseoProvider(provider: string, model?: string): Promise<void> {
   await withMutex(paseoManifestFile(), async () => {
     const managed = readPaseoManaged();
     if (!managed) throw new Error("Set up managed Paseo first.");
-    writeAtomic(paseoManifestFile(), manifestSchema.parse({ ...managed, defaultProvider: provider }));
+    const defaultModels = { ...managed.defaultModels };
+    if (model !== undefined) {
+      if (model.trim()) defaultModels[provider] = model.trim();
+      else delete defaultModels[provider];
+    }
+    writeAtomic(paseoManifestFile(), manifestSchema.parse({ ...managed, defaultProvider: provider, defaultModels }));
   });
 }
 

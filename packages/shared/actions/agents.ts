@@ -98,7 +98,7 @@ export const agentDispatchBodyInput = agentDispatchInput.extend({
   effort: z.string().trim().max(32).regex(/^([A-Za-z0-9][A-Za-z0-9_-]{0,31})?$/).optional(),
   taskId: z.string().min(1).max(100).optional(),
   taskDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  action: z.enum(["plan", "implement", "resume", "agent", "review", "create-pr"]).optional(),
+  action: z.enum(["plan", "implement", "resume", "agent", "review", "qa", "create-pr"]).optional(),
   repoName: z.string().max(200).optional(),
   notePath: z.string().max(1000).optional(),
   prUrl: z.string().url().refine((value) => /^https?:\/\//.test(value)).optional(),

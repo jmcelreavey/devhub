@@ -2,6 +2,7 @@
 
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import Link from "@/lib/navigation";
+import { openNoteHrefInPanel, wantsFullPage } from "@/lib/notes/open-in-panel";
 import { useTaskDetail } from "@/components/storyboard/TaskDetailProvider";
 import { TaskPluginButtons } from "@/components/storyboard/TaskPluginActions";
 import { useTaskNoteComposer } from "@/components/tasks/AddNoteComposer";
@@ -20,6 +21,7 @@ import { costLabel as taskCostLabel } from "../../../../packages/shared/ui-lib/s
 import { workStatus, type NextAction } from "../../../../packages/shared/ui-lib/storyboard/next-action";
 import { resolveWorkPresentation } from "../../../../packages/shared/ui-lib/storyboard/work-summary";
 import { WorkActionButton } from "@/components/storyboard/WorkActionButton";
+import { LinkedPrPills } from "@/components/github/LinkedPrPills";
 import { useTaskActionPending } from "@/lib/storyboard/task-action";
 import type { TaskWorkflow } from "../../../../packages/shared/ui-lib/workflows/types";
 import { storyboardHrefForTask } from "../../../../packages/shared/ui-lib/storyboard/orchestration";
@@ -34,12 +36,19 @@ export interface CardHandlers {
   onDragEnd: () => void;
   onCreateNote: (card: BoardCard) => void;
   onAttention: (card: BoardCard, attention: CardAttention) => void;
+  /** Requested PR changes: resume an agent on the linked PR branch. */
+  onResolvePrFeedback?: (card: BoardCard, prUrl: string) => void;
+  onFixPipeline?: (card: BoardCard, prUrl: string) => void;
   /** Auto mode's "UI change" toggle; null goes back to detection. */
   onUiToggle?: (card: BoardCard, ui: boolean | null) => void;
   /** To do cards: start the task on auto on the saved tiers, in one click. */
   onStartAuto?: (card: BoardCard, pauseAfterPlan?: boolean) => void;
   onApprovePlan?: (card: BoardCard) => void;
   onComplete?: (card: BoardCard) => void;
+  /** Checkbox on a thread row: complete or reopen, including the Jira transition prompt. */
+  onToggle?: (card: BoardCard) => void;
+  /** Refresh Jira status after a pill transition. */
+  onJiraChanged?: () => void;
   /** Right-click, Shift+F10 or the context-menu key: the card's task menu at that point. */
   onMenu?: (card: BoardCard, x: number, y: number, host: HTMLElement) => void;
   /** Clicking the card's title opens its note over the board. */
@@ -113,6 +122,15 @@ function CreateNoteButton({ card, busy, onCreateNote }: { card: BoardCard; busy:
   );
 }
 
+/** A card's primary action, wherever the card is drawn (board column or thread row). */
+export function runCardAction(card: BoardCard, handlers: CardHandlers, action: NextAction) {
+  if (action.kind === "start-auto") handlers.onStartAuto?.(card, action.pauseAfterPlan);
+  else if (action.kind === "approve-plan") handlers.onApprovePlan?.(card);
+  else if (action.kind === "create-pr") handlers.onCreatePr?.(card);
+  else if (action.kind === "finish" || action.kind === "done") handlers.onComplete?.(card);
+  else if ("attention" in action) handlers.onAttention(card, action.attention);
+}
+
 /** Shared by every card; rendered once by the board. */
 export const MOVE_HINT_ID = "storyboard-move-hint";
 
@@ -124,13 +142,7 @@ export function NoteCard({ card, focused, busy: boardBusy, dragging = false, han
   const busy = boardBusy || actionPending;
   const presentation = resolveWorkPresentation(card, workflow, now);
   const primary = presentation.action;
-  const onAction = (action: NextAction) => {
-    if (action.kind === "start-auto") handlers.onStartAuto?.(card, action.pauseAfterPlan);
-    else if (action.kind === "approve-plan") handlers.onApprovePlan?.(card);
-    else if (action.kind === "create-pr") handlers.onCreatePr?.(card);
-    else if (action.kind === "finish" || action.kind === "done") handlers.onComplete?.(card);
-    else if ("attention" in action) handlers.onAttention(card, action.attention);
-  };
+  const onAction = (action: NextAction) => runCardAction(card, handlers, action);
   const questionsHref = card.noteHref ? `${card.noteHref}#task-note-questions` : undefined;
   // A task ticked done in Tasks stays Done whatever the note says, so it does not move.
   const movable = !card.taskDone && !busy;
@@ -191,16 +203,18 @@ export function NoteCard({ card, focused, busy: boardBusy, dragging = false, han
             className={styles.title}
             href={handlers.detailHref?.(card) ?? card.noteHref ?? storyboardHrefForTask(card.taskId)}
             aria-haspopup={handlers.onOpenNote ? "dialog" : undefined}
-            onClick={handlers.onOpenNote ? (event) => {
-              // Cmd/Ctrl/Shift-click still opens Notes in a new tab or window.
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-              event.preventDefault();
-              handlers.onOpenNote?.(card);
-            } : undefined}
+            onClick={(event) => {
+              if (wantsFullPage(event)) return;
+              if (handlers.onOpenNote) {
+                event.preventDefault();
+                handlers.onOpenNote(card);
+              } else if (openNoteHrefInPanel(handlers.detailHref?.(card) ?? card.noteHref ?? storyboardHrefForTask(card.taskId))) event.preventDefault();
+            }}
           >{card.title}</Link>
         ) : (
           <span className={styles.title}>{card.title}</span>
         )}
+        <LinkedPrPills links={card.task?.links} />
         {presentation.needsYou ? <p className={styles.attention} data-reason={attention?.reason ?? "awaiting"} role="status">{presentation.status}</p> : null}
         {card.summary.join(" ").trim() ? <p className={`${styles.progress} ${styles.preview}`}>{card.summary.join(" ")}</p> : null}
         <ScreenshotIndicator card={card} onOpen={() => setViewing(true)} />
@@ -216,6 +230,11 @@ export function NoteCard({ card, focused, busy: boardBusy, dragging = false, han
         {taskCostLabel(card.costUsd) ? <span className={styles.muted} title="Reported task cost">{taskCostLabel(card.costUsd)}</span> : null}
         <TaskPluginButtons card={card} profile={handlers.profile} />
         <div className={styles.noteUtilities}>
+        {card.planningNote ? <Link href={card.planningNote.href} className="btn btn-ghost" draggable={false} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
+          event.stopPropagation();
+          if (wantsFullPage(event)) return;
+          if (openNoteHrefInPanel(card.planningNote!.href)) event.preventDefault();
+        }}>{card.planningNote.label}</Link> : null}
         <details className={styles.details}>
           <summary>Details</summary>
           <div className={styles.detailsBody}>

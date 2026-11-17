@@ -2,6 +2,7 @@
 
 import { isTaskOwnershipBlocked } from "@shared/tasks/types.ts";
 import Link from "@/lib/navigation";
+import { openNoteHrefInPanel, wantsFullPage } from "@/lib/notes/open-in-panel";
 import { HomeTaskContext } from "@/components/tasks/home/HomeTaskContext";
 import { useTaskDetail } from "@/components/storyboard/TaskDetailProvider";
 import { useTaskNoteComposer } from "@/components/tasks/AddNoteComposer";
@@ -14,6 +15,7 @@ import { ScreenshotIndicator } from "./TaskContext";
 import { WorkCardMenu } from "./WorkCardMenu";
 import { TaskPluginButtons } from "./TaskPluginActions";
 import { WorkCardPrMenu } from "./WorkCardPrMenu";
+import { LinkedPrPills } from "@/components/github/LinkedPrPills";
 import { costLabel } from "../../../../packages/shared/ui-lib/storyboard/work-insights";
 import { WorkActionButton } from "./WorkActionButton";
 import type { NextAction, WorkPresentation } from "../../../../packages/shared/ui-lib/storyboard/next-action";
@@ -58,15 +60,18 @@ export function WorkCard({ card, pr, presentation, pending = false, onAction, on
       event.preventDefault(); setOpened(true); const rect = event.currentTarget.getBoundingClientRect(); menu.openAtPoint(rect.left + 12, rect.top + 28, title, event.currentTarget);
     }}>
       <div className={styles.copy}>
-        <div className={styles.heading}>{titleEditor ?? <Link className={styles.title} title={title} href={href} aria-haspopup={onOpen ? "dialog" : undefined} onClick={onOpen ? (event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-          event.preventDefault();
-          onOpen();
-        } : undefined}>{title}</Link>}
+        <div className={styles.heading}>{titleEditor ?? <Link className={styles.title} title={title} href={href} aria-haspopup={onOpen ? "dialog" : undefined} onClick={(event) => {
+          if (wantsFullPage(event)) return;
+          if (onOpen) {
+            event.preventDefault();
+            onOpen();
+          } else if (openNoteHrefInPanel(href)) event.preventDefault();
+        }}>{title}</Link>}
         {home && card ? <HomeTaskContext card={card} profile={profile} /> : context ? <span className={styles.context}>{context}</span> : null}</div>
         {card?.summary.join(" ").trim() ? <p className={styles.summary}>{card.summary.join(" ")}</p> : null}
         {card ? <ScreenshotIndicator card={card} viewer /> : null}
         {pills ? <div className={styles.pills} title={presentation.status}>{pills}<span className="sr-only">{presentation.status}</span></div> : <p className={`${styles.status}${card?.finishedFeedback ? ` ${styles.feedback}` : ""}`} title={presentation.status}>{card?.task?.handoff ? (card.task.handoff.status === "pending" ? "Handing to @" : "Handed to @") + card.task.handoff.toName + (card.task.handoff.status === "pending" ? "…" : "") : presentation.status}</p> }
+        {card ? <LinkedPrPills links={card.task?.links} /> : pr ? <LinkedPrPills row={pr} /> : null}
         {card && costLabel(card.costUsd) ? <span className="text-xs text-text-muted" title="Reported task cost">{costLabel(card.costUsd)}</span> : null}
       </div>
       <div className={styles.actions}>
@@ -74,6 +79,11 @@ export function WorkCard({ card, pr, presentation, pending = false, onAction, on
       {onDone && !blocked ? <button type="button" className="btn btn-ghost text-xs" disabled={pending} onClick={onDone} aria-label={`Mark ${title} done`}>Done</button> : null}
       {presentation.action && !blocked ? <WorkActionButton quiet={compact && !["retry", "auto-retry"].includes(presentation.action.kind)} action={presentation.action} pending={pending} onAction={onAction} onOpen={onOpen} detailHref={detailHref} className={!compact && presentation.action.kind === "start-auto" ? `${styles.action} ${styles.quietStart}` : styles.action} /> : null}
       {extraActions}
+      {card?.status === "planning" && card.planningNote ? <Link className="btn btn-ghost text-xs" href={card.planningNote.href} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
+        event.stopPropagation();
+        if (wantsFullPage(event)) return;
+        if (openNoteHrefInPanel(card.planningNote!.href)) event.preventDefault();
+      }}>{card.planningNote.label}</Link> : null}
       {!blocked && presentation.action?.kind === "reopen-feedback" ? <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => onAction({ kind: "reopen", label: "Reopen" })}>Reopen</button> : null}
       {card && !blocked && presentation.action?.kind === "approve-plan" ? <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => detail?.openTask(card.taskId, "revise-plan")}>Revise</button> : null}
       {opened && card ? renderTaskMenu && !blocked ? renderTaskMenu({ open: menu.target === title, position: menu.position, onClose: menu.close }) : <WorkCardMenu config={menuConfig} card={card} open={menu.target === title} position={menu.position} onClose={menu.close} /> : null}

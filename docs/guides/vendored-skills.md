@@ -174,34 +174,16 @@ npm run skills:verify-vendor
 It asserts every vendored skill declares `license`, `author`, `version` and
 `source` in frontmatter, and that no script imports networking modules, calls
 `urlopen`, shells out to `curl`/`wget`, or pulls in anything outside the Python
-stdlib. `lib/skills/vendor-audit.ts` holds the logic and is unit-tested,
-including against the real vendored scripts when `skills/vendor/` is present
-(the suite skips those integration cases in checkouts without vendor content).
+stdlib. `apps/core/src/lib/skills/vendor-audit.ts` implements the static check.
 
 **It is a grep, not a sandbox.** A script determined to hide a network call —
 base64, `getattr` indirection, an exotic shell-out — will get past it. It raises
 the floor. On re-vendor, still read the diff: an upstream change to a script is
 a change to code that runs with your credentials.
 
-## Evals — proving they still work
+## Check behaviour after an update
 
-`skills:verify-vendor` checks for known networking imports and commands. It says
-nothing about whether they still **work**. A re-vendor that quietly breaks
-rename-following in the archaeologist, or drops the payments-wall cause from the
-graveyard, passes every other check in this repo.
-
-`apps/ui/lib/skills/vendor-evals.test.ts` runs each script against a synthetic
-repository and asserts on its JSON. They're vitest files, so they run in
-`npm test` and in CI with no extra wiring:
-
-```bash
-npm test --prefix dashboard -- lib/skills/vendor-evals.test.ts
-```
-
-They need `python3` and a populated `skills/vendor/` tree (the public template
-checkout may omit vendor content). Without either, the suite **skips rather than
-fails** — the vendored skills are Python, DevHub isn't, and a contributor
-shouldn't get a red suite they can't act on.
+`skills:verify-vendor` checks for known networking imports and commands. It does not prove that the skill still produces useful results. Run the changed scripts against the generated fixture and inspect their JSON before updating the vendored copy.
 
 ### The fixture
 
@@ -209,9 +191,7 @@ shouldn't get a red suite they can't act on.
 python3 scripts/skill-evals/build-fixture.py /tmp/devhub-skill-fixture
 ```
 
-Builds three repositories and prints a JSON summary of what was planted. Every
-signal the evals assert on was put there deliberately — "does it find the
-revert" is only answerable if you planted a revert.
+Builds three repositories with known history and prints a JSON summary of the fixture.
 
 | Repo | Exercises | Plants |
 | ---- | --------- | ------ |
@@ -228,11 +208,6 @@ rather than `now()`.
 fixture can pin — an epoch-relative "alive" repo is alive the day you write it
 and a corpse forever after. That's not hypothetical; the first draft of this
 fixture reported `still-alive` as dead.
-
-**Assertions are loose about ordering and exact counts** on purpose. These are
-third-party heuristics, not our invariants. Pinning `co_changed[0].count === 4`
-turns a harmless upstream tweak into a red build and trains everyone to skip the
-failure. Each test asserts the property the skill *claims*.
 
 The fixture is also the safe data source for demo recordings — no real project
 names, commit subjects or author emails, so a recording made against it is
@@ -253,19 +228,6 @@ commit emails; `commit-archaeologist` prints commit subjects and author
 addresses. Making the safe path the only path is cheaper than remembering to
 redact.
 
-Three things that cost time, recorded so they don't cost it twice:
-
-- **`Sleep 1600` means 1600 *seconds*.** VHS defaults to seconds with no unit,
-  so a tape meant to pause 1.6s takes 26 minutes and looks like a hang. Always
-  write `Sleep 1600ms`.
-- **`Output` must be quoted.** An unquoted path is parsed as a command and the
-  tape fails at parse time.
-- **`vhs` exits 0 when ffmpeg could not open the output file.** A relative
-  `Output` resolves against the *caller's* working directory, not the tape's, so
-  running a tape by absolute path silently writes nothing. `record-demos.sh`
-  therefore `cd`s to the tape directory and checks the artefact exists rather
-  than trusting the exit code.
-
 ## Adding or updating a vendored skill
 
 ```bash
@@ -279,8 +241,9 @@ grep -nE "^\s*(import|from) " agent_skills/<skill>/scripts/*.py
 grep -nE "urllib|requests|socket|urlopen|curl|wget" agent_skills/<skill>/scripts/*.py
 
 # Copy in, then gate
-cp -r agent_skills/<skill> ~/Developer/devhub/skills/vendor/
-cd ~/Developer/devhub && npm run skills:verify-vendor
+cp -r agent_skills/<skill> /path/to/your/devhub-checkout/skills/vendor/
+cd /path/to/your/devhub-checkout
+npm run skills:verify-vendor
 ```
 
 Then update the provenance table and pinned commit in

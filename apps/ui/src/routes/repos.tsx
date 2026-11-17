@@ -19,7 +19,8 @@ const RepoGitPage = lazy(() => import("../../app/repos/[name]/git/client").then(
 const LearnScreen = lazy(() => import("../../app/repos/learn/[name]/client").then((module) => ({ default: module.LearnScreen })));
 const OwnerRepoPage = lazy(() => import("../../app/own/[owner]/[name]/client"));
 const PrsPage = lazy(() => import("../../app/prs/client"));
-const WorkPage = lazy(() => import("../../app/work/client"));
+const ReviewPage = lazy(() => import("../../app/review/client"));
+const RepPage = lazy(() => import("../../app/review/rep/client"));
 const ConventionsPage = lazy(() => import("../../app/conventions/client"));
 const NotFound = lazy(() => import("../../app/not-found"));
 
@@ -81,7 +82,7 @@ export const routes: RouteObject[] = [
   { path: "/repos/learn/:name", element: <LearnPage />, errorElement: <PageError view={LearnError} /> },
   { path: "/own/:owner/:name", element: <OwnPage />, errorElement: <PageError view={OwnError} /> },
   { path: "/prs", element: <Page title="PRs"><PrsPage /></Page>, errorElement: <PageError view={PrsError} /> },
-  { path: "/review", element: <Page title="Weekly review"><WorkPage initialTab="review" /></Page>, errorElement: <PageError view={ReviewError} /> },
-  { path: "/review/rep", element: <Page title="Daily rep"><WorkPage initialTab="rep" /></Page>, errorElement: <PageError view={RepError} /> },
+  { path: "/review", element: <Page title="Weekly review"><ReviewPage /></Page>, errorElement: <PageError view={ReviewError} /> },
+  { path: "/review/rep", element: <Page title="Daily rep"><RepPage /></Page>, errorElement: <PageError view={RepError} /> },
   { path: "/conventions", element: <Page title="Conventions"><ConventionsPage /></Page>, errorElement: <PageError view={ConventionsError} /> },
 ];

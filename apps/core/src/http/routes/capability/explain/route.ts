@@ -3,6 +3,8 @@ import { parseBody } from "../../../../lib/api-utils";
 import { diffSnapshots } from "../../../../lib/capability/diff";
 import { explainDelta } from "../../../../lib/capability/explain";
 import { readLatestSnapshot, readPreviousSnapshot } from "../../../../lib/capability/snapshots";
+import { filterSnapshotToOwnedRepos } from "../../../../lib/capability/scope";
+import { resolveOwnedRepos } from "../../../../lib/ownership/owned-repos";
 import type { DiffEntry } from "../../../../../../../packages/shared/ui-lib/capability/types";
 
 
@@ -16,10 +18,13 @@ export async function POST(req: Request) {
 
 
   return await capabilityExplain.handler(parsed.data, { execute: async () => {
-    const snapshot = readLatestSnapshot();
-    if (!snapshot) return Response.json({ error: "No snapshot yet — run a scan first." }, { status: 404 });
+    const latest = readLatestSnapshot();
+    if (!latest) return Response.json({ error: "No snapshot yet — run a scan first." }, { status: 404 });
+    const owned = body.scope === "owned" ? await resolveOwnedRepos() : null;
+    const snapshot = owned ? filterSnapshotToOwnedRepos(latest, owned) : latest;
+    const previous = readPreviousSnapshot(latest.id);
 
-    const diff = diffSnapshots(snapshot, readPreviousSnapshot(snapshot.id));
+    const diff = diffSnapshots(snapshot, owned && previous ? filterSnapshotToOwnedRepos(previous, owned) : previous);
 
     // Prefer the actual diff entry (has from/to counts); fall back to a synthetic
     // entry built from the current rollup so any signal can be explained.

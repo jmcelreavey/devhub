@@ -68,7 +68,6 @@ export function groupSidebarNav(
 export const NAV_ITEMS: NavItem[] = [
   { href: "/work", label: "Work", icon: "tasks", group: "workspace", keywords: "Tasks Jira History Storyboard Review" },
   { href: "/repos", label: "Repos", icon: "repos", group: "workspace", keywords: "Changes Send to AI editor pairing" },
-  { href: "/git", label: "Git", icon: "git", group: "workspace", keywords: "Repositories branches commits staging push pull changes" },
   { href: "/notes", label: "Library", icon: "notes", group: "library", keywords: "Notes Docs Learnings Diagrams" },
   { href: "/search", label: "Search", icon: "search", group: "library" },
   { href: "/status", label: "Settings", icon: "setup", group: "system", keywords: "System" },
@@ -87,6 +86,10 @@ export const NAV_ITEMS: NavItem[] = [
 export const LEGACY_NAV_ITEMS: NavItem[] = [
   // Demoted from the sidebar. Each keeps its URL, its old name as a ⌘P search
   // word, and the sidebar row it now lives under (`parent`).
+  // Git and Databases open as top-bar side panels (minimise, keep running);
+  // the full pages stay at these URLs for ⌘P and deep links.
+  { href: "/git", label: "Git", icon: "git", group: "workspace", keywords: "Repositories branches commits staging push pull changes", parent: "/repos" },
+  { href: "/db", label: "Databases", icon: "database", group: "infra" },
   { href: "/storyboard", label: "Storyboard", icon: "storyboard", group: "workspace", parent: "/work" },
   { href: "/prs", label: "PRs", icon: "prs", group: "workspace", gate: "github", parent: "/work" },
   { href: "/calendar", label: "Calendar", icon: "calendar", group: "workspace", gate: "calendar", parent: "/work" },
@@ -95,10 +98,9 @@ export const LEGACY_NAV_ITEMS: NavItem[] = [
   { href: "/review/rep", label: "Daily rep", icon: "review", group: "workspace", parent: "/work" },
   { href: "/editor", label: "Editor pairing", icon: "repos", group: "workspace", keywords: "Cursor VS Code Send to AI", parent: "/repos", desktopOnly: true },
   { href: "/skills", label: "Agent skills", icon: "skills", group: "system", keywords: "Skills", parent: "/status" },
-  { href: "/qa", label: "QA lab", icon: "review", group: "system", keywords: "QA Jev", parent: "/status" },
+  { href: "/qa", label: "QA lab", icon: "review", group: "workspace", keywords: "QA Jev verification", parent: "/work" },
   { href: "/agents", label: "Agents", icon: "agents", group: "system" },
 
-  { href: "/db", label: "Databases", icon: "database", group: "infra", desktopOnly: true },
   { href: "/learnings", label: "Learnings", icon: "learnings", group: "library", parent: "/notes" },
   { href: "/voice", label: "My voice", icon: "learnings", group: "library", parent: "/notes" },
   { href: "/recall", label: "Recall", icon: "recall", group: "library", parent: "/search" },

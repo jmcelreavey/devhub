@@ -27,7 +27,7 @@ export function ThemeSystemSync() {
     }
     function resumed() { if (!document.hidden) sync(); }
     function stored(event: StorageEvent) {
-      if (event.key === null || ["devhub:theme", "devhub:theme-preset", "devhub:hollow-season"].includes(event.key)) sync();
+      if (event.key === null || ["devhub:theme", "devhub:theme-preset", "devhub:hollow-season", "devhub:christmas-season"].includes(event.key)) sync();
     }
     sync();
     document.addEventListener("visibilitychange", resumed);

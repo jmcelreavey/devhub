@@ -13,6 +13,9 @@ import type { TaskWorkflow } from "../../../../packages/shared/ui-lib/workflows/
 import type { GithubPrRow } from "@shared/github/pr-types";
 import { useProfileWork } from "@/lib/storyboard/use-profile-work";
 import { prDetailHref, prDetailIdentity } from "@/lib/storyboard/pr-detail";
+import { preloadWorkDetailPanel } from "@/lib/panels/preload-side-panels";
+import { SkeletonRows } from "@/components/ui/SkeletonRows";
+import { WorkDetailFrame } from "./WorkDetailFrame";
 
 const TaskDetailPanel = lazy(() => import("./TaskDetailPanel").then((module) => ({ default: module.TaskDetailPanel })));
 const PeerPrDetailPanel = lazy(() => import("./PeerPrDetailPanel").then((module) => ({ default: module.PeerPrDetailPanel })));
@@ -43,6 +46,16 @@ export function TaskDetailProvider({ children }: { children: ReactNode }) {
   const prId = visible && !taskId ? prDetailIdentity(params.get("pr")) : null;
   const [launching, setLaunching] = useState<BoardCard | null>(null);
   useEffect(() => registerStartOnAutoHandler(setLaunching), []);
+  useEffect(() => {
+    const run = () => preloadWorkDetailPanel();
+    const ric = globalThis.requestIdleCallback;
+    if (typeof ric === "function") {
+      const id = ric(run, { timeout: 4000 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = globalThis.setTimeout(run, 1500);
+    return () => clearTimeout(id);
+  }, []);
   const closing = useRef(false);
   useEffect(() => { closing.current = false; }, [taskId, prId]);
   const { board, inbox, profileId } = useProfileWork({ allDone: params.get("done") === "all" });
@@ -92,6 +105,6 @@ export function TaskDetailProvider({ children }: { children: ReactNode }) {
   return <TaskDetailContext.Provider value={context}>
     {children}
     {launching?.task ? <ImplementTaskDialog open autoByDefault task={launching.task} date={launching.date} repoName={launching.repo} onClose={() => { setLaunching(null); void board.mutate(); void inbox.mutate(); }} /> : null}
-    {mounted && <Suspense fallback={null}>{taskId ? <TaskDetailPanel key={taskId} taskId={taskId} board={board.data} boardError={board.error} workflow={workflows.get(taskId)} requestedProfile={params.get("taskProfile") ?? params.get("profile") ?? undefined} requestedSection={taskDetailSection(params.get("taskSection"))} onClose={closeTask} onRefresh={() => { void board.mutate(); void inbox.mutate(); }} /> : prId ? <PeerPrDetailPanel key={prId} identity={prId} requestedProfile={params.get("taskProfile") ?? params.get("profile") ?? undefined} onClose={closeTask} /> : null}</Suspense>}
+    {mounted && (taskId || prId) ? <Suspense fallback={<WorkDetailFrame title={prId ? "PR review" : "Task details"} identity={prId ? "PR" : "Task"} onClose={closeTask}><div aria-busy="true" aria-label="Loading details"><SkeletonRows count={4} /></div></WorkDetailFrame>}>{taskId ? <TaskDetailPanel key={taskId} taskId={taskId} board={board.data} boardError={board.error} workflow={workflows.get(taskId)} requestedProfile={params.get("taskProfile") ?? params.get("profile") ?? undefined} requestedSection={taskDetailSection(params.get("taskSection"))} onClose={closeTask} onRefresh={() => { void board.mutate(); void inbox.mutate(); }} /> : prId ? <PeerPrDetailPanel key={prId} identity={prId} requestedProfile={params.get("taskProfile") ?? params.get("profile") ?? undefined} onClose={closeTask} /> : null}</Suspense> : null}
   </TaskDetailContext.Provider>;
 }

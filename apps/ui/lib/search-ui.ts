@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { FileText, PenTool } from "lucide-react";
 import { isDiagramStoragePath, toDiagramRoutePath } from "../../../packages/shared/ui-lib/diagrams/utils";
+import type { SearchDateRange } from "@shared/search-date-range";
 
 export interface SearchMatch {
   line: number;
@@ -22,7 +23,7 @@ export interface SearchCategory {
 export function searchFileHref(path: string): string {
   return isDiagramStoragePath(path)
     ? toDiagramRoutePath(path)
-    : `/notes/${path.replace(/\.json$/, "")}`;
+    : `/notes/${path.replace(/\.(?:json|md)$/, "")}`;
 }
 
 export function searchCategoryFromPath(path: string): SearchCategory {
@@ -55,10 +56,12 @@ export function resolveSearchMode(query: string, preference: SearchMode): "exact
 
 export function buildSearchUrl(
   query: string,
-  options?: { mode?: SearchMode; vault?: string },
+  options?: { mode?: SearchMode; vault?: string } & SearchDateRange,
 ): string {
   const params = new URLSearchParams({ q: query });
   if (options?.vault) params.set("vault", options.vault);
+  if (options?.from) params.set("from", options.from);
+  if (options?.to) params.set("to", options.to);
   const mode = resolveSearchMode(query, options?.mode ?? "exact");
   if (mode === "semantic") params.set("mode", "semantic");
   return `/api/search?${params.toString()}`;

@@ -9,10 +9,10 @@ import { isRuleTextValid, RuleTextField } from "./RuleTextField";
 
 function statusBadge(rule: RuleView): { label: string; className: string } {
   if (rule.automaticDecision) {
-    return { label: rule.status === "accepted" ? "Automatically accepted" : "Automatically rejected", className: rule.status === "accepted" ? "badge badge-success" : "badge badge-muted" };
+    return { label: rule.status === "accepted" ? "Auto-accepted" : "Auto-rejected", className: "badge badge-muted" };
   }
   if (rule.status === "accepted" && rule.acceptedBy === "pr") {
-    return { label: "Auto-accepted · author agreement", className: "badge badge-success" };
+    return { label: "Author agreement", className: "badge badge-muted" };
   }
   if (rule.status === "accepted") return { label: "Active", className: "badge badge-success" };
   if (rule.status === "rejected") return { label: "Rejected", className: "badge badge-muted" };
@@ -58,12 +58,6 @@ export function RuleCard({
 
   return (
     <article className="card card-body" aria-label={rule.text}>
-      <div className="flex flex-wrap items-center gap-1.5 mb-2">
-        <span className="badge badge-muted">{CATEGORY_LABEL[rule.category]}</span>
-        <span className={badge.className}>{badge.label}</span>
-        {origin ? <span className="text-xs text-text-muted">{origin}</span> : null}
-      </div>
-
       {editing ? (
         <div className="space-y-2">
           <RuleTextField value={text} onChange={setText} label="Rule text" />
@@ -106,12 +100,11 @@ export function RuleCard({
         </div>
       ) : (
         <>
-          <p className="text-sm font-medium text-text leading-snug">{rule.text}</p>
+          <p className="text-sm font-medium leading-snug break-words text-text">{rule.text}</p>
           {rule.why ? <p className="text-xs text-text-muted mt-1">{rule.why}</p> : null}
-          {rule.automaticDecision ? <p className="text-xs text-text-muted mt-1">Decision: {rule.automaticDecision.reason}</p> : null}
           {rule.scope ? (
             <p className="mt-1.5">
-              <code className="text-xs text-text-muted">{rule.scope}</code>
+              <code className="break-all text-xs text-text-muted">{rule.scope}</code>
             </p>
           ) : null}
         </>
@@ -119,22 +112,20 @@ export function RuleCard({
 
       {!editing ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-3">
-          <span className="text-xs text-text-muted">
-            {prCount > 0 ? `${prCount} PR${prCount === 1 ? "" : "s"} · ` : ""}
-            seen {formatRelative(Date.parse(rule.lastSeen))}
-          </span>
-          {rule.evidence.length > 0 ? (
+          <span className="text-xs text-text-muted">{CATEGORY_LABEL[rule.category]}</span>
+          <span className={badge.className}>{badge.label}</span>
+          {prCount > 0 ? <span className="text-xs text-text-muted">{prCount} PR{prCount === 1 ? "" : "s"}</span> : null}
             <button
               type="button"
-              className="btn btn-ghost text-xs min-h-11 sm:min-h-8 inline-flex items-center gap-1"
+              className="btn btn-ghost ml-auto text-xs min-h-11 sm:min-h-8 inline-flex items-center gap-1"
               aria-expanded={showEvidence}
               onClick={() => setShowEvidence((v) => !v)}
             >
               {showEvidence ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-              Evidence ({rule.evidence.length})
+              Details{rule.evidence.length > 0 ? ` (${rule.evidence.length})` : ""}
             </button>
-          ) : null}
 
+          {showEvidence ? (
           <span className="ml-auto flex flex-wrap items-center gap-1">
             {rule.status === "rejected" ? (
               <button
@@ -186,11 +177,15 @@ export function RuleCard({
               </button>
             ) : null}
           </span>
+          ) : null}
         </div>
       ) : null}
 
       {showEvidence && !editing ? (
-        <ul className="mt-3 space-y-2">
+        <div className="mt-3 space-y-2">
+          <p className="text-xs text-text-muted">{origin ? `${origin} · ` : ""}Seen {formatRelative(Date.parse(rule.lastSeen))}</p>
+          {rule.automaticDecision ? <p className="text-xs text-text-muted">Decision: {rule.automaticDecision.reason}</p> : null}
+          <ul className="space-y-2">
           {rule.evidence.map((item) => (
             <li key={`${item.kind}:${item.url ?? item.label}`} className="border-l-2 pl-3" style={{ borderColor: "var(--border)" }}>
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
@@ -213,7 +208,8 @@ export function RuleCard({
               {item.kind === "review" ? <p className="text-xs text-text-muted mt-0.5 whitespace-pre-wrap">{item.quote}</p> : null}
             </li>
           ))}
-        </ul>
+          </ul>
+        </div>
       ) : null}
     </article>
   );

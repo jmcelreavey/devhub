@@ -13,7 +13,7 @@ import { useLive } from "@/lib/hooks/use-fetch";
 import { useToast } from "@/lib/hooks/use-toast";
 import { buildLocalRepoMenuGroups } from "./local-repo-menu";
 
-function RepoLinkMenu({ name, open, position, onClose }: {
+export function RepoLinkMenu({ name, open, position, onClose }: {
   name: string; open: boolean; position: ContextMenuPosition | null; onClose: () => void;
 }) {
   const router = useRouter();

@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import { pluginRuntimeBranding } from "../../../../../../../packages/shared/actions/plugins";
-import { assertPluginManagement, pluginJson, serverPluginContext } from "../../../../lib/plugins/http";
+import { assertPluginRuntimeAccess, pluginJson, serverPluginContext } from "../../../../lib/plugins/http";
 import { runtimeCatalog } from "../../../../lib/plugins/runtime-host";
 import { runtimeFile } from "../../../../lib/plugins/runtime-files";
 
 
 export async function GET(req: Request) {
-  const auth = assertPluginManagement(req);
+  const auth = assertPluginRuntimeAccess(req);
   if (!auth.ok) return auth.response;
   return await pluginRuntimeBranding.handler(pluginRuntimeBranding.input.parse({}), { execute: readBranding }) as Response;
 }

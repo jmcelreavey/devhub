@@ -10,11 +10,10 @@ import { getResolvedGoogleCalendarEnv } from "../../../../lib/google-calendar";
 import { isGithubCliAuthenticated } from "../../../../lib/repos/index";
 import { ghAuthLoginCommand } from "../../../../lib/plugins/source";
 import { detectInfrastructurePresence } from "../../../../lib/infrastructure-presence";
-import { getPeerServiceGateStatus, isOpenCodeConfigured } from "../../../../lib/peer-service-availability";
-import { isCursorAgentInstalled, readAgentCliSettings } from "../../../../lib/agent/cli-env";
+import { getPeerServiceGateStatus } from "../../../../lib/peer-service-availability";
+import { readAgentCliSettings } from "../../../../lib/agent/cli-env";
 import {
-  isAntigravityCliInstalled,
-  isChatgptCliInstalled,
+  detectAiProviderAvailability,
   readConfiguredAiProvider,
 } from "../../../../lib/ai/preference";
 import { isNotesAiConfigured } from "../../../../lib/notes-ai/config";
@@ -49,7 +48,14 @@ export async function GET() {
 }
 
 async function readStatus() {
-  const datadogSetup = await readDatadogSetupStatus();
+  // These probe a plugin, `gh`, local ports and Paseo independently; awaiting them one by one made
+  // every page that gates on setup wait for the sum (2–3s) instead of the slowest.
+  const [datadogSetup, github, peerServices, aiAvailability] = await Promise.all([
+    readDatadogSetupStatus(),
+    isGithubCliAuthenticated(),
+    getPeerServiceGateStatus(),
+    detectAiProviderAvailability(),
+  ]);
   const { overrides } = readDashboardEnvLocalFile();
 
   // Suggested paths. In a checkout the dashboard runs from devhub/dashboard, so
@@ -88,7 +94,6 @@ async function readStatus() {
   const effectiveReposDir = getReposDir();
   const repoCount = countGitRepos(effectiveReposDir);
   const core = !!(effectiveNotesDir && effectiveReposDir);
-  const github = await isGithubCliAuthenticated();
   const datadog = datadogSetup.available && datadogSetup.configured;
 
   const infrastructure = detectInfrastructurePresence((key) => resolveEnvValue(key, overrides));
@@ -97,7 +102,6 @@ async function readStatus() {
   const hasAgentsPassword =
     !!resolveEnvValue("DEVHUB_PASEO_PASSWORD", overrides) || !!resolveEnvValue("OPENCHAMBER_UI_PASSWORD", overrides);
 
-  const peerServices = await getPeerServiceGateStatus();
   let typesafeSource: "setup" | "env" | "repo-env" | null = null;
   try { typesafeSource = resolveTypesafeApiKey()?.source ?? null; } catch { /* unreadable repo .env counts as not configured */ }
 
@@ -165,10 +169,7 @@ async function readStatus() {
     agentVars: {
       ...readAgentCliSettings(),
       provider: readConfiguredAiProvider(),
-      cursorAgentInstalled: await isCursorAgentInstalled(),
-      chatgptCliInstalled: isChatgptCliInstalled(),
-      antigravityCliInstalled: isAntigravityCliInstalled(),
-      opencodeInstalled: isOpenCodeConfigured(),
+      paseoReady: aiAvailability.paseo,
       apiConfigured: isNotesAiConfigured(),
     },
 

@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   const parsed = await parseBody(req, JiraCreateIssueSchema); if (!parsed.ok) return parsed.response;
   const create: JiraCreateContext["create"] = async (input) => {
     try {
-      const write = { action: "issue.create", provider: "jira", account: "default", projectKey: input.projectKey, title: input.summary, body: input.description, parentKey: input.parentKey ?? null, assignToMe: input.assignToMe ?? true, sprintId: input.sprintId ?? null } as const;
+      const write = { action: "issue.create" as const, provider: "jira" as const, account: "default", projectKey: input.projectKey, title: input.summary, body: input.description, parentKey: input.parentKey ?? null, assignToMe: input.assignToMe ?? true, sprintId: input.sprintId ?? null, ...(input.issuetypeName ? { issuetypeName: input.issuetypeName } : {}) };
 
       const result = await writeNow(write, (getTaskProfileOverview().active ?? "default"), req.signal);
       const item = result.result.receipt?.item;
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const response = ({ status, body, headers }: WorkWriteResponse) => Response.json(body, { status, headers });
   const input = { ...parsed.data, confirm: true };
   const paired = jiraTicketCreateInput.safeParse(input);
-  if (paired.success && !parsed.data.issuetypeName && paired.data.summary === parsed.data.summary && paired.data.description === parsed.data.description) {
+  if (paired.success && paired.data.summary === parsed.data.summary && paired.data.description === parsed.data.description) {
     return httpAction(jiraTicketCreate, {
       input: () => input,
       context: () => ({ create }),

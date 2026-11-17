@@ -48,16 +48,16 @@ function ensureNoteDirs(): void {
     }
   }
   const seedFiles = [
-    "notes/index.json",
-    "notes/learnings/engineering.json",
-    "notes/learnings/tools.json",
-    "notes/learnings/prompts.json",
-    "notes/learnings/projects.json",
+    "notes/index.md",
+    "notes/learnings/engineering.md",
+    "notes/learnings/tools.md",
+    "notes/learnings/prompts.md",
+    "notes/learnings/projects.md",
   ];
   for (const f of seedFiles) {
     const full = path.join(REPO_ROOT, f);
-    if (!fs.existsSync(full)) {
-      fs.writeFileSync(full, "[]");
+    if (!fs.existsSync(full) && !fs.existsSync(full.replace(/\.md$/, ".json"))) {
+      fs.writeFileSync(full, "");
       log(`Created ${f}`);
     }
   }

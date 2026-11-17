@@ -27,6 +27,7 @@ export const ScenarioSchema = z.object({
   stallSteps: z.number().int().min(3).max(60).default(12),
   deathText: z.string().max(200).optional(), clearText: z.string().max(200).optional(),
   observeSelector: z.string().max(500).optional(), context: z.string().max(4000).optional(),
+  archivedAt: z.string().datetime().optional(),
 }).refine(value => value.surface === "desktop" ? Boolean(value.bundleId) : Boolean(value.url), "The runner needs an app bundle ID or URL.")
   .refine(value => new Set(value.goals.map(goal => goal.id)).size === value.goals.length, "Goal IDs must be unique.")
   .refine(value => !value.actions || new Set(value.actions.map(action => action.id)).size === value.actions.length, "Action IDs must be unique.");
@@ -47,6 +48,7 @@ export const StartSchema = z.object({
 });
 export const QaPostSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("scenario"), scenario: ScenarioSchema }),
+  z.object({ action: z.literal("archive"), scenarioId: Id, archived: z.boolean() }),
   z.object({ action: z.literal("settings"), settings: SettingsSchema }),
   z.object({ action: z.literal("run"), ...StartSchema.shape }),
   z.object({ action: z.literal("cancel"), id: z.string().uuid() }),

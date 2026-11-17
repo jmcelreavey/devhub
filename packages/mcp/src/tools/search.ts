@@ -8,12 +8,12 @@ import { withDashboardErrors } from "../dashboard-client.ts";
 export function registerSearchTools(server: McpServer, ctx: Context): void {
   const { dashboard } = ctx;
 
-  registerAction(server, search, { execute: async ({ query, vault, prefix, mode }) =>
+  registerAction(server, search, { execute: async ({ query, vault, prefix, mode, from, to }) =>
       withDashboardErrors(async () => {
         const data = await dashboard.get<{
           total?: number;
           files?: Array<{ path: string; score?: number; matches?: Array<{ line: number; text: string }> }>;
-        }>("/api/search", { q: query, vault, prefix, mode });
+        }>("/api/search", { q: query, vault, prefix, mode, from, to });
         const files = data.files ?? [];
         if (files.length === 0) {
           return { content: [{ type: "text", text: `No results for "${query}".` }] };

@@ -268,7 +268,7 @@ export function JobsManager() {
         {localError && <div role="alert" className="tone-panel tone-panel--danger m-3 text-xs">Couldn’t load scheduled jobs.{localData ? " Showing the last loaded schedule." : ""} <button type="button" className="btn btn-ghost" onClick={() => void mutateLocal()}>Retry</button></div>}
         {externalError && <div role="alert" className="tone-panel tone-panel--warning m-3 text-xs">Couldn’t load provider and wake status.{externalData ? " Showing the last loaded status." : ""} <button type="button" className="btn btn-ghost" onClick={() => void mutateExternal()}>Retry</button></div>}
         {scripts.includes(WORKTREE_CLEANUP_JOB.script) && (
-          <div className="px-4 py-3 flex flex-wrap items-center gap-3" style={{ borderBottom: "1px solid var(--border-muted)" }}>
+          <div className="px-4 py-3 flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center" style={{ borderBottom: "1px solid var(--border-muted)" }}>
             <div className="flex-1 min-w-0 text-xs text-text-subtle">
               <div className="font-medium text-text">Keep agent checkouts from filling the disk</div>
               Sundays at 03:17 local time. Removes safe 2-day-idle checkouts; trims ignored builds after 7 days. Keeps branches. No wake; catches up when awake.

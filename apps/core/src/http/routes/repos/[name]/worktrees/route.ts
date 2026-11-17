@@ -7,6 +7,7 @@ import { worktreeInventory, inspectWorktree, describeWorktree, loadWorktreeConte
 import { runGitRepoAsync } from "../../../../../lib/git/repo-local";
 import { parseWorktreeList } from "../../../../../../../../packages/shared/ui-lib/repos/worktree-parsers";
 import { withMutex } from "../../../../../lib/atomic-write";
+import { removeWorktreeFast } from "../../../../../lib/repos/worktree-remove";
 import { loadMergedWorktreePrs, type MergedWorktreePrs } from "../../../../../lib/repos/worktree-merge";
 
 
@@ -81,8 +82,13 @@ const removeWorktreeInventory = withErrorHandler(async (req: Request, { params }
         if (refreshed.status !== 0 || !latest || latest.head !== entry.head || latest.locked || latest.branch !== tree.branch) {
           throw new Error("Checkout changed during review. Refresh and review again.");
         }
-        const result = await runGitRepoAsync(resolved.repoRoot, ["worktree", "remove", "--", tree.path], { timeout: 120_000 });
-        if (result.status !== 0) throw new Error(result.stderr || "Git refused to remove the checkout");
+        // Never forced: a checkout that turned dirty since review is refused, as git would.
+        const fast = await removeWorktreeFast(resolved.repoRoot, tree.path);
+        if (fast && !fast.ok) throw new Error(fast.error);
+        if (!fast) {
+          const result = await runGitRepoAsync(resolved.repoRoot, ["worktree", "remove", "--", tree.path], { timeout: 120_000 });
+          if (result.status !== 0) throw new Error(result.stderr || "Git refused to remove the checkout");
+        }
         removed.push(tree.path);
       } catch (error) {
         errors.push({ path: entry.path, error: error instanceof Error ? error.message : "Removal failed" });

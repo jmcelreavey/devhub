@@ -37,17 +37,37 @@ export interface PersistedDockState {
   userCollapsed: boolean;
 }
 
-export function shouldExpandOnTerminalOpen(opts: {
+export interface TerminalOpenOrigin {
+  initiator?: "user" | "agent";
+  source?: string;
+  autoRun?: boolean;
+  agentRun?: boolean;
+}
+
+interface TerminalOpenOptions extends TerminalOpenOrigin {
   userCollapsed: boolean;
   /** localStorage override for people who want the old always-expand behaviour. */
   alwaysExpand?: boolean;
-}): boolean {
-  if (opts.alwaysExpand) return true;
-  return !opts.userCollapsed;
+}
+
+/** Agent work must neither raise the dock nor replace the user's selected tab. */
+export function terminalOpenPolicy(opts: TerminalOpenOptions): { expand: boolean; activate: boolean } {
+  const background = opts.initiator === "agent" || opts.source === "mcp" || opts.source === "agent-job"
+    || opts.autoRun === true || opts.agentRun === true;
+  return {
+    expand: !background && (opts.alwaysExpand === true || !opts.userCollapsed),
+    activate: !background,
+  };
+}
+
+export function shouldExpandOnTerminalOpen(opts: TerminalOpenOptions): boolean {
+  return terminalOpenPolicy(opts).expand;
 }
 
 /** Grace before a finished agent tab closes itself, so a quick command can still be glimpsed. */
 export const AGENT_TAB_CLOSE_DELAY_MS = 4_000;
+/** Bound connection and login-shell startup even when no reader ever appears. */
+export const TERMINAL_INJECT_START_TIMEOUT_MS = 30_000;
 
 /** Only commands an agent asked for over MCP count; an agent you launched yourself is yours to close. */
 export function isAgentRunSource(source: string | undefined): boolean {
@@ -63,8 +83,9 @@ export function isAgentRunSource(source: string | undefined): boolean {
 export function shouldAutoCloseAgentTab(opts: {
   agentRun: boolean | undefined;
   exitCode: number | null | undefined;
+  status?: "connecting" | "open" | "closed";
 }): boolean {
-  return opts.agentRun === true && Number.isInteger(opts.exitCode);
+  return opts.agentRun === true && (Number.isInteger(opts.exitCode) || opts.status === "closed");
 }
 
 export function parsePersistedDockState(raw: string | null): PersistedDockState | null {
@@ -97,14 +118,15 @@ export function parsePersistedDockState(raw: string | null): PersistedDockState 
       });
     }
     if (tabs.length === 0) return null;
-    const activeId = typeof parsed.activeId === "number" ? parsed.activeId : tabs[0]?.id ?? null;
+    const activeId = parsed.activeId === null ? null
+      : typeof parsed.activeId === "number" ? parsed.activeId : tabs[0]?.id ?? null;
     const nextId =
       typeof parsed.nextId === "number" && parsed.nextId >= 0
         ? parsed.nextId
         : Math.max(...tabs.map((t) => t.id), 0);
     return {
       tabs,
-      activeId: tabs.some((t) => t.id === activeId) ? activeId : tabs[0]?.id ?? null,
+      activeId: activeId === null || tabs.some((t) => t.id === activeId) ? activeId : tabs[0]?.id ?? null,
       nextId,
       open: parsed.open === true,
       userCollapsed: parsed.userCollapsed === true,

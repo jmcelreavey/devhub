@@ -23,7 +23,7 @@ it.skipIf(process.platform === "win32")("keeps the dashboard responsive while ch
   fs.writeFileSync(path.join(servers, "alpha.json"), JSON.stringify({ command: "devhub-test-mcp", args: ["worker-token"] }));
   fs.writeFileSync(path.join(servers, "local.json"), JSON.stringify({ command: "REPO_ROOT/bin/local-mcp" }));
   fs.writeFileSync(path.join(servers, "missing.json"), JSON.stringify({ command: "devhub-missing" }));
-  fs.writeFileSync(path.join(servers, "remote.json"), JSON.stringify({ url: "https://example.test/mcp" }));
+  fs.writeFileSync(path.join(servers, "remote.json"), JSON.stringify({ url: "https://user:password@example.test/mcp?token=private#secret", headers: { Authorization: "Bearer private" } }));
   fs.writeFileSync(path.join(binaries, "local-mcp"), "");
 
   const writeProbe = (name: string, output: string) => {
@@ -42,9 +42,13 @@ ${output}
   };
   writeProbe("ps", "printf '900000001 1 worker-token\\n900000002 900000001 worker-token\\n'");
   writeProbe("which", "printf '/synthetic/devhub-test-mcp\\n'");
+  fs.writeFileSync(path.join(binaries, "devhub-test-mcp"), "#!/bin/sh\n", { mode: 0o755 });
 
   vi.stubEnv("DEVHUB_DESKTOP", "0");
   vi.stubEnv("REPO_ROOT", root);
+  vi.stubEnv("DEVHUB_RESOURCE_ROOT", root);
+  vi.stubEnv("DEVHUB_APP_DATA", root);
+  vi.stubEnv("HOME", root);
   vi.stubEnv("TEST_MCP_MARKERS", root);
   vi.stubEnv("PATH", `${binaries}${path.delimiter}${process.env.PATH ?? ""}`);
 
@@ -64,18 +68,25 @@ ${output}
   expect(response.status).toBe(200);
   const markers = fs.readdirSync(root);
   expect(markers.filter((file) => file.endsWith(".timeout"))).toEqual([]);
-  expect(markers).toEqual(expect.arrayContaining(["ps.start", "which.start"]));
-  expect(await response.json()).toEqual({ servers: [
+  expect(markers).toContain("ps.start");
+  expect(markers).not.toContain("which.start");
+  const result = await response.json();
+  expect(result).toMatchObject({ servers: expect.arrayContaining([
+    expect.objectContaining({ name: "devhub (dashboard)", transport: "http", state: "on-demand" }),
+    expect.objectContaining({ name: "remote", command: "https://example.test/mcp", transport: "http", state: "configured" }),
+    ...[
     { name: "alpha", command: "devhub-test-mcp", fingerprint: "worker-token", binaryExists: true, runningCount: 1, pids: [900000001] },
     { name: "local", command: path.join(binaries, "local-mcp"), fingerprint: path.join(binaries, "local-mcp"), binaryExists: true, runningCount: 0, pids: [] },
     { name: "missing", command: "devhub-missing", fingerprint: "devhub-missing", binaryExists: false, runningCount: 0, pids: [] },
-  ] });
+    ].map(server => expect.objectContaining(server)),
+  ]) });
+  expect(JSON.stringify(result)).not.toMatch(/password|private|#secret/);
 
   fs.writeFileSync(path.join(binaries, "ps"), "#!/bin/sh\nexit 1\n");
   const unavailable = await GET(new Request("http://localhost/api/status/mcp"));
-  expect(await unavailable.json()).toMatchObject({ servers: [
-    { name: "alpha", binaryExists: true, runningCount: 0, pids: [] },
-    { name: "local", binaryExists: true },
-    { name: "missing", binaryExists: false },
-  ] });
+  expect(await unavailable.json()).toMatchObject({ servers: expect.arrayContaining([
+    expect.objectContaining({ name: "alpha", binaryExists: true, runningCount: 0, pids: [], state: "unknown" }),
+    expect.objectContaining({ name: "local", binaryExists: true }),
+    expect.objectContaining({ name: "missing", binaryExists: false }),
+  ]) });
 }, 30_000);

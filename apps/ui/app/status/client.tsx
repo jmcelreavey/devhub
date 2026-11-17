@@ -8,11 +8,12 @@ import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { useHistory, useSearchParams } from "@/lib/navigation";
 import { fetchStatusRows, readCheck, type StatusSnapshot, type ServiceInfo, type ServicesStatus, type GitStatus, type McpRuntimeEntry } from "./status-data";
 import styles from "./status.module.css";
+import { ExternalCommandsPanel } from "./ExternalCommandsPanel";
+import { PhoneAccessCard } from "./PhoneAccessCard";
 import { CheckoutRebuildCard } from "@/components/desktop/CheckoutRebuildCard";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { useLive } from "@/lib/hooks/use-fetch";
 import { getNow,subscribeMinute } from "@/lib/minute-tick";
-import { useSecondTick } from "@/lib/tickers";
 import { revalidateScriptsHistory } from "@/lib/runs/history-swr";
 import { formatRelativePastAge } from "@/lib/utils";
 import { waitForScriptRun } from "@/lib/runs/wait";
@@ -52,76 +53,6 @@ interface RebuildCapability {
   mode: "dev" | "production" | "desktop-packaged";
   checkout: string | null;
   reason?: string;
-}
-
-interface ExecStatus {
-  inFlight: {
-    command: string;
-    label?: string;
-    cwd?: string;
-    startedAt: number;
-    runningMs: number;
-    timeoutMs: number;
-    overdue: boolean;
-  }[];
-  slowest: { command: string; durationMs: number; ok: boolean; timedOut: boolean }[];
-}
-
-/**
- * External commands in flight, plus the slowest recent ones.
- *
- * A blocked subprocess blocks the whole server, so "the dashboard is hanging"
- * and "one git call is stuck" are the same picture from outside. This is the
- * panel that tells them apart — an overdue entry names the command and the repo.
- */
-function ExternalCommandsPanel() {
-  const { data } = useLive<ExecStatus>("/api/status/exec");
-  const inFlight = data?.inFlight ?? [];
-  const slowest = data?.slowest ?? [];
-  const now = useSecondTick(inFlight.length > 0);
-  if (inFlight.length === 0 && slowest.length === 0) return null;
-  return (
-    <>
-      <SectionLabel>External commands</SectionLabel>
-      <div className="card card-body min-w-0 flex flex-col gap-2">
-        {inFlight.length > 0 ? (
-          <ul className="flex flex-col gap-1">
-            {inFlight.map((call) => {
-              const runningMs = now ? Math.max(0, now - call.startedAt) : call.runningMs;
-              const overdue = runningMs > call.timeoutMs;
-              return (
-                <li key={`${call.command}-${call.startedAt}`} className="flex items-center gap-2 text-xs">
-                  <span className={overdue ? "badge badge-danger" : "badge badge-muted"}>
-                    {Math.round(runningMs / 1000)}s
-                  </span>
-                  <span className="font-mono truncate">{call.command}</span>
-                  {overdue ? <span className="text-danger">overdue</span> : null}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="text-xs text-text-subtle">Nothing running right now.</p>
-        )}
-        {slowest.length > 0 ? (
-          <details>
-            <summary className="text-xs text-text-subtle">Slowest recent ({slowest.length})</summary>
-            <ul className="mt-2 flex flex-col gap-1">
-              {slowest.slice(0, 10).map((call, i) => (
-                <li key={`${call.command}-${i}`} className="flex items-center gap-2 text-xs">
-                  <span className={call.timedOut ? "badge badge-danger" : "badge badge-muted"}>
-                    {Math.round(call.durationMs)}ms
-                  </span>
-                  <span className="font-mono truncate">{call.command}</span>
-                  {call.timedOut ? <span className="text-danger">timed out</span> : null}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </div>
-    </>
-  );
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
@@ -186,7 +117,8 @@ export default function StatusPage() {
   const params = useSearchParams();
   const history = useHistory();
   const requestedTab = params.get("tab");
-  const statusTab = requestedTab === "runtime" || requestedTab === "maintenance" ? requestedTab : "sync";
+  const statusTab = requestedTab === "runtime" || requestedTab === "maintenance" || requestedTab === "phone" ? requestedTab : "sync";
+  const [commandsOpen, setCommandsOpen] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const setStatusTab = (tab: string) => {
     const next = new URLSearchParams(params.toString());
@@ -412,7 +344,7 @@ export default function StatusPage() {
     }
     if (git.hints?.some((h) => h.severity === "error")) healthItems.push("git errors");
   }
-  const mcpMissing = mcpRuntime.filter((s) => !s.binaryExists).length;
+  const mcpMissing = mcpRuntime.filter((s) => !s.binaryExists && s.state !== "disabled").length;
   if (mcpMissing > 0) healthItems.push(`${mcpMissing} MCP binary missing`);
   if (latestFailedSyncRun) healthItems.push("last sync failed");
   if (contentDirty > 0) healthItems.push(`${contentDirty} content change${contentDirty === 1 ? "" : "s"} ready to sync`);
@@ -444,6 +376,7 @@ export default function StatusPage() {
           <p className={styles.subtitle}>Workspace health, sync, and maintenance.</p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" className="btn btn-ghost" onClick={() => setStatusTab("phone")}>Open on phone</button>
           <button type="button" className="btn btn-primary" onClick={quickSync} disabled={syncing || !git}>
             <Play size={14} aria-hidden />
             {syncing ? "Syncing…" : git && git.dirtyCount > 0 ? "Commit & sync…" : "Sync workspace"}
@@ -722,7 +655,6 @@ export default function StatusPage() {
 
         {statusTab === "runtime" && (
         <>
-        <ExternalCommandsPanel />
         {/* Services + MCP: shared row on large screens */}
         <SectionLabel>Services &amp; Integrations</SectionLabel>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-stretch">
@@ -731,21 +663,23 @@ export default function StatusPage() {
         <div className="card min-w-0 flex flex-col">
           <div className="card-header">
             <span className="flex items-center gap-1.5"><Link2 size={12} />MCP Servers</span>
+            <Link href="/skills?tab=mcp" className="text-xs underline">Manage servers</Link>
           </div>
           <div
             className="card-body flex-1 min-h-0 overflow-y-auto max-h-[min(50vh,24rem)] lg:max-h-none"
             style={{ padding: "8px 16px" }}
           >
-            {mcpRuntime.length === 0 ? (
+            <p className="py-2 text-xs text-text-subtle">DevHub and plugin endpoints start when called. Local process matches are approximate; remote connections are listed without probing them.</p>
+            {runtimeLoading && mcpRuntime.length === 0 ? <SkeletonRows count={3} /> : mcpRuntime.length === 0 ? (
               <p className="text-xs py-2 text-text-subtle">
                 {unavailable.includes("MCP servers") ? "MCP status is unavailable. Retry checks above." : "No MCP servers configured."}
               </p>
             ) : (
               mcpRuntime.map((srv, i) => {
                 const isRunning = srv.runningCount > 0;
-                const binaryMissing = !srv.binaryExists;
+                const binaryMissing = !srv.binaryExists && srv.state !== "disabled";
                 const badgeClass = isRunning ? "badge-success" : binaryMissing ? "badge-warning" : "badge-muted";
-                const badgeText = isRunning ? `running · ${srv.runningCount} proc${srv.runningCount > 1 ? "s" : ""}` : binaryMissing ? "binary missing" : "idle";
+                const badgeText = srv.state === "on-demand" ? "Ready on demand" : srv.state === "configured" ? srv.transport === "http" ? "Configured · HTTP" : "Managed by client" : srv.state === "disabled" ? "Disabled" : srv.state === "unknown" ? "Process check unavailable" : isRunning ? `running · ${srv.runningCount} proc${srv.runningCount > 1 ? "s" : ""}` : binaryMissing ? "binary missing" : "idle";
                 return (
                   <div
                     key={srv.name}
@@ -754,7 +688,7 @@ export default function StatusPage() {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <McpStateDot running={isRunning} binaryMissing={binaryMissing} />
-                      <span className="font-medium font-mono min-w-0 truncate text-text" title={binaryMissing ? `binary missing: ${srv.command}` : srv.name}>{srv.name}</span>
+                      <div className="min-w-0"><span className="block font-medium font-mono truncate text-text" title={binaryMissing ? `binary missing: ${srv.command}` : srv.command}>{srv.name}</span>{srv.source ? <span className="block text-[11px] text-text-subtle">{srv.source}{srv.clients?.length ? ` · ${srv.clients.join(", ")}` : ""}</span> : null}</div>
                     </div>
                     <span className={`badge shrink-0 ${badgeClass}`} title={isRunning && srv.pids.length ? `pids: ${srv.pids.join(", ")}` : binaryMissing ? `command: ${srv.command}` : "no matching processes"}>
                       {badgeText}
@@ -767,8 +701,11 @@ export default function StatusPage() {
         </div>
 
         </div>
+        <details open={commandsOpen} onToggle={event => setCommandsOpen(event.currentTarget.open)}><summary className="cursor-pointer py-2 text-sm font-medium">External commands · view live tail</summary>{commandsOpen ? <ExternalCommandsPanel /> : null}</details>
         </>
         )}
+
+        {statusTab === "phone" && <PhoneAccessCard />}
 
         {statusTab === "maintenance" && (
         <>
@@ -853,5 +790,6 @@ export default function StatusPage() {
 const STATUS_TABS = [
   { id: "sync", label: "Sync & changes", description: "Review local changes, keep tool configurations in sync, and inspect recent activity." },
   { id: "runtime", label: "Services", description: "Check agent connections, MCP servers, and running commands." },
+  { id: "phone", label: "Phone access", description: "Pair and install DevHub using a stable private address." },
   { id: "maintenance", label: "Maintenance", description: "Rebuild and restart the dashboard when a fresh build is needed." },
 ] as const;

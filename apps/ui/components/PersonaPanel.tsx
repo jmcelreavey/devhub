@@ -153,10 +153,10 @@ export function PersonaPanel() {
       setLoadingContentId(id);
       try {
         const r = await fetch(`/api/persona?id=${encodeURIComponent(id)}`);
+        if (!r.ok) throw new Error("Couldn't load this persona file.");
         const data = await r.json();
         setContent((prev) => ({ ...prev, [id]: data.content ?? "" }));
       } catch {
-        setContent((prev) => ({ ...prev, [id]: "" }));
         toast.error("Couldn't load file.");
       } finally {
         setLoadingContentId((current) => (current === id ? null : current));
@@ -363,6 +363,7 @@ export function PersonaPanel() {
           script="sync_native_persona"
           label="Sync to all tools"
           successMessage="Persona synced to Claude, Codex, OpenCode and Cursor."
+          onComplete={() => { setExpanded(null); setContent({}); void loadList(); }}
         />
       </div>
 

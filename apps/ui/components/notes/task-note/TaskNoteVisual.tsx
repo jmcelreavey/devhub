@@ -3,15 +3,18 @@
 import { type ReactNode } from "react";
 import { Check, Circle, Eye, FileCode } from "lucide-react";
 import { extractTags } from "@shared/entity-note/index.ts";
+import { parseInlineMarkdown } from "@shared/markdown-convert/index.ts";
 import type {
   BugItem,
   InlineNode,
   BugStatus,
   DecisionItem,
+  PoiItem,
   TaskNoteOp,
   TaskNoteSectionKey,
   TaskNoteView,
 } from "@shared/task-note/sections.ts";
+import { hasBlockMarkdown, inlineNodesToMarkdown, parseProseMarkdown, splitPoiDisplay, statusSummaryDuplicatesGlance } from "@shared/task-note/prose.ts";
 import { useLive } from "@/lib/hooks/use-fetch";
 import { renderInline } from "./inline";
 import { TaskNoteMedia } from "./TaskNoteMedia";
@@ -28,12 +31,48 @@ export interface TaskNoteVisualProps {
   view: TaskNoteView;
   /** Source mode shows the whole note in the editor instead of the rendered sections. */
   sourceMode: boolean;
-  onToggleSource: () => void;
+  onToggleSource?: () => void;
   /** Apply a section operation (answer a question, change a bug status). */
   onOp: TaskNoteOperation;
   hideQuestions?: boolean;
   /** The editor for free-form content. */
   children?: ReactNode;
+}
+
+function renderMarkdownInline(text: string): ReactNode {
+  return renderInline(parseInlineMarkdown(text) as InlineNode[]);
+}
+
+function MarkdownProse({ text, className }: { text: string; className?: string }) {
+  const blocks = parseProseMarkdown(text);
+  if (blocks.length === 0) return null;
+  return (
+    <div className={cx(styles.mdProse, className)}>
+      {blocks.map((block, index) => {
+        if (block.type === "heading") {
+          return (
+            <h3 key={index} className={styles.mdSubhead} data-md-subhead>
+              {renderMarkdownInline(block.text)}
+            </h3>
+          );
+        }
+        if (block.type === "list") {
+          return (
+            <ul key={index} className={styles.mdList}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{renderMarkdownInline(item)}</li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={index} className={styles.mdParagraph}>
+            {renderMarkdownInline(block.text)}
+          </p>
+        );
+      })}
+    </div>
+  );
 }
 
 /** A `Tags: #a #b` line as pills, matching the tag pills at the top. The stored text is unchanged. */
@@ -56,6 +95,8 @@ function renderProseLine(nodes: InlineNode[]): ReactNode {
     const line = parseTagLine(nodes.map((node) => node.text ?? "").join(""));
     if (line) return <TagLine tags={line.tags.map((token) => token.tag)} />;
   }
+  const markdown = inlineNodesToMarkdown(nodes);
+  if (hasBlockMarkdown(markdown)) return <MarkdownProse text={markdown} />;
   return renderInline(nodes);
 }
 
@@ -97,10 +138,47 @@ function BugCard({ bug, onOp }: { bug: BugItem; onOp: (op: TaskNoteOp) => void }
 }
 
 function DecisionCard({ decision }: { decision: DecisionItem }) {
+  const bodyMarkdown = inlineNodesToMarkdown(decision.body);
   return (
     <div className={cx(styles.item, styles.decision)} data-decision>
-      <strong>{decision.title}</strong> {renderInline(decision.body)}
+      <strong>{decision.title}</strong>
+      {decision.body.length === 0 ? null : hasBlockMarkdown(bodyMarkdown) ? (
+        <MarkdownProse text={bodyMarkdown} />
+      ) : (
+        <> {renderInline(decision.body)}</>
+      )}
     </div>
+  );
+}
+
+function statusLabel(text: string): { label: string; body: string } | undefined {
+  const match = text.match(/^([^:]{1,40}):\s*([\s\S]*)$/);
+  if (!match) return undefined;
+  const label = match[1]!.trim();
+  if (!label || /https?:\/\//i.test(label) || label.includes("/")) return undefined;
+  return { label, body: match[2] ?? "" };
+}
+
+function PoiRow({ item }: { item: PoiItem }) {
+  const display = splitPoiDisplay(inlineNodesToMarkdown(item.note));
+  return (
+    <li>
+      {item.file ? <code>{item.file}</code> : null}
+      {item.file && (display.label || display.summary) ? <span>: </span> : null}
+      {display.label ? <strong className={styles.poiLabel}>{display.label}:</strong> : null}
+      {display.summary ? (
+        <span>
+          {display.label ? " " : null}
+          {renderMarkdownInline(display.summary)}
+        </span>
+      ) : null}
+      {display.evidence ? (
+        <details className={styles.poiEvidence} data-poi-evidence>
+          <summary>Show evidence</summary>
+          <div className={styles.poiEvidenceBody}>{renderMarkdownInline(display.evidence)}</div>
+        </details>
+      ) : null}
+    </li>
   );
 }
 
@@ -160,15 +238,21 @@ export function TaskNoteVisual({ view, sourceMode, onToggleSource, onOp, hideQue
   const status = meta.status ?? (task?.done ? "done" : undefined);
   const tags = [...new Set([...(meta.tags ?? []), ...extractTags(view.title)])];
   const day = formatDay(meta.date);
+  const glanceText = view.summary.map((nodes) => inlineNodesToMarkdown(nodes)).join(" ");
+  const visibleStatusRows = view.statusText.filter((nodes) => {
+    const labelled = statusLabel(inlineNodesToMarkdown(nodes));
+    if (labelled?.label.toLowerCase() !== "summary") return true;
+    return !statusSummaryDuplicatesGlance(glanceText, labelled.body);
+  });
 
   return (
     <div data-task-note="visual" className={styles.root}>
       <article className={styles.card} aria-label="Task note">
         <div className={styles.top}>
           <h1 className={styles.title}>{view.title || "Untitled task"}</h1>
-          <button type="button" className={styles.sourceToggle} onClick={onToggleSource} title="Edit the whole note as text">
+          {onToggleSource ? <button type="button" className={styles.sourceToggle} onClick={onToggleSource} title="Edit the whole note as text">
             <FileCode size={13} aria-hidden /> Edit source
-          </button>
+          </button> : null}
         </div>
         {day ? <p className={styles.sub}>Created {day}</p> : null}
 
@@ -183,31 +267,49 @@ export function TaskNoteVisual({ view, sourceMode, onToggleSource, onOp, hideQue
 
         {view.meta === null ? (
           <p className={styles.repair}>
-            The metadata block is not valid JSON, so status, tags and links are hidden. Use Edit source to fix it; agents will not overwrite it.
+            The metadata block is not valid JSON, so status, tags and links are hidden. Use {onToggleSource ? "Edit source" : "Open in Notes"} to fix it; agents will not overwrite it.
           </p>
         ) : null}
 
         {view.summary.length > 0 || view.other.summary?.length ? (
           <section aria-label="Summary">
             <Label>Summary</Label>
-            {view.summary.map((nodes, index) => (
-              <p key={index} className={styles.prose}>
-                {renderProseLine(nodes)}
-              </p>
-            ))}
+            {view.summary.map((nodes, index) => {
+              const className = cx(styles.prose, index === 0 && styles.tldr);
+              const markdown = inlineNodesToMarkdown(nodes);
+              if (hasBlockMarkdown(markdown)) {
+                return <MarkdownProse key={index} text={markdown} className={className} />;
+              }
+              return (
+                <p key={index} className={className} {...(index === 0 ? { "data-tldr": true } : {})}>
+                  {renderProseLine(nodes)}
+                </p>
+              );
+            })}
             <StrayText lines={view.other.summary} />
           </section>
         ) : null}
 
-        {view.statusText.length > 0 || view.other.status?.length ? (
+        {visibleStatusRows.length > 0 || view.other.status?.length ? (
           <section aria-label="Status">
             <Label>Status</Label>
-            {view.statusText.map((nodes, index) => (
-              <p key={index} className={styles.statusLine}>
-                {index === 0 ? <span className={cx(styles.pill, styles.accent)}>Next</span> : null}
-                <span>{renderInline(nodes)}</span>
-              </p>
-            ))}
+            {visibleStatusRows.map((nodes, index) => {
+              const labelled = statusLabel(inlineNodesToMarkdown(nodes));
+              const isNextStep = labelled?.label.toLowerCase() === "next step";
+              return (
+                <p key={index} className={styles.statusLine}>
+                  {isNextStep ? <span className={cx(styles.pill, styles.accent)}>Next</span> : null}
+                  {labelled ? (
+                    <>
+                      <strong className={styles.statusLabel}>{labelled.label}:</strong>{" "}
+                      <span>{renderMarkdownInline(labelled.body)}</span>
+                    </>
+                  ) : (
+                    <span>{renderInline(nodes)}</span>
+                  )}
+                </p>
+              );
+            })}
             <StrayText lines={view.other.status} />
           </section>
         ) : null}
@@ -271,11 +373,7 @@ export function TaskNoteVisual({ view, sourceMode, onToggleSource, onOp, hideQue
             <Label>Points of interest</Label>
             <ul className={styles.poi}>
               {view.poi.map((item) => (
-                <li key={item.id || item.file}>
-                  {item.file ? <code>{item.file}</code> : null}
-                  {item.file && item.note.length ? <span>: </span> : null}
-                  <span>{renderInline(item.note)}</span>
-                </li>
+                <PoiRow key={item.id || item.file} item={item} />
               ))}
             </ul>
             <StrayText lines={view.other.poi} />
@@ -315,7 +413,10 @@ export function TaskNoteVisual({ view, sourceMode, onToggleSource, onOp, hideQue
           </section>
         ) : null}
       </article>
-      <div className={styles.freeform}>{children}</div>
+      {children ? <details className={styles.freeform}>
+        <summary>Additional notes</summary>
+        {children}
+      </details> : null}
     </div>
   );
 }

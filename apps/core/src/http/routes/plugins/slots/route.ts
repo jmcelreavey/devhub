@@ -1,10 +1,10 @@
 import { pluginSlotInvoke, pluginSlots } from "../../../../../../../packages/shared/actions/plugins";
-import { assertPluginManagement, pluginError, pluginJson, readJson, serverPluginContext } from "../../../../lib/plugins/http";
+import { assertPluginRuntimeAccess, pluginError, pluginJson, readJson, serverPluginContext } from "../../../../lib/plugins/http";
 import { invokeRuntimeSlot, runtimeSlots } from "../../../../lib/plugins/runtime-slots";
 
 
 export async function GET(req: Request) {
-  const auth = assertPluginManagement(req);
+  const auth = assertPluginRuntimeAccess(req);
   if (!auth.ok) return auth.response;
   const location = new URL(req.url).searchParams.get("location");
   if (location !== "repo" && location !== "task" && location !== "setup") return pluginJson({ error: "Invalid slot location" }, 400);
@@ -16,7 +16,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = assertPluginManagement(req);
+  const auth = assertPluginRuntimeAccess(req);
   if (!auth.ok) return auth.response;
   try {
     const ctx = serverPluginContext();

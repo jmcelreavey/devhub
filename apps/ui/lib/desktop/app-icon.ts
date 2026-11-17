@@ -5,12 +5,21 @@ import { getThemeSelectionFromDom, subscribeThemeSelection } from "@/lib/themes/
 const DEVHUB_VALUE = "__devhub__";
 const BOTTLE_VALUE = "__bottle__";
 
-export type DesktopIconKind = "default" | "plugin" | "halloween";
+export type DesktopIconKind = "default" | "plugin" | "halloween" | "christmas" | "easter" | "stpatrick" | "valentine" | "newyear";
+
+const SEASONAL_ICONS: Readonly<Record<string, DesktopIconKind>> = {
+  hollow: "halloween",
+  christmas: "christmas",
+  "velvet-warren": "easter",
+  "clover-room": "stpatrick",
+  "love-letters": "valentine",
+  "midnight-toast": "newyear",
+};
 
 /**
  * Which OS icon the current in-app logo corresponds to.
  *
- * Hollow temporarily overrides every brand. Otherwise decorative picks keep
+ * Seasonal themes temporarily override every brand. Otherwise decorative picks keep
  * the last brand, and `__devhub__` restores the bundled mark even with a plugin.
  */
 export function desktopIconKind(
@@ -18,7 +27,7 @@ export function desktopIconKind(
   hasPluginBrand: boolean = Boolean(runtimeBrandLogo),
   preset: string = "graphite",
 ): DesktopIconKind | null {
-  if (preset === "hollow") return "halloween";
+  if (Object.hasOwn(SEASONAL_ICONS, preset)) return SEASONAL_ICONS[preset];
   if (stored === DEVHUB_VALUE) return "default";
   if (stored === BOTTLE_VALUE || stored === "") {
     return hasPluginBrand ? "plugin" : "default";

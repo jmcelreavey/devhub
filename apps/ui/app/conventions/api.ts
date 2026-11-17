@@ -14,6 +14,7 @@ export interface RuleView extends ConventionRule {
 export interface OverviewPayload {
   prefs: ConventionsPrefs;
   repos: ConventionsSummary[];
+  ownedRepos: string[];
   /** Repos you could mine but haven't. */
   candidates: string[];
   /** Lower-cased repos with a run in flight. */

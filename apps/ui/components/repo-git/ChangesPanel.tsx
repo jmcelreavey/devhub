@@ -12,7 +12,7 @@ import { launchAgentJob } from "@/lib/agent/job";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { reviewCommentsStore,useReviewComments,type ReviewComment } from "@/lib/git/review-comments";
 import { recordUndo } from "@/lib/git/undo-stack";
-import { useStoredFraction } from "@/lib/hooks/use-stored-state";
+import { useStoredChoice, useStoredFraction } from "@/lib/hooks/use-stored-state";
 import { useToast } from "@/lib/hooks/use-toast";
 import { openRepoFileInCursor } from "@/lib/editor/open-in-cursor-client";
 import { useHistory } from "@/lib/navigation";
@@ -30,7 +30,9 @@ Copy,
 Eye,
 File,
 Folder,
+FolderTree,
 GitCommit,
+List,
 MessageSquarePlus,
 RefreshCw,
 RotateCcw,
@@ -39,7 +41,8 @@ Trash2,
 Upload,
 X,
 } from "lucide-react";
-import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from "react";
+import { useCallback,useEffect,useMemo,useRef,useState } from "react";
+import { ChangesFileSection, FILE_GROUPINGS, type FileGrouping } from "./ChangesFileSection";
 import { CouplingHints } from "./CouplingHints";
 import { DiffMaximizeModal } from "./DiffMaximizeModal";
 import { DIFF_CONTEXT_LINES,DiffToolbar,useDiffViewMode,type DiffContextMode } from "./DiffToolbar";
@@ -47,6 +50,8 @@ import { GitDiffView } from "./GitDiffView";
 import { RepoFileOpenMenu } from "./RepoFileOpenMenu";
 import {
 fetchGitJson,
+fetchRepoStatus,
+recallStatus,
 IconBtn,
 postGitAction,
 readCommitModePref,
@@ -218,6 +223,42 @@ function splitNoiseFiles(files: StatusFile[]): { visible: StatusFile[]; noise: S
   return { visible, noise };
 }
 
+/**
+ * Where the rows will be once git has done it, so a click moves them at once.
+ * Empty `paths` means everything. Only the fields the lists read are updated;
+ * the status fetched after the POST replaces this wholesale.
+ */
+function optimisticStage(status: StatusPayload, action: "stage" | "unstage", paths: string[]): StatusPayload {
+  const targets = paths.length > 0 ? new Set(paths) : null;
+  const files = status.files.map((file): StatusFile => {
+    if (targets && !targets.has(file.path)) return file;
+    if (isUnmergedFile(file)) return file;
+    if (action === "stage") {
+      if (!file.unstaged) return file;
+      const indexStatus = file.untracked ? "A" : file.worktreeStatus || file.indexStatus || "M";
+      return { ...file, staged: true, unstaged: false, untracked: false, indexStatus, worktreeStatus: "", status: indexStatus };
+    }
+    if (!file.staged) return file;
+    const wasAdded = file.indexStatus === "A";
+    const worktreeStatus = wasAdded ? "?" : file.worktreeStatus || file.indexStatus || "M";
+    return {
+      ...file,
+      staged: false,
+      unstaged: true,
+      untracked: wasAdded,
+      indexStatus: wasAdded ? "?" : "",
+      worktreeStatus,
+      status: wasAdded ? "??" : worktreeStatus,
+    };
+  });
+  return {
+    ...status,
+    files,
+    staged: files.filter((file) => file.staged),
+    unstaged: files.filter((file) => file.unstaged),
+  };
+}
+
 export function ChangesPanel({
   repoName,
   repoPath,
@@ -231,7 +272,9 @@ export function ChangesPanel({
   focusPath = null,
   onFocusPathConsumed,
   stacked = false,
+  embedded = false,
   incomingSelectionId = null,
+  refreshToken = 0,
 }: GitPanelHandlers & {
   repoName: string;
   repoPath: string;
@@ -242,7 +285,11 @@ export function ChangesPanel({
   onFocusPathConsumed?: () => void;
   /** File lists above the diff — for the narrow pane beside the history graph. */
   stacked?: boolean;
+  /** Rendered inside History WIP pane, which already has Refresh / Undo in its toolbar. */
+  embedded?: boolean;
   incomingSelectionId?: string | null;
+  /** Bumped by the workspace when the working tree may have changed elsewhere. */
+  refreshToken?: number;
 }) {
   const history = useHistory();
   const toast = useToast();
@@ -254,7 +301,7 @@ export function ChangesPanel({
   const clearingIncoming = useRef(false);
   const [pairingOpen, setPairingOpen] = useState(false);
   const [diffRevision, setDiffRevision] = useState("");
-  const [status, setStatus] = useState<StatusPayload | null>(null);
+  const [status, setStatus] = useState<StatusPayload | null>(() => recallStatus(repoName));
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<{ path: string; staged: boolean } | null>(null);
   const [diffLines, setDiffLines] = useState<DiffLine[]>([]);
@@ -264,6 +311,7 @@ export function ChangesPanel({
   const [contextMode, setContextMode] = useState<DiffContextMode>("default");
   const [diffView, setDiffView] = useDiffViewMode();
   const [mdPreview, setMdPreview] = useState(false);
+  const [grouping, setGrouping] = useStoredChoice<FileGrouping>("devhub:repo-git:changes-grouping", "folders", FILE_GROUPINGS);
   const [listFr, setListFr] = useStoredFraction("devhub:repo-git:changes-list-fr", 0.4);
   const [diffMaximized, setDiffMaximized] = useState(false);
   const closeMaximized = useCallback(() => setDiffMaximized(false), []);
@@ -373,7 +421,7 @@ export function ChangesPanel({
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const json = await fetchGitJson<StatusPayload>(repoApi(repoName, "/git/status"));
+      const json = await fetchRepoStatus(repoName);
       setStatus(json);
       const visible = json.files.filter((f) => !isGitNoisePath(f.path));
       onVisibleDirtyChange?.(visible.length);
@@ -396,6 +444,15 @@ export function ChangesPanel({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Another panel staged something, or a file changed on disk. The request is
+  // shared with whoever else is refreshing, so this costs nothing extra.
+  const seenRefreshToken = useRef(refreshToken);
+  useEffect(() => {
+    if (seenRefreshToken.current === refreshToken) return;
+    seenRefreshToken.current = refreshToken;
+    void refresh();
+  }, [refreshToken, refresh]);
 
   useEffect(() => {
     if (!focusPath || !status) return;
@@ -497,7 +554,10 @@ export function ChangesPanel({
       });
       if (!ok) return;
     }
-    setActing(`${action}:${paths.join(",") || "all"}`);
+    setActing(`${action}:${paths.length > 20 ? `${paths.length} paths` : paths.join(",") || "all"}`);
+    // Move the rows now; the status read after the POST settles any difference
+    // (a staged folder becoming its files, a partially staged file).
+    if (action !== "discard") setStatus((prev) => (prev ? optimisticStage(prev, action, paths) : prev));
     try {
       const payload: Record<string, unknown> =
         paths.length === 1
@@ -510,14 +570,13 @@ export function ChangesPanel({
       if (!result.ok) {
         if (result.kind === "index-lock") {
           onIndexLock?.(result.message);
+          void refresh();
           return;
         }
         throw new Error(gitFailureMessage(result));
       }
-      toast.success(
-        options?.successLabel ??
-          (action === "stage" ? "Staged" : action === "unstage" ? "Unstaged" : "Discarded"),
-      );
+      // Staging is visible in the list itself; a toast per click is noise.
+      if (action === "discard") toast.success(options?.successLabel ?? "Discarded");
       if (action === "discard") {
         const discarded = new Set(paths);
         if (!selected || discarded.has(selected.path)) {
@@ -527,10 +586,12 @@ export function ChangesPanel({
           setDirPreview(null);
         }
       }
-      onMutate();
+      onMutate(action === "discard" ? undefined : "index");
       await refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Action failed");
+      // The optimistic move was wrong; put the real lists back.
+      if (action !== "discard") void refresh();
     } finally {
       setActing(null);
     }
@@ -587,7 +648,7 @@ export function ChangesPanel({
       const count = opts.lineIndexes?.length ?? 0;
       const what = count > 0 ? `${count} line${count === 1 ? "" : "s"}` : "hunk";
       toast.success(selected.staged ? `Unstaged ${what}` : `Staged ${what}`);
-      onMutate();
+      onMutate("index");
       await refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Hunk action failed");
@@ -831,7 +892,7 @@ export function ChangesPanel({
     return (
       <div className="repo-git-changes">
         {editorPanels}
-        <div className="repo-git-changes-toolbar">{pairingButton}</div>
+        {!embedded && <div className="repo-git-changes-toolbar">{pairingButton}</div>}
         <SkeletonRows count={4} height={28} />
       </div>
     );
@@ -872,24 +933,39 @@ export function ChangesPanel({
       </div>
     ) : null;
 
+  const groupingToggle = (
+    <button
+      type="button"
+      className="btn btn-ghost"
+      aria-pressed={grouping === "folders"}
+      title={grouping === "folders" ? "Showing files grouped by folder. Click for a flat list." : "Showing a flat list. Click to group files by folder."}
+      onClick={() => setGrouping(grouping === "folders" ? "flat" : "folders")}
+    >
+      {grouping === "folders" ? <FolderTree size={11} /> : <List size={11} />} {grouping === "folders" ? "Folders" : "Flat"}
+    </button>
+  );
+
   return (
     <div className="repo-git-changes">
       {editorPanels}
-      <div className="repo-git-changes-toolbar">
-        {pairingButton}
-        <button type="button" className="btn btn-ghost" disabled={acting !== null} onClick={() => void refresh()}>
-          <RefreshCw size={11} className={loading ? "animate-spin" : undefined} /> Refresh
-        </button>
-        <div className="repo-git-spacer" />
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={acting !== null}
-          onClick={() => void undoLastCommit()}
-        >
-          <RotateCcw size={11} /> Undo commit
-        </button>
-      </div>
+      {!embedded && (
+        <div className="repo-git-changes-toolbar">
+          {pairingButton}
+          <button type="button" className="btn btn-ghost" disabled={acting !== null} onClick={() => void refresh()}>
+            <RefreshCw size={11} className={loading ? "animate-spin" : undefined} /> Refresh
+          </button>
+          {groupingToggle}
+          <div className="repo-git-spacer" />
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={acting !== null}
+            onClick={() => void undoLastCommit()}
+          >
+            <RotateCcw size={11} /> Undo commit
+          </button>
+        </div>
+      )}
 
       {cleanTree || noiseOnly ? (
         <div className="repo-git-empty">
@@ -929,7 +1005,14 @@ export function ChangesPanel({
         handleLabel="Resize file list and diff"
         primary={
         <div className="repo-git-file-cols">
-          <FileSection
+          <ChangesFileSection
+            grouping={grouping}
+            groupAction={{
+              label: "Unstage",
+              symbol: "−",
+              disabled: acting !== null,
+              run: (paths) => void stageAction("unstage", undefined, { paths, successLabel: "Unstaged" }),
+            }}
             title="Staged"
             files={stagedSplit.visible}
             selected={selected}
@@ -1002,7 +1085,14 @@ export function ChangesPanel({
               )
             }
           />
-          <FileSection
+          <ChangesFileSection
+            grouping={grouping}
+            groupAction={{
+              label: "Stage",
+              symbol: "+",
+              disabled: acting !== null,
+              run: (paths) => void stageAction("stage", undefined, { paths, successLabel: "Staged" }),
+            }}
             title="Unstaged"
             files={unstagedSplit.visible}
             selected={selected}
@@ -1383,89 +1473,6 @@ function DirectoryPreview({
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-/** File rows render a chunk at a time — a 46k-change repo must not freeze the tab. */
-const FILE_LIST_CHUNK = 300;
-
-function FileSection({
-  title,
-  files,
-  selected,
-  selectStaged,
-  onSelect,
-  actions,
-  headerAction,
-  dropStage,
-  dropOver = false,
-  onRowDragStart,
-  onRowContextMenu,
-}: {
-  title: string;
-  files: StatusFile[];
-  selected: { path: string; staged: boolean } | null;
-  selectStaged: boolean;
-  onSelect: (path: string) => void;
-  actions: (path: string) => ReactNode;
-  headerAction?: ReactNode;
-  /** Set when this section accepts dragged file rows. */
-  dropStage?: "staged" | "unstaged";
-  dropOver?: boolean;
-  onRowDragStart?: (event: React.PointerEvent, file: StatusFile) => void;
-  onRowContextMenu?: (event: React.MouseEvent, file: StatusFile) => void;
-}) {
-  const [renderLimit, setRenderLimit] = useState(FILE_LIST_CHUNK);
-  const shown = files.length > renderLimit ? files.slice(0, renderLimit) : files;
-  const hidden = files.length - shown.length;
-  return (
-    <div
-      className="repo-git-file-section"
-      data-drop-stage={dropStage}
-      data-drop-over={dropOver || undefined}
-    >
-      <div className="repo-git-section-label">
-        <span>{title}</span>
-        <span className="repo-git-section-label-end">
-          {headerAction}
-          <span className="badge badge-muted">{files.length}</span>
-        </span>
-      </div>
-      {files.length === 0 ? (
-        <div className="repo-git-empty-sm">Nothing here</div>
-      ) : (
-        shown.map((f) => {
-          const active = selected?.path === f.path && selected.staged === selectStaged;
-          return (
-            <div
-              key={`${title}:${f.path}`}
-              className="repo-git-file-row"
-              data-active={active || undefined}
-              data-conflict={isUnmergedFile(f) || undefined}
-              onPointerDown={onRowDragStart ? (event) => onRowDragStart(event, f) : undefined}
-              onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(event, f) : undefined}
-              style={{ touchAction: onRowDragStart ? "none" : undefined }}
-            >
-              <button type="button" className="repo-git-file-main" onClick={() => onSelect(f.path)}>
-                <span className="repo-git-file-status">{f.status}</span>
-                {looksLikeDirectoryPath(f.path) ? <Folder size={11} aria-hidden /> : null}
-                <span className="truncate font-mono" title={f.path}>{f.path}</span>
-              </button>
-              <div className="repo-git-file-actions">{actions(f.path)}</div>
-            </div>
-          );
-        })
-      )}
-      {hidden > 0 ? (
-        <button
-          type="button"
-          className="btn btn-ghost repo-git-file-more"
-          onClick={() => setRenderLimit((limit) => limit + FILE_LIST_CHUNK)}
-        >
-          Show {Math.min(FILE_LIST_CHUNK, hidden).toLocaleString()} more files ({hidden.toLocaleString()} hidden)
-        </button>
-      ) : null}
     </div>
   );
 }

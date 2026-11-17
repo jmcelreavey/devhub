@@ -148,7 +148,8 @@ it("reports degraded domains until a healthy stream reconnects", () => {
   unsubscribeNotes();
 });
 
-it("shares one stream while adding and removing scoped repositories", () => {
+it("moves to a new stream for a changed scope without a gap or a catch-up", () => {
+  vi.useFakeTimers();
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   vi.stubGlobal("document", document);
   vi.stubGlobal("window", new EventTarget());
@@ -157,88 +158,53 @@ it("shares one stream while adding and removing scoped repositories", () => {
   const refresh = vi.fn();
   unsubscribe = subscribeToTaskEvents({ refresh, connection: vi.fn() });
   const first = ClosedEventSource.instances[0];
-  const checkout = subscribeToTaskEvents({ checkout: true, domains: ["git"], refresh: vi.fn(), connection: vi.fn() });
-  expect(first.closed).toBe(true);
-  expect(ClosedEventSource.instances[1].url).toBe("/api/events?checkout=1");
+  first.dispatchEvent(new MessageEvent("ready", { data: '{"degradedDomains":[]}' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  // Leaving one repo and entering another in the same tick is one move.
+  const old = subscribeToTaskEvents({ repo: "old-repo", domains: ["git"], refresh: vi.fn(), connection: vi.fn() });
+  old();
   const repo = subscribeToTaskEvents({ repo: "my-repo", domains: ["git"], refresh: vi.fn(), connection: vi.fn() });
-  expect(ClosedEventSource.instances[2].url).toBe("/api/events?checkout=1&repo=my-repo");
+  vi.runOnlyPendingTimers();
+  expect(ClosedEventSource.instances).toHaveLength(2);
+  const next = ClosedEventSource.instances[1];
+  expect(next.url).toBe("/api/events?repo=my-repo");
+
+  // The old stream keeps delivering until the new one is ready.
+  expect(first.closed).toBe(false);
+  first.dispatchEvent(new MessageEvent("invalidate", { data: "{}" }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+  next.dispatchEvent(new MessageEvent("ready", { data: '{"degradedDomains":[]}' }));
+  expect(first.closed).toBe(true);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  next.dispatchEvent(new MessageEvent("invalidate", { data: "{}" }));
+  expect(refresh).toHaveBeenCalledTimes(3);
+
   repo();
-  expect(ClosedEventSource.instances[3].url).toBe("/api/events?checkout=1");
-  checkout();
-  expect(ClosedEventSource.instances[4].url).toBe("/api/events");
-  ClosedEventSource.instances[4].dispatchEvent(new MessageEvent("ready", { data: '{"degradedDomains":[]}' }));
-  expect(refresh).toHaveBeenCalledTimes(1);
+  vi.runOnlyPendingTimers();
+  expect(ClosedEventSource.instances[2].url).toBe("/api/events");
 });
 
-it("shares plugin scope and catches other subscribers up on reconnection", () => {
+it.each([
+  [{ checkout: true }, "/api/events?checkout=1"],
+  [{ plugins: true }, "/api/events?plugins=1"],
+  [{ records: true }, "/api/events?records=1"],
+  [{ recall: true }, "/api/events?recall=1"],
+  [{ content: true }, "/api/events?content=1"],
+  [{ docs: true }, "/api/events?docs=1"],
+] as const)("watches %o only while a subscriber needs it", (scope, url) => {
+  vi.useFakeTimers();
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   vi.stubGlobal("document", document);
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("EventSource", ClosedEventSource);
   ClosedEventSource.instances = [];
-  const refresh = vi.fn();
-  unsubscribe = subscribeToTaskEvents({ refresh, connection: vi.fn() });
-  const plugins = subscribeToTaskEvents({ plugins: true, domains: ["plugins"], refresh: vi.fn(), connection: vi.fn() });
-  expect(ClosedEventSource.instances[0].closed).toBe(true);
-  expect(ClosedEventSource.instances[1].url).toBe("/api/events?plugins=1");
+  unsubscribe = subscribeToTaskEvents({ refresh: vi.fn(), connection: vi.fn() });
+  const scoped = subscribeToTaskEvents({ ...scope, refresh: vi.fn(), connection: vi.fn() });
+  vi.runOnlyPendingTimers();
+  expect(ClosedEventSource.instances[1].url).toBe(url);
   ClosedEventSource.instances[1].dispatchEvent(new MessageEvent("ready", { data: '{"degradedDomains":[]}' }));
-  expect(refresh).toHaveBeenCalledTimes(1);
-  plugins();
-  expect(ClosedEventSource.instances[2].url).toBe("/api/events");
-});
-
-it("subscribes to local records only while they are needed", () => {
-  const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  vi.stubGlobal("document", document);
-  vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("EventSource", ClosedEventSource);
-  ClosedEventSource.instances = [];
-  unsubscribe = subscribeToTaskEvents({ refresh: vi.fn(), connection: vi.fn() });
-  const records = subscribeToTaskEvents({ records: true, domains: ["reps"], refresh: vi.fn(), connection: vi.fn() });
-  expect(ClosedEventSource.instances[0].closed).toBe(true);
-  expect(ClosedEventSource.instances[1].url).toBe("/api/events?records=1");
-  records();
-  expect(ClosedEventSource.instances[2].url).toBe("/api/events");
-});
-
-it("scopes recall watchers to active subscribers", () => {
-  const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  vi.stubGlobal("document", document);
-  vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("EventSource", ClosedEventSource);
-  ClosedEventSource.instances = [];
-  unsubscribe = subscribeToTaskEvents({ refresh: vi.fn(), connection: vi.fn() });
-  const recall = subscribeToTaskEvents({ recall: true, domains: ["recall"], refresh: vi.fn(), connection: vi.fn() });
-  expect(ClosedEventSource.instances[0].closed).toBe(true);
-  expect(ClosedEventSource.instances[1].url).toBe("/api/events?recall=1");
-  recall();
-  expect(ClosedEventSource.instances[2].url).toBe("/api/events");
-});
-
-it("watches the content checkout only while a subscriber needs it", () => {
-  const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  vi.stubGlobal("document", document);
-  vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("EventSource", ClosedEventSource);
-  ClosedEventSource.instances = [];
-  unsubscribe = subscribeToTaskEvents({ refresh: vi.fn(), connection: vi.fn() });
-  const content = subscribeToTaskEvents({ content: true, domains: ["git"], refresh: vi.fn(), connection: vi.fn() });
-  expect(ClosedEventSource.instances[0].closed).toBe(true);
-  expect(ClosedEventSource.instances[1].url).toBe("/api/events?content=1");
-  content();
-  expect(ClosedEventSource.instances[2].url).toBe("/api/events");
-});
-
-it("scopes documentation watching to active subscribers", () => {
-  const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  vi.stubGlobal("document", document);
-  vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("EventSource", ClosedEventSource);
-  ClosedEventSource.instances = [];
-  unsubscribe = subscribeToTaskEvents({ refresh: vi.fn(), connection: vi.fn() });
-  const docs = subscribeToTaskEvents({ docs: true, domains: ["recall"], refresh: vi.fn(), connection: vi.fn() });
-  expect(ClosedEventSource.instances[0].closed).toBe(true);
-  expect(ClosedEventSource.instances[1].url).toBe("/api/events?docs=1");
-  docs();
+  scoped();
+  vi.runOnlyPendingTimers();
   expect(ClosedEventSource.instances[2].url).toBe("/api/events");
 });

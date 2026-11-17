@@ -5,6 +5,8 @@ import { GitBranch } from "lucide-react";
 import { useSWRConfig } from "swr";
 import { EmptyState, FetchError, PageHeader, SkeletonRows } from "@/components";
 import { RepoOpenPrLink } from "@/components/repos/RepoOpenPrLink";
+import { RepoLinkMenu } from "@/components/repos/RepoContextLink";
+import { useContextMenu } from "@/components/shell/ContextMenu";
 import { RepoActionBar } from "@/components/repo-hub/RepoActionBar";
 import { RepoWorkHub } from "@/components/repo-hub/RepoWorkHub";
 import { TaskDetailProvider } from "@/components/storyboard/TaskDetailProvider";
@@ -15,6 +17,7 @@ import type { RepoInfo, ReposApiPayload } from "@shared/repos/types";
 
 export function RepoHub({ name }: { name: string }) {
   useRouteHistoryLabel(name);
+  const menu = useContextMenu<string>();
   const { cache, mutate: mutateKey } = useSWRConfig();
   // Arriving from /repos, the list already holds this repo — paint it at once
   // and let the single-repo read refresh it, instead of a skeleton page.
@@ -49,6 +52,7 @@ export function RepoHub({ name }: { name: string }) {
 
   return (
     <div className="page-wrapper">
+      <div {...menu.bindRow(repo.name)}>
       <PageHeader
         title={repo.name}
         subtitle={<span className="font-mono break-all">{repo.path}</span>}
@@ -63,6 +67,8 @@ export function RepoHub({ name }: { name: string }) {
         }
         actions={<RepoActionBar repo={repo} actions={actions} />}
       />
+      </div>
+      {menu.target ? <RepoLinkMenu name={menu.target} open position={menu.position} onClose={menu.close} /> : null}
 
       {error ? <FetchError bare message={error.message} onRetry={refresh} /> : null}
       <TaskDetailProvider><RepoWorkHub key={repo.name} repo={repo} onMutate={refresh} /></TaskDetailProvider>

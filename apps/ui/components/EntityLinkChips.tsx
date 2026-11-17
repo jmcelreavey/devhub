@@ -11,7 +11,7 @@ import { useJiraTransition } from "@/lib/hooks/use-jira-transition";
  * should not re-echo the full task title.
  */
 
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
 import Link from "@/lib/navigation";
 import { useRouter } from "@/lib/navigation";
 import {
@@ -39,9 +39,11 @@ import { useTagMenuGroup } from "@/lib/hooks/use-tag-menu";
 import { buildEntityRefMenuGroups } from "@/lib/entity-ref-menu";
 import { openInBrowser } from "@/lib/desktop/bridge";
 import { repoLinkMatches } from "../../../packages/shared/ui-lib/repos/repo-link-match";
+import { repoColorIndex, shortRepoName } from "../../../packages/shared/ui-lib/repos/repo-chip";
 import { JiraTransitionModal } from "@/components/jira/JiraTransitionModal";
 import { copyTextAndToast } from "@/lib/pr-slack";
 import { useToast } from "@/lib/hooks/use-toast";
+import { RepoChipStatus } from "@/components/repos/RepoChipStatus";
 
 interface EntityLinksPayload {
   notes: EntityRef[];
@@ -69,6 +71,12 @@ const CHIP_LIMIT = 4;
  * a section header, not a card. No remove control: these stand for links held
  * by every row underneath, and one X could not sensibly unlink them all.
  */
+
+function repoChipStyle(ref: EntityRef): CSSProperties | undefined {
+  if (ref.kind !== "repo") return undefined;
+  return { ["--repo-chip-tint" as string]: `var(--repo-color-${repoColorIndex(ref.id || ref.label || "")})` } as CSSProperties;
+}
+
 export function SharedEntityChips({
   refs,
   label,
@@ -97,6 +105,7 @@ export function SharedEntityChips({
           <>
             <Icon size={10} aria-hidden />
             <span>{text}</span>
+            {ref.kind === "repo" ? <RepoChipStatus repoId={ref.id} /> : null}
             {external ? <ExternalLink size={9} aria-hidden className="entity-link-chip-out" /> : null}
           </>
         );
@@ -108,13 +117,21 @@ export function SharedEntityChips({
                 className="entity-link-chip"
                 data-entity-chip=""
                 data-kind={ref.kind}
+                data-repo-color={ref.kind === "repo" ? String(repoColorIndex(ref.id || ref.label || "")) : undefined}
+                style={repoChipStyle(ref)}
                 title={ref.label || text}
                 {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
               >
                 {inner}
               </Link>
             ) : (
-              <span className="entity-link-chip" data-entity-chip="" data-kind={ref.kind}>
+              <span
+                className="entity-link-chip"
+                data-entity-chip=""
+                data-kind={ref.kind}
+                data-repo-color={ref.kind === "repo" ? String(repoColorIndex(ref.id || ref.label || "")) : undefined}
+                style={repoChipStyle(ref)}
+              >
                 {inner}
               </span>
             )}
@@ -217,6 +234,10 @@ export function chipDisplayLabel(
     if (label.includes("/")) label = label.split("/").pop() || label;
     if (label.length > NOTE_LABEL_MAX) return `${label.slice(0, NOTE_LABEL_MAX - 1)}…`;
     return label || "Diagram";
+  }
+
+  if (ref.kind === "repo") {
+    return shortRepoName(label || ref.id) || "Repo";
   }
 
   if (
@@ -424,6 +445,7 @@ export function EntityLinkChips({
           <>
             <Icon size={10} aria-hidden />
             <span>{text}</span>
+            {ref.kind === "repo" ? <RepoChipStatus repoId={ref.id} /> : null}
             {external ? <ExternalLink size={9} aria-hidden className="entity-link-chip-out" /> : null}
           </>
         );
@@ -446,6 +468,8 @@ export function EntityLinkChips({
                 className="entity-link-chip"
                 data-entity-chip=""
                 data-kind={ref.kind}
+                data-repo-color={ref.kind === "repo" ? String(repoColorIndex(ref.id || ref.label || "")) : undefined}
+                style={repoChipStyle(ref)}
                 title={ref.label || text}
                 // External chips must not navigate the app (or the desktop
                 // shell) away from the page the user is working on.
@@ -455,7 +479,14 @@ export function EntityLinkChips({
                 {inner}
               </Link>
             ) : (
-              <span className="entity-link-chip" data-entity-chip="" data-kind={ref.kind} title={ref.label || text}>
+              <span
+                className="entity-link-chip"
+                data-entity-chip=""
+                data-kind={ref.kind}
+                data-repo-color={ref.kind === "repo" ? String(repoColorIndex(ref.id || ref.label || "")) : undefined}
+                style={repoChipStyle(ref)}
+                title={ref.label || text}
+              >
                 {inner}
               </span>
             )}

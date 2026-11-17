@@ -44,7 +44,7 @@ export function CommitContextChips({
 
   const tickets = data?.tickets ?? [];
   const notes = data?.notes ?? [];
-  const notePaths = new Set(notes.map((n) => n.path.replace(/\.json$/, "")));
+  const notePaths = new Set(notes.map((n) => n.path.replace(/\.(?:json|md)$/, "")));
   const related = (data?.related ?? []).filter((ref) => {
     // Already rendered above by their dedicated chip shapes.
     if (ref.kind === "jira" && tickets.some((t) => t.toUpperCase() === ref.id.toUpperCase())) {
@@ -105,7 +105,7 @@ export function CommitContextChips({
           className="repo-git-context-chip"
           data-kind="note"
           data-confidence={note.confidence}
-          href={`/notes/${note.path.replace(/\.json$/, "")}`}
+          href={`/notes/${note.path.replace(/\.(?:json|md)$/, "")}`}
           title={`${CONFIDENCE_LABEL[note.confidence]} — matched on ${note.via}`}
         >
           <BookOpen size={9} aria-hidden />

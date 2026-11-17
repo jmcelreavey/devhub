@@ -68,6 +68,14 @@ function statusRank(status: string): number {
   return 4;
 }
 
+export type TicketStatusGroup = "in-progress" | "review" | "blocked" | "todo" | "other" | "done";
+
+/** The workflow stage a Jira status belongs to, for grouping tickets the way Threads groups tasks. */
+export function ticketStatusGroup(status: string): TicketStatusGroup {
+  const rank = statusRank(status);
+  return rank === 9 ? "done" : rank === 0 ? "todo" : rank === 1 ? "in-progress" : rank === 2 ? "review" : rank === 3 ? "blocked" : "other";
+}
+
 /** "All", then each status that actually occurs among the tickets, in a natural workflow order, with its count. */
 export function ticketStatusTabs(tickets: readonly { status: string }[]): Array<{ status: string; count: number }> {
   const counts = new Map<string, { status: string; count: number }>();

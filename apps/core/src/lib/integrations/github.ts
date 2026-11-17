@@ -15,7 +15,7 @@ function item(ref: IntegrationRef, raw: z.infer<typeof IssueSchema>): Integratio
 }
 export const githubProvider: IntegrationProvider = {
   id: "github", apiVersion: 1, label: "GitHub",
-  capabilities: ["issue.read", "pr.read", "pr.search", "pr.create", "pr.update", "pr.publish"],
+  capabilities: ["issue.read", "pr.read", "pr.search", "pr.create", "pr.update", "pr.publish", "pr.merge"],
   prepareWrite: prepareGithubWrite,
   executeWrite: executeGithubWrite,
   accounts: () => accountsFor("github"),

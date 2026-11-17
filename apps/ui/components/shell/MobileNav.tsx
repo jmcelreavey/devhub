@@ -32,7 +32,7 @@ export function MobileNav() {
   const pluginItems = pluginNav.items;
   const pathname = usePathname();
   const search = useSearchParams();
-  const { counts, unseen, calendarRemaining, gitAttention } = useNavBadges();
+  const { counts, unseen, calendarRemaining } = useNavBadges();
 
   useEffect(() => {
     if (!open) return;
@@ -146,7 +146,7 @@ export function MobileNav() {
                         item={item}
                         onClick={() => setOpen(false)}
                         active={item.href === activeHref}
-                        count={countForItem(item.icon, counts, { calendarRemaining, gitAttention })}
+                        count={countForItem(item.icon, counts, { calendarRemaining })}
                         unseen={unseenForItem(item.icon, unseen)}
                       />
                     ))}

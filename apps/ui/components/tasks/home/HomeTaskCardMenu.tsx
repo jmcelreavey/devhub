@@ -13,8 +13,10 @@ import { useHomeTaskActions } from "./useHomeTaskActions";
 import { useHomeTaskJiraMenu } from "./useHomeTaskJiraMenu";
 import { mutate } from "swr";
 import { ClipboardCopy, FileText, MessageSquare, RotateCcw, Undo2, X } from "lucide-react";
-import { recoverCardFailure } from "@/app/storyboard/board-actions";
+import { recoverCardFailure, retryWork } from "@/app/storyboard/board-actions";
 import { useToast } from "@/lib/hooks/use-toast";
+import { useLive } from "@/lib/hooks/use-fetch";
+import type { BatchView } from "@shared/ui-lib/storyboard/batches";
 import { buildTaskReviewMessage, copyTextAndToast } from "@/lib/pr-slack";
 import { hasLiveWork } from "../../../../../packages/shared/ui-lib/storyboard/next-action";
 import { isTaskOwnershipBlocked } from "@shared/tasks/types.ts";
@@ -29,8 +31,9 @@ export function HomeTaskCardMenu({ card, profile, open, position, onClose, onSta
   const jiraMenu = useHomeTaskJiraMenu(card, profile);
   const pending = useTaskActionPending(card.taskId, profile);
   const toast = useToast();
+  const batches = useLive<{ batches: BatchView[] }>(profile ? `/api/work/orchestrations?profile=${encodeURIComponent(profile)}` : null, { refreshInterval: 5000, keepPreviousData: true });
   const recover = async (action: "retry" | "clear" | "restore") => {
-    const result = await recoverCardFailure(card, action, profile);
+    const result = action === "retry" ? await retryWork(card, "auto-retry", profile, batches.data?.batches) : await recoverCardFailure(card, action, profile);
     if (!result.ok) toast.error(result.error ?? "Couldn't update the failure.");
     else toast.success(action === "clear" ? "Failure cleared. Auto stays paused." : action === "restore" ? "Failure restored." : "Retrying failed step.", action === "clear" ? { duration: 7000, action: { label: "Undo", onClick: () => recover("restore") } } : undefined);
     await mutate((key) => typeof key === "string" && ["/api/storyboard", "/api/tasks", "/api/sidebar/counts"].some((prefix) => key.startsWith(prefix)));

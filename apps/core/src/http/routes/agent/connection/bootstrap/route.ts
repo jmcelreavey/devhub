@@ -2,6 +2,7 @@ import { requireDashboardAuth } from "../../../../../lib/api-utils";
 import { httpAction } from "../../../../../lib/actions/http";
 import { agentBootstrap } from "../../../../../../../../packages/shared/actions/agents";
 import { paseoPassword, paseoWebOrigin } from "../../../../../lib/paseo/client";
+import { isPhoneRequest } from "../../../../../lib/phone/sessions";
 
 
 function localRequest(req: Request): boolean {
@@ -14,7 +15,7 @@ function localRequest(req: Request): boolean {
 export async function POST(req: Request) {
   const auth = requireDashboardAuth(req);
   if (!auth.ok) return auth.response;
-  if (!localRequest(req)) {
+  if (!localRequest(req) && !isPhoneRequest(req)) {
     return Response.json({ error: "Open DevHub on this Mac to connect Paseo." }, { status: 403 });
   }
   return httpAction(agentBootstrap, {

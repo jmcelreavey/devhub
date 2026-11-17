@@ -150,7 +150,7 @@ function writeConflictWithRecovery(fd: number, bytes: Buffer, original: Buffer):
         writeConflictFd(fd, original);
       } catch (restoreError) {
         keepRecovery = true;
-        throw new AggregateError([error, restoreError], `Save and rollback failed. Original content preserved at ${recoveryPath}`);
+        throw new AggregateError([error, restoreError], `Save and rollback failed. Original content preserved at ${recoveryPath}`, { cause: restoreError });
       }
       throw error;
     }
@@ -218,9 +218,43 @@ function mergeConflicts(markers: GitConflictFile[], unmerged: GitConflictFile[])
   return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/** Bigger than any note a sync could have conflicted on; skips images and exports. */
+const MARKER_SCAN_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Marker conflicts among the content files that differ from HEAD.
+ *
+ * A sync can only leave markers in a file it wrote, and git lists those as
+ * modified or untracked. Reading every file under notes/, tasks/ and docs/
+ * instead (2,000 files, 150 MB, synchronously) cost over a second per call
+ * and stalled every other request while it ran; this endpoint is polled.
+ * Returns null when git cannot answer, so the caller can fall back.
+ */
+async function detectChangedMarkerConflicts(repoRoot: string): Promise<GitConflictFile[] | null> {
+  const prefixes = CONTENT_SYNC_PATHS.filter((prefix) => isSafeConflictPath(repoRoot, prefix));
+  if (prefixes.length === 0) return [];
+  const listed = await runGitRepoAsync(
+    repoRoot,
+    ["ls-files", "--modified", "--others", "--exclude-standard", "-z", "--", ...prefixes],
+    { env: { GIT_OPTIONAL_LOCKS: "0" } },
+  );
+  if (listed.status !== 0) return null;
+  const found: GitConflictFile[] = [];
+  for (const rel of new Set(listed.stdout.split("\0").filter(Boolean))) {
+    try {
+      const stat = await fs.promises.lstat(path.join(repoRoot, rel));
+      if (!stat.isFile() || stat.size > MARKER_SCAN_MAX_BYTES) continue;
+      if (MARKER_START.test(readFileNoFollow(repoRoot, rel))) found.push({ path: rel, source: "markers" });
+    } catch {
+      // deleted, unreadable or unsafe — not a marker conflict we can show
+    }
+  }
+  return found.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 export async function detectGitConflictsAsync(repoRoot: string): Promise<GitConflictFile[]> {
-  const markers = detectMarkerConflicts(repoRoot);
-  return mergeConflicts(markers, await detectUnmergedFiles(repoRoot));
+  const [changed, unmerged] = await Promise.all([detectChangedMarkerConflicts(repoRoot), detectUnmergedFiles(repoRoot)]);
+  return mergeConflicts(changed ?? detectMarkerConflicts(repoRoot), unmerged);
 }
 
 export function readConflictFileContent(repoRoot: string, filePath: string): string | null {

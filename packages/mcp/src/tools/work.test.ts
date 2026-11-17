@@ -1,16 +1,19 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it, vi } from "vitest";
-import { jiraTicketAssignInput, jiraTicketCreateInput, jiraTicketTransitionInput, prAutoReview, prAutoReviewSettingsSet, prPipelineInvestigate } from "../../../../packages/shared/actions/work.ts";
+import { jiraTicketAssignInput, jiraTicketCreateInput, jiraTicketTransitionInput, prAutoReview, prAutoReviewInput, prAutoReviewSettingsSet, prPipelineInvestigate } from "../../../../packages/shared/actions/work.ts";
 import type { Context } from "../context.ts";
 import { TOOL_ANNOTATIONS } from "../annotations.ts";
 import { DashboardClient, DashboardHttpError, type DashboardToolResult } from "../dashboard-client.ts";
 import { formatJiraTicket, registerWorkTools } from "./work.ts";
 
 describe("prs_list compatibility", () => {
-  it("adds structured rows for Slack without changing the existing text or input schema", async () => {
+  it("preserves assigned PRs outside owned repositories in text and structured rows", async () => {
     const authored = [{ repo: "team/service", number: 12, title: "Fix feed", url: "https://github.com/team/service/pull/12", checks: "passing", checkCounts: { passed: 3, failed: 0, pending: 0 }, approved: true, draft: true }];
+    const assigned = [{ repo: "other/service", number: 42, title: "Fix indexing", url: "https://github.com/other/service/pull/42" }];
     const dashboard = new DashboardClient("http://localhost:1337");
-    vi.spyOn(dashboard, "get").mockResolvedValue({ configured: true, authored, reviews: [] });
+    vi.spyOn(dashboard, "get").mockResolvedValue({ configured: true, authored, reviews: [], assigned });
     let run: (() => Promise<unknown>) | undefined;
     let configuration: unknown;
     const server = {
@@ -20,8 +23,8 @@ describe("prs_list compatibility", () => {
     };
     registerWorkTools(server as unknown as McpServer, { dashboard } as Context);
     const result = await run!() as { content: Array<{ type: string; text?: string }>; structuredContent?: unknown };
-    expect(result.content.filter((part) => part.type === "text")).toEqual([{ type: "text", text: "Authored (1):\n  - team/service#12 [passing: 3✓ 0✗ 0…] ✓approved Fix feed\n    https://github.com/team/service/pull/12\n\nAwaiting my review (0):\n  (none)" }]);
-    expect(result.structuredContent).toEqual({ authored, reviews: [] });
+    expect(result.content.filter((part) => part.type === "text").map(part => part.text).join("\n")).toContain(assigned[0]!.url);
+    expect(result.structuredContent).toEqual({ authored, reviews: [], assigned });
     expect(configuration).not.toHaveProperty("inputSchema");
     expect(configuration).not.toHaveProperty("outputSchema");
     expect(dashboard.get).toHaveBeenCalledExactlyOnceWith("/api/github/prs");
@@ -114,6 +117,45 @@ describe("auto-review confirmation", () => {
     const review = vi.fn().mockResolvedValue({ status: 200, body: {} });
     await prAutoReview.handler({ confirm, limit: 2 }, { review });
     expect(review).toHaveBeenCalledExactlyOnceWith({ dryRun, limit: 2 });
+  });
+
+  it("validates and forwards a specific GitHub PR without starting it in preview", async () => {
+    const url = "https://github.com/other/service/pull/42";
+    const review = vi.fn().mockResolvedValue({ status: 200, body: {} });
+    expect(prAutoReviewInput.safeParse({ url }).success).toBe(true);
+    expect(prAutoReviewInput.safeParse({ url: "https://example.com/other/service/pull/42" }).success).toBe(false);
+    await prAutoReview.handler({ url }, { review });
+    expect(review).toHaveBeenCalledExactlyOnceWith({ dryRun: true, url });
+  });
+
+  it("validates target URLs at the MCP boundary and requires confirmation before starting a targeted review", async () => {
+    const dashboard = new DashboardClient("http://localhost:1337");
+    const url = "https://github.com/other/service/pull/42";
+    const started = [{ repo: "other/service", number: 42, url, runId: "review-run", notePath: "pr-reviews/other-service-42" }];
+    const post = vi.spyOn(dashboard, "post").mockImplementation(async (_path, body) => ({ started: body && typeof body === "object" && "dryRun" in body && !body.dryRun ? started : [], errors: [], skipped: [] }));
+    const get = vi.spyOn(dashboard, "get").mockResolvedValue({ reviews: [{ ...started[0], state: "ready" }], incomplete: [] });
+    const server = new McpServer({ name: "work-test", version: "1" });
+    const client = new Client({ name: "work-test-client", version: "1" });
+    registerWorkTools(server, { dashboard } as Context);
+    const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const invalid = await client.callTool({ name: "prs_auto_review", arguments: { url: "https://example.com/other/service/pull/42", confirm: true } });
+      expect(invalid.isError).toBe(true);
+      expect(post).not.toHaveBeenCalled();
+      await client.callTool({ name: "prs_auto_review", arguments: { url } });
+      expect(post).toHaveBeenLastCalledWith("/api/github/prs/auto-review", { dryRun: true, url }, 120_000);
+      const result = await client.callTool({ name: "prs_auto_review", arguments: { url, confirm: true } });
+      expect(post).toHaveBeenLastCalledWith("/api/github/prs/auto-review", { dryRun: false, url }, 120_000);
+      expect(result.structuredContent).toMatchObject({ started });
+      const status = await client.callTool({ name: "prs_review_status", arguments: {} });
+      expect(get).toHaveBeenCalledExactlyOnceWith("/api/github/prs/auto-review", { scope: "local" }, 120_000);
+      expect(status.structuredContent).toMatchObject({ reviews: [{ url, state: "ready", runId: "review-run" }] });
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 });
 

@@ -94,7 +94,7 @@ export function highlightDiffLine(text: string, lang: string): ElementContent[] 
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   if (cache.size > 4000) cache.clear();
-  let out: ElementContent[] | null = null;
+  let out: ElementContent[] | null;
   try {
     // refractor types the root as RootContent[] (doctype etc.) — diff lines only
     // ever contain elements and text.

@@ -14,7 +14,7 @@ export function filterNotesSidebarTree(entries: TreeEntry[]): TreeEntry[] {
     if (entry.name === "diagrams") continue;
 
     if (entry.type === "file") {
-      if (entry.name.endsWith(".json")) result.push(entry);
+      if (/\.(?:json|md)$/.test(entry.name)) result.push(entry);
       continue;
     }
 

@@ -12,7 +12,7 @@ export function legacyTodayHref(search: string, hash = "", alias = false): strin
   let destination = "/work";
   const targets: Record<string, string> = {
     tasks: "/storyboard", jira: "/work?tab=jira", tickets: "/work?tab=jira",
-    history: "/work?tab=history", calendar: "/calendar", prs: "/prs", github: "/prs",
+    history: "/work?scope=done&range=week", calendar: "/calendar", prs: "/prs", github: "/prs",
     worktrees: "/prs?tab=cleanup", notes: notesPageHref(dailyNotePath(todayISO())),
     today: "/work", dashboard: "/work", focus: "/work",
   };

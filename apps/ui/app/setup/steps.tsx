@@ -1140,30 +1140,19 @@ export function JiraStep({
 }
 
 
-export type SetupAiProvider = "cursor-cli" | "chatgpt-cli" | "antigravity-cli" | "opencode" | "api";
+export type SetupAiProvider = "paseo" | "api";
 
 export function AgentCliStep({
   provider,
   onProviderChange,
-  opencodeModel,
-  onOpencodeModelChange,
-  cursorModel,
-  onCursorModelChange,
   availability,
   desktop = false,
 }: {
   provider: SetupAiProvider | null;
   onProviderChange: (v: SetupAiProvider) => void;
   desktop?: boolean;
-  opencodeModel: string;
-  onOpencodeModelChange: (v: string) => void;
-  cursorModel: string;
-  onCursorModelChange: (v: string) => void;
   availability: {
-    cursorAgentInstalled: boolean;
-    chatgptCliInstalled: boolean;
-    antigravityCliInstalled: boolean;
-    opencodeInstalled: boolean;
+    paseoReady: boolean;
     apiConfigured: boolean;
   };
 }) {
@@ -1175,32 +1164,11 @@ export function AgentCliStep({
     hint?: string;
   }> = [
     {
-      value: "cursor-cli",
-      title: "Cursor CLI",
-      description: "cursor-agent for learn-repo, briefings, and one-shot agent jobs.",
-      available: availability.cursorAgentInstalled,
-      hint: "Install: curl https://cursor.com/install -fsS | bash",
-    },
-    {
-      value: "chatgpt-cli",
-      title: "ChatGPT CLI",
-      description: "Codex from ChatGPT.app (or codex on PATH) for generation and agent jobs.",
-      available: availability.chatgptCliInstalled,
-      hint: "Install the ChatGPT macOS app, or the Codex CLI.",
-    },
-    {
-      value: "antigravity-cli",
-      title: "Antigravity CLI",
-      description: "agy for generation and agent jobs. Launches with --dangerously-skip-permissions.",
-      available: availability.antigravityCliInstalled,
-      hint: "Install the Antigravity CLI (agy).",
-    },
-    {
-      value: "opencode",
-      title: "OpenCode",
-      description: "opencode run / HTTP sessions — uses opencode.json unless overridden below.",
-      available: availability.opencodeInstalled,
-      hint: "Install opencode, then revisit this step.",
+      value: "paseo",
+      title: "Paseo default",
+      description: "Use the same provider and model as your coding agents.",
+      available: availability.paseoReady,
+      hint: "Connect Paseo and choose a ready provider above.",
     },
     {
       value: "api",
@@ -1216,11 +1184,11 @@ export function AgentCliStep({
   return (
     <div>
       <h2 style={{ fontSize: "20px", fontWeight: 700, color: "var(--text)", marginBottom: "4px" }}>
-        AI Provider
+        Text generation
       </h2>
       <p style={{ color: "var(--text-subtle)", fontSize: "13px", marginBottom: "16px", lineHeight: 1.5 }}>
-        One default for learn-repo, morning briefings, and agent launches. Local CLIs are preferred —
-        you only need an API key if you pick HTTP API.
+        Summaries, repo explanations and briefings use your Paseo defaults.
+        You only need an API key if you pick HTTP API.
         {desktop ? " Saved for this app." : (
           <>
             {" "}Saved as <code style={{ fontSize: "11px" }}>DEVHUB_AI_PROVIDER</code> in{" "}
@@ -1258,7 +1226,7 @@ export function AgentCliStep({
                 {option.title}
                 {!option.available && (
                   <span style={{ fontWeight: 400, color: "var(--text-muted)", marginLeft: 6 }}>
-                    (not installed)
+                    (not ready)
                   </span>
                 )}
               </div>
@@ -1273,25 +1241,6 @@ export function AgentCliStep({
             </div>
           </label>
         ))}
-      </div>
-      <div style={{ marginTop: "16px" }}>
-        {provider === "opencode" ? (
-          <FormField
-            label="OpenCode model override (optional)"
-            value={opencodeModel}
-            onChange={onOpencodeModelChange}
-            placeholder="provider/model, e.g. cursor-acp/cursor-grok-4.5-high — blank uses opencode.json"
-            hint="Passed as opencode run --model. Leave blank to keep the shared opencode.json default."
-          />
-        ) : provider === "cursor-cli" ? (
-          <FormField
-            label="Cursor model"
-            value={cursorModel}
-            onChange={onCursorModelChange}
-            placeholder="cursor-grok-4.5-high"
-            hint="Passed as cursor-agent --model. Use a model id reported by cursor-agent --list-models."
-          />
-        ) : null}
       </div>
     </div>
   );

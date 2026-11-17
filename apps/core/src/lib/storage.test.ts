@@ -25,12 +25,12 @@ describe("NotesStorage", () => {
   });
 
   it("renames a note when only the name casing changes", async () => {
-    await storage.write("garden/sloped weeds purge", { x: 1 });
+    await storage.write("garden/sloped weeds purge", [{ id: "1", type: "paragraph" }]);
     const result = await storage.rename("garden/sloped weeds purge", "garden/Sloped Weeds Purge");
     expect(result).not.toBeNull();
-    expect(result!.content).toEqual({ x: 1 });
+    expect(result!.content).toEqual([{ id: "1", type: "paragraph" }]);
     expect(storage.read("garden/Sloped Weeds Purge")).not.toBeNull();
-    expect(result!.path).toMatch(/sloped weeds purge\.json$/i);
+    expect(result!.path).toMatch(/sloped weeds purge\.md$/i);
   });
 
   it("delete returns false for missing files", async () => {
@@ -38,7 +38,7 @@ describe("NotesStorage", () => {
   });
 
   it("delete removes existing files", async () => {
-    await storage.write("foo", { x: 1 });
+    await storage.write("foo", [{ id: "1", type: "paragraph" }]);
     expect(await storage.delete("foo")).toBe(true);
     expect(storage.read("foo")).toBeNull();
   });
@@ -51,7 +51,7 @@ describe("NotesStorage", () => {
   });
 
   it("deleteDir returns false for a file path", async () => {
-    await storage.write("solo", { x: 1 });
+    await storage.write("solo", [{ id: "1", type: "paragraph" }]);
     expect(await storage.deleteDir("solo")).toBe(false);
     expect(storage.read("solo")).not.toBeNull();
   });
@@ -70,20 +70,20 @@ describe("NotesStorage", () => {
   });
 
   it("blocks path traversal via ..", async () => {
-    await expect(storage.write("../escape", { x: 1 })).rejects.toThrow(/Path traversal/);
+    await expect(storage.write("../escape", [{ id: "1", type: "paragraph" }])).rejects.toThrow(/Path traversal/);
   });
 
   it("blocks absolute path traversal", async () => {
-    await expect(storage.write("/etc/passwd", { x: 1 })).rejects.toThrow(/Path traversal/);
+    await expect(storage.write("/etc/passwd", [{ id: "1", type: "paragraph" }])).rejects.toThrow(/Path traversal/);
   });
 
   it("list returns sorted tree entries", async () => {
-    await storage.write("z-last", {});
-    await storage.write("a-first", {});
+    await storage.write("z-last", []);
+    await storage.write("a-first", []);
     fs.mkdirSync(path.join(root, "subdir"), { recursive: true });
-    await storage.write("subdir/inner", {});
+    await storage.write("subdir/inner", []);
     const tree = storage.list();
-    expect(tree.map((e) => e.name)).toEqual(["subdir", "a-first.json", "z-last.json"]);
+    expect(tree.map((e) => e.name)).toEqual(["subdir", "a-first.md", "z-last.md"]);
   });
 
   it("list includes json files inside nested directories (does not treat dir name as .json file)", async () => {
@@ -93,7 +93,7 @@ describe("NotesStorage", () => {
     const tree = storage.list();
     const daily = tree.find((e) => e.type === "dir" && e.name === "daily");
     expect(daily).toBeDefined();
-    expect(daily!.children?.map((c) => c.name)).toContain("2026-05-11.json");
+    expect(daily!.children?.map((c) => c.name)).toContain("2026-05-11.md");
   });
 
   it("search includes learnings (full vault, not MCP workspace scope)", async () => {
@@ -101,7 +101,7 @@ describe("NotesStorage", () => {
       { id: "1", type: "paragraph", content: [{ type: "text", text: "vault learning hit" }] },
     ]);
     const results = storage.search("vault learning");
-    expect(results.map((r) => r.path)).toContain("learnings/topic.json");
+    expect(results.map((r) => r.path)).toContain("learnings/topic.md");
   });
 
   it("search finds matching text in note blocks", async () => {
@@ -114,7 +114,7 @@ describe("NotesStorage", () => {
     ]);
     const results = storage.search("hello");
     expect(results).toHaveLength(1);
-    expect(results[0].path).toBe("note.json");
+    expect(results[0].path).toBe("note.md");
   });
 
   it("search skips malformed JSON without throwing", async () => {

@@ -1,8 +1,11 @@
 "use client";
 
+import { TaskOutputChoice } from "../agents/TaskOutputChoice";
+import type { TaskOutputFormat } from "@shared/ui-lib/tasks/output-format";
 import { useState } from "react";
 import { Zap } from "lucide-react";
 import { ModalShell } from "@/components/shell/ModalShell";
+import { AutoPublishChoice, autoPublishFlags, type AutoPublish } from "./AutoPublishChoice";
 import { describeTierChoice, MODEL_TIERS, TIER_LABEL, TIER_STEP_LABEL, TIER_STEPS, type ModelTier, type ModelTierSettings } from "../../../../packages/shared/ui-lib/storyboard/model-tiers-shared";
 
 interface StartAutoDialogProps {
@@ -10,7 +13,7 @@ interface StartAutoDialogProps {
   settings: ModelTierSettings;
   busy: boolean;
   onClose: () => void;
-  onStart: (tiers: ModelTierSettings, saveAsDefaults: boolean, pauseAfterPlan: boolean, createPr: boolean) => void;
+  onStart: (tiers: ModelTierSettings, saveAsDefaults: boolean, pauseAfterPlan: boolean, publish: { createPr: boolean; pushToMain: boolean }, outputFormat: TaskOutputFormat) => void;
 }
 
 /** Start on auto with tiers other than the saved defaults: one row of step selects, then Start. */
@@ -18,7 +21,8 @@ export function StartAutoDialog({ open, settings, busy, onClose, onStart }: Star
   const [steps, setSteps] = useState(settings.steps);
   const [save, setSave] = useState(false);
   const [pauseAfterPlan, setPauseAfterPlan] = useState(true);
-  const [createPr, setCreatePr] = useState(false);
+  const [outputFormat, setOutputFormat] = useState<TaskOutputFormat>("notes");
+  const [publish, setPublish] = useState<AutoPublish>("local");
   const changed = TIER_STEPS.some((step) => steps[step] !== settings.steps[step]);
   return (
     <ModalShell
@@ -37,7 +41,7 @@ export function StartAutoDialog({ open, settings, busy, onClose, onStart }: Star
           <div className="flex gap-2">
             <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
             {/* Autofocused so Enter starts: still one action from here. */}
-            <button type="button" className="btn btn-primary" disabled={busy} autoFocus onClick={() => onStart({ ...settings, steps }, save && changed, pauseAfterPlan, createPr)}>
+            <button type="button" className="btn btn-primary" disabled={busy} autoFocus onClick={() => onStart({ ...settings, steps }, save && changed, pauseAfterPlan, autoPublishFlags(publish), outputFormat)}>
               {busy ? "Starting…" : "Start on auto"}
             </button>
           </div>
@@ -55,7 +59,8 @@ export function StartAutoDialog({ open, settings, busy, onClose, onStart }: Star
         ))}
       </div>
       <label className="flex items-center gap-2 mt-4 text-sm"><input type="checkbox" checked={pauseAfterPlan} disabled={busy} onChange={(event) => setPauseAfterPlan(event.target.checked)} />Pause after planning</label>
-      <label className="flex items-center gap-2 mt-2 text-sm"><input type="checkbox" checked={createPr} disabled={busy} onChange={(event) => setCreatePr(event.target.checked)} />Commit, push and open a PR before verification</label>
+      <div className="mt-3"><TaskOutputChoice value={outputFormat} onChange={setOutputFormat} disabled={busy} /></div>
+      <AutoPublishChoice className="mt-2 text-sm" value={publish} onChange={setPublish} disabled={busy} />
       <p className="mt-3 text-xs text-text-muted">
         {MODEL_TIERS.map((tier) => `${TIER_LABEL[tier]}: ${describeTierChoice(settings.tiers[tier])}`).join(" · ")}
       </p>

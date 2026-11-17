@@ -7,7 +7,7 @@ metadata:
 
 # Code review
 
-Review the diff between `HEAD` and a fixed point on two axes, then report them side by side:
+Review the supplied branch or working-tree artifact against a fixed point on two axes, then report them side by side:
 
 - **Standards.** Does the change follow this repo's documented conventions?
 - **Spec.** Does it do what the ticket or task asked for?
@@ -28,14 +28,38 @@ git diff <fixed-point>...HEAD
 git log <fixed-point>..HEAD --oneline
 ```
 
-Three-dot, so the comparison is against the merge-base. A bad ref or an empty diff stops here.
+Three-dot compares committed changes against the merge-base. A bad ref stops
+here. An empty committed range does not mean an empty local artifact.
+
+For local pre-PR or working-tree reviews, pin the merge-base once and inspect the
+complete implementation: committed branch changes, staged and unstaged changes,
+and untracked implementation files. The cumulative diff includes tracked work
+that a three-dot comparison omits:
+
+```bash
+git merge-base HEAD <fixed-point>
+git status --short --branch
+git diff --find-renames <merge-base>
+git diff --check <merge-base>
+git ls-files --others --exclude-standard
+```
+
+Read the untracked files too; they are not in `git diff`. Stop for an empty
+artifact only when the committed range, tracked working-tree changes and
+untracked implementation inventory are all empty. Do not stage, commit, stash,
+reset, rebase or switch branches merely to make the work reviewable.
+
+When the caller pins an exact base and artifact, keep that comparison even if a
+cached remote ref has advanced. Record the newer ref without substituting it for
+the supplied base. Report the reviewed HEAD, working-tree state and untracked
+coverage alongside the verdict.
 
 ## 2. Find the spec
 
 Look in this order:
 
 1. The DevHub task note and its `## Acceptance` / `## Plan`, when the prompt names a task id, date, or note path. `notes_read` that note. Curl the plan URL when one is given.
-2. The Jira ticket. Key from the task, the branch, or the commits. `jira_ticket_get` when the DevHub MCP is up. Acceptance criteria are the spec.
+2. The full Jira ticket. Key from the task, the branch, or the commits. Acceptance criteria are the spec. `jira_ticket_get` returns summary, status and assignee; it does not supply the description. For a task-linked review, read the cached task source context through DevHub. If it is missing or stale and refreshing is within scope, use the dashboard's source-context refresh action and read the full description, parent, links, comments and truncation flag. For direct HTTP, read the current action schema and send a matching dashboard Origin header. Do not extract credentials. Refresh updates DevHub's source cache; respect any restriction on local writes, and do not acknowledge source revisions, change Jira or launch implementation as a side effect. If full Jira context remains unavailable, report that limitation and review the available task spec without inventing acceptance criteria.
 3. A GitHub PR body or a linked issue (`gh pr view`), when a PR exists.
 4. A path the user passed.
 5. A spec under `docs/` or `specs/` that matches the branch or the feature.

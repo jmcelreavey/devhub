@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { formatAgentForTool } from "../agent/sync-format";
 import { agentDirEntries, TOOL_DIRS } from "./skills";
-import { safeRemovePath } from "../server-utils";
+import { writeAtomicNow } from "../atomic-write";
 import { pluginAssetDirs } from "../plugins/registry";
 import { pluginOriginGuard, managedTargetPaths } from "../plugins/origin-guard";
 import { withPluginPathsLock } from "../plugins/lock";
@@ -95,6 +95,7 @@ async function syncAgentsLocked(opts: SyncAgentsOptions): Promise<number> {
 
   const originGuard = pluginOriginGuard();
   let synced = 0;
+  let failed = 0;
   for (const { tool, path: targetRoot } of entries) {
     emit(`[${tool}:agents] ${targetRoot}`);
     for (const agent of sourceAgents) {
@@ -116,16 +117,16 @@ async function syncAgentsLocked(opts: SyncAgentsOptions): Promise<number> {
       }
       try {
         fs.mkdirSync(targetRoot, { recursive: true });
-        safeRemovePath(dst);
         const raw = fs.readFileSync(src, "utf-8");
         const formatted = formatAgentForTool(raw, tool);
         if (formatted === raw && !raw.startsWith("---")) {
           emit(`  WARN: ${agent} has no frontmatter; copied unchanged`);
         }
-        fs.writeFileSync(dst, formatted, "utf-8");
+        writeAtomicNow(dst, formatted);
         emit(`  SYNCED: ${agent}`);
         synced++;
       } catch (e) {
+        failed++;
         emit(`  FAILED: ${agent} (${e instanceof Error ? e.message : String(e)})`);
       }
     }
@@ -146,6 +147,7 @@ async function syncAgentsLocked(opts: SyncAgentsOptions): Promise<number> {
           fs.rmSync(stale, { force: true });
           emit(`  PRUNED: ${name}`);
         } catch (e) {
+          failed++;
           emit(`  PRUNE FAILED: ${name} (${e instanceof Error ? e.message : String(e)})`);
         }
       }
@@ -153,5 +155,5 @@ async function syncAgentsLocked(opts: SyncAgentsOptions): Promise<number> {
   }
 
   emit(`Done. ${synced} agent(s) synced.`);
-  return 0;
+  return failed > 0 ? 1 : 0;
 }

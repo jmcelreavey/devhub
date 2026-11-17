@@ -41,6 +41,7 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [run, setRun] = useState<RunState | null>(null);
   const [running, setRunning] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   /** Comma-separated skill dir names — applied to Sync Skills + Collect Skills only. */
   const [excludeSkillsCsv, setExcludeSkillsCsv] = useState("");
   const [excludeAgentsCsv, setExcludeAgentsCsv] = useState("");
@@ -124,6 +125,7 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
   }
 
   const previewMeta = previewing ? scripts.find((s) => s.id === previewing) ?? null : null;
+  const visibleScripts = scripts.filter(script => `${script.label} ${script.description}`.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.label.localeCompare(b.label));
 
   function requestRunFromPreview() {
     if (!previewMeta) return;
@@ -136,7 +138,10 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
+      <input type="search" className="input w-full" aria-label="Find an action" placeholder="Find an action…" value={query} onChange={event => setQuery(event.target.value)} />
+      <details className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
+        <summary className="cursor-pointer font-medium">Skill and agent sync options</summary>
+        <div className="mt-3">
         <label className="block mb-1 font-medium text-text-subtle">
           Exclude skills from <span className="font-mono">Sync Skills</span> / <span className="font-mono">Collect Skills</span> (comma-separated)
         </label>
@@ -185,17 +190,19 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
             tool-dir entries not in the catalog. Off by default: copy/overwrite shared entries only.
           </span>
         </label>
-      </div>
+        </div>
+      </details>
       {error ? <FetchError message="Could not load actions." onRetry={() => { void mutate(); }} /> : null}
       {!data && !error ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading actions"><SkeletonRows count={2} height={72} /><SkeletonRows count={2} height={72} /></div> : null}
       {data && !error && scripts.length === 0 ? <p className="text-sm text-text-muted">No actions available.</p> : null}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {scripts.map((s) => {
+        {visibleScripts.map((s) => {
           const isPreviewing = previewing === s.id;
           const isRunning = running === s.id;
           return (
             <button
               key={s.id}
+              type="button"
               onClick={() => setPreviewing(isPreviewing ? null : s.id)}
               disabled={running !== null}
               className="text-left rounded-lg border px-4 py-3 transition-colors"
@@ -225,7 +232,7 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
                   </span>
                 )}
                 {isRunning && (
-                  <span className="text-xs animate-pulse text-accent">
+                  <span className="text-xs text-accent">
                     running…
                   </span>
                 )}
@@ -237,6 +244,7 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
           );
         })}
       </div>
+      {scripts.length > 0 && visibleScripts.length === 0 ? <p className="text-sm text-text-muted">No actions match this search.</p> : null}
 
       {previewMeta && (
         <div
@@ -280,7 +288,7 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <code
-              className="text-xs"
+              className="min-w-0 break-all text-xs"
               style={{
                 color: "var(--text-subtle)",
                 background: "var(--bg)",
@@ -359,7 +367,7 @@ export function ScriptRunner({ onDone }: { onDone?: () => void } = {}) {
             {run.lines.map((line, i) => (
               <div key={i}>{line}</div>
             ))}
-            {!run.done && <div className="animate-pulse text-text-subtle">▌</div>}
+            {!run.done && <div className="text-text-subtle">Waiting for output…</div>}
           </pre>
         </div>
       )}

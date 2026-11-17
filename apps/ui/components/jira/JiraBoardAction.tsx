@@ -11,12 +11,18 @@ import type { TaskProfileOverview } from "@shared/tasks/profile-types";
 
 const INTAKE_KEY = "/api/tasks/jira-intake";
 
+interface CreatedJiraTask {
+  taskId: string;
+  date: string;
+  profile: string;
+}
+
 export function JiraBoardAction({ ticket }: { ticket: JiraTicket }) {
   const detail = useTaskDetail();
   const profile = useLive<TaskProfileOverview>("/api/tasks/profiles");
   const profileId = profile.data ? profile.data.active ?? "legacy" : undefined;
   const linked = useLive<{ profile: string; linked: Record<string, JiraLinkedTask> }>(INTAKE_KEY);
-  const [created, setCreated] = useState<(JiraLinkedTask & { profile: string }) | null>(null);
+  const [created, setCreated] = useState<CreatedJiraTask | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);

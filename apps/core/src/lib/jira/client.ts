@@ -1,3 +1,5 @@
+import type { JiraSourceContext } from "../../../../../packages/shared/tasks/source-context";
+export type { JiraSourceContext } from "../../../../../packages/shared/tasks/source-context";
 import { adfToPlainText } from "./adf";
 import { pickAtlassianAvatarUrl, rememberAtlassianAvatar } from "./avatars";
 import { getResolvedJiraEnv, authHeader, apiBase, jsonHeaders, type ResolvedJira } from "./env";
@@ -221,7 +223,7 @@ export interface JiraTicketRef {
 
 export interface JiraTicketDetail {
   key: string;
-  status: { name: string };
+  status: { name: string; statusCategory?: { key: string } };
   summary: string;
   issuetype: string;
   parent: JiraTicketRef | null;
@@ -232,7 +234,7 @@ export interface JiraTicketDetail {
 interface JiraTicketPayload {
   key?: string;
   fields?: {
-    status?: { name?: string };
+    status?: { name?: string; statusCategory?: { key?: string } };
     summary?: string;
     issuetype?: { name?: string };
     parent?: { key?: string; fields?: { summary?: string } };
@@ -247,7 +249,7 @@ interface JiraTicketPayload {
 function ticketDetailFrom(key: string, data: JiraTicketPayload, domain?: string): JiraTicketDetail {
   return {
     key: data.key ?? key,
-    status: { name: data.fields?.status?.name ?? "Unknown" },
+    status: { name: data.fields?.status?.name ?? "Unknown", ...(data.fields?.status?.statusCategory?.key ? { statusCategory: { key: data.fields.status.statusCategory.key } } : {}) },
     summary: data.fields?.summary ?? "",
     issuetype: data.fields?.issuetype?.name ?? "Task",
     parent: mapJiraParent(data.fields?.parent, domain),
@@ -290,19 +292,7 @@ export async function getTicketWithDescription(key: string, signal?: AbortSignal
   return { ...ticketDetailFrom(key, data, getResolvedJiraEnv()?.domain), description: adfToPlainText(data.fields?.description ?? null).trim() || null };
 }
 
-export interface JiraSourceContext {
-  key: string;
-  summary: string;
-  description: string;
-  updated: string | null;
-  parent: { key: string; summary: string; description: string } | null;
-  links: Array<{ key: string; summary: string; relationship: string }>;
-  comments: Array<{ id: string; author: string; updated: string; text: string }>;
-  commentTotal: number;
-  truncated: boolean;
-}
-
-/** A bounded source snapshot; the edited task brief is stored separately. */
+/** Recover complete required context, or fail without replacing the last snapshot. */
 export async function getJiraSourceContext(key: string): Promise<JiraSourceContext> {
   if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key)) throw new Error("Invalid Jira key.");
   const data = await fetchTicketPayload(key, "summary,parent,description,updated,issuelinks,comment", AbortSignal.timeout(15_000));
@@ -311,22 +301,38 @@ export async function getJiraSourceContext(key: string): Promise<JiraSourceConte
   const parentKey = fields.parent?.key;
   const parent = parentKey ? await getTicketWithDescription(parentKey, AbortSignal.timeout(15_000)) : null;
   if (parentKey && !parent) throw new Error("Couldn’t refresh the parent ticket. The previous context is kept.");
-  const comments = (fields.comment?.comments ?? []).slice(-20).map((comment) => ({
+  if (!("description" in fields) || !fields.comment || !Array.isArray(fields.comment.comments) || !Number.isSafeInteger(fields.comment.total) || fields.comment.total! < 0) throw new Error("Jira omitted required description/comment context. Refresh source context before continuing.");
+  let rawComments = fields.comment.comments;
+  const total = fields.comment.total!;
+  if (rawComments.length < total) {
+    const j = getResolvedJiraEnv();
+    if (!j) throw new Error("Jira is not configured.");
+    rawComments = [];
+    while (rawComments.length < total) {
+      const response = await fetch(`${apiBase(j)}/issue/${encodeURIComponent(key)}/comment?startAt=${rawComments.length}&maxResults=100`, { headers: { Authorization: authHeader(j), Accept: "application/json" }, signal: AbortSignal.timeout(15_000), cache: "no-store" });
+      if (!response.ok) throw new Error("Couldn’t recover all Jira comments. Refresh source context before continuing.");
+      const page = await response.json() as NonNullable<NonNullable<JiraTicketPayload["fields"]>["comment"]>;
+      if (page.total !== total || !page.comments?.length || rawComments.length + page.comments.length > total) throw new Error("Jira comments changed or returned an incomplete page. Refresh source context again.");
+      rawComments.push(...page.comments);
+      if (rawComments.length > 10_000) throw new Error("Required Jira context exceeds the safe snapshot limit. Resolve this member’s source scope before continuing.");
+    }
+  }
+  if (new Set(rawComments.map((comment) => comment.id)).size !== total) throw new Error("Jira comments are incomplete or duplicated. Refresh source context again.");
+  const comments = rawComments.map((comment) => ({
     id: comment.id, author: comment.author?.displayName ?? "Unknown", updated: comment.updated ?? "",
-    text: adfToPlainText(comment.body).slice(0, 20_000),
+    text: adfToPlainText(comment.body),
   })).sort((a, b) => a.id.localeCompare(b.id));
-  return {
-    key, summary: fields.summary ?? "", description: adfToPlainText(fields.description).slice(0, 100_000), updated: fields.updated ?? null,
-    parent: parent ? { key: parent.key, summary: parent.summary, description: (parent.description ?? "").slice(0, 100_000) } : null,
-    links: (fields.issuelinks ?? []).slice(0, 100).flatMap((link) => {
+  const result: JiraSourceContext = {
+    key, summary: fields.summary ?? "", description: adfToPlainText(fields.description), updated: fields.updated ?? null,
+    parent: parent ? { key: parent.key, summary: parent.summary, description: parent.description ?? "" } : null,
+    links: (fields.issuelinks ?? []).flatMap((link) => {
       const issue = link.outwardIssue ?? link.inwardIssue;
       return issue ? [{ key: issue.key, summary: issue.fields?.summary ?? "", relationship: (link.outwardIssue ? link.type?.outward : link.type?.inward) ?? "relates to" }] : [];
     }).sort((a, b) => a.key.localeCompare(b.key)),
-    comments, commentTotal: fields.comment?.total ?? comments.length,
-    truncated: adfToPlainText(fields.description).length > 100_000 || (parent?.description?.length ?? 0) > 100_000 ||
-      (fields.issuelinks?.length ?? 0) > 100 || (fields.comment?.total ?? 0) > comments.length ||
-      (fields.comment?.comments ?? []).some(comment => adfToPlainText(comment.body).length > 20_000),
+    comments, commentTotal: total, truncated: false,
   };
+  if (JSON.stringify(result).length > 8_000_000) throw new Error("Required Jira context exceeds the safe snapshot limit. Resolve this member’s source scope before continuing.");
+  return result;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -781,6 +787,7 @@ export interface JiraTransition {
   id: string;
   name: string;
   to: string;
+  statusCategory?: string;
 }
 
 export async function getTransitions(key: string): Promise<JiraTransition[]> {
@@ -791,12 +798,13 @@ export async function getTransitions(key: string): Promise<JiraTransition[]> {
   });
   if (!res.ok) return [];
   const data = (await res.json()) as {
-    transitions?: Array<{ id: string; name: string; to?: { name?: string } }>;
+    transitions?: Array<{ id: string; name: string; to?: { name?: string; statusCategory?: { key?: string } } }>;
   };
   return (data.transitions ?? []).map((t) => ({
     id: t.id,
     name: t.name,
     to: t.to?.name ?? t.name,
+    ...(t.to?.statusCategory?.key ? { statusCategory: t.to.statusCategory.key } : {}),
   }));
 }
 

@@ -51,6 +51,10 @@ export const TOOL_ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   browser_session: ro,
   browser_observe: ro,
   browser_request: ro,
+  work_orchestrations_prepare: { ...wrx, idempotentHint: true },
+  work_orchestrations_start: { ...wrx, idempotentHint: true },
+  work_orchestrations_read: rox,
+  work_orchestrations_control: wrx,
   // ── notes ──────────────────────────────────────────────────────────────
   notes_list: ro,
   notes_read: ro,
@@ -154,6 +158,7 @@ export const TOOL_ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   calendar_list: rox,
   // ── work / PRs / jira ──────────────────────────────────────────────────
   prs_list: rox,
+  prs_review_status: rox,
   prs_open_in_cursor: wrx, // stashes + checks out; confirm-gated
   prs_auto_review: wrx, // dry-run is safe; confirm:true starts agent review jobs
   prs_auto_review_settings_get: ro, // local prefs/env read via dashboard
@@ -281,6 +286,8 @@ export const TOOL_ANNOTATIONS: Readonly<Record<string, ToolHints>> = {
   events_wait: rox,
   // ── ui ─────────────────────────────────────────────────────────────────
   ui_open: wrx, // drives the user's screen, not data; nothing to destroy
+  ui_context_get: ro, // local snapshot of the active window
+  ui_screenshot: ro, // on-demand local capture, never in the background
 };
 
 /**

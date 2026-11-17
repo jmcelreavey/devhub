@@ -3,6 +3,7 @@ import {
   beginExternalCall,
   endExternalCall,
   listInFlightCalls,
+  listRecentCalls,
   listSlowCalls,
   redactArgs,
   resetExecRegistry,
@@ -52,6 +53,11 @@ describe("redactArgs", () => {
       "/repos/atlas",
     ]);
   });
+
+  it("redacts secret values passed separately from their option", () => {
+    expect(redactArgs(["--token", "private-value", "--password", "private-password", "status"]))
+      .toEqual(["--token", "‹redacted›", "--password", "‹redacted›", "status"]);
+  });
 });
 
 describe("exec registry", () => {
@@ -74,6 +80,7 @@ describe("exec registry", () => {
     const id = beginExternalCall({ file: "git", args: ["status"], timeoutMs: 1000 });
     endExternalCall(id, { ok: true, timedOut: false });
     expect(listSlowCalls()).toEqual([]);
+    expect(listRecentCalls()).toMatchObject([{ id, command: "git status", ok: true }]);
   });
 
   it("always records a timeout, however short", () => {

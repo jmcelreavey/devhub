@@ -10,35 +10,9 @@ related:
 
 # Windows app (WSL2 backend)
 
-Status: **installed and run on real Windows 11 (Oct 2026)**, from the CI
-installer of `Release desktop` (`windows_only`), on a machine with an existing
-Ubuntu WSL2 distro (systemd on) and WebView2 already present.
+The Windows app uses a native Tauri window and a DevHub server inside WSL2. The Linux payload contains the core HTTP server, Vite UI and terminal peer; Windows connects through WSL localhost forwarding.
 
-Verified there, by shell, HTTP and logs:
-
-- Silent NSIS install (`DevHub_*-setup.exe /S`) → `%LOCALAPPDATA%\DevHub`,
-  per-user uninstall entry, Start-menu and desktop shortcuts.
-- Launch from the Start-menu shortcut: distro picked (Ubuntu, `docker-desktop`
-  skipped), payload extracted in ~5s, bundled Node/core/Vite/PTY started, health
-  check and bootstrap handoff, dashboard on `127.0.0.1:1337` through WSL
-  localhost forwarding.
-- Closing the window hides it and keeps the server; a second launch re-shows
-  the running instance; killing the app takes the WSL supervisor, core and PTY
-  down within ~2s.
-- Setup APIs: dependency detection (bundled `gh`/`node` used), path validation,
-  config save, and the private-repo create / clone / link flows against a real
-  private GitHub repo, including content sync of root `diagrams/`.
-
-Tray **Quit DevHub** was also checked interactively: it left no desktop process.
-
-Not verified: SmartScreen and the installer UI interactively (an unattended
-launch of the browser-downloaded copy, which carries Mark-of-the-Web, sat on a
-security prompt; the same file without it installed silently), the WebView2
-bootstrapper (already installed), the "Set up Windows support" path on a machine
-without WSL, the native folder dialog, an interactive terminal
-session, and the updater (no release published yet).
-Earlier: the Rust type-checks for `x86_64-pc-windows-msvc` (via `cargo xwin`)
-and its unit tests pass; the payload serves the same handshake on Linux.
+Use this page for runtime paths, lifecycle and release checks. For installation, start with [Desktop app](../getting-started/desktop-app.md).
 
 ## Shape
 
@@ -49,7 +23,7 @@ DevHub.exe (Tauri, WebView2)   wsl.exe    ~/.local/share/devhub/
   window, menu, updater        ───────►     runtime/<payload-id>/
   boots WSL, installs payload               bin/devhub-wsl-launch
   loads http://localhost:1337 ◄──────────   runtime/node, server/, services/
-        (WSL localhost forwarding)          supervisor.mjs → core, Vite UI, PTY :1339,
+        (WSL localhost forwarding)          supervisor.mjs → core, PTY :1339,
                                             agents, git, everything else
 ```
 
@@ -174,7 +148,7 @@ DevHub does not convert or replace existing distros.
 
 ## Local developer build helper
 
-Double-click `desktop/windows/Install-DevHub.cmd` (copy it anywhere on Windows).
+Double-click `apps/desktop/windows/Install-DevHub.cmd` (copy it anywhere on Windows).
 It checks WSL, refreshes `C:\devhub-desktop` from the WSL checkout (path baked
 in at the top of the file), installs Rust / MSVC Build Tools / `tauri-cli` via
 winget and cargo if missing, builds, and runs the installer. Re-running it
@@ -189,7 +163,7 @@ The payload holds Linux native modules, so it is built **in WSL**:
 cd desktop && npm run stage:wsl        # → staging/wsl/devhub-payload.tar.gz + payload-id.txt
 ```
 
-Then on Windows (Rust + `cargo install tauri-cli`), with `desktop/staging/wsl`
+Then on Windows (Rust + `cargo install tauri-cli`), with `apps/desktop/staging/wsl`
 present (copy from `\\wsl.localhost\…` if you built in WSL) and icons staged:
 
 ```powershell
@@ -406,7 +380,7 @@ Linking changes the content root, so DevHub asks to quit and reopen afterwards.
 The `windows-smoke` job in `release-desktop.yml` downloads the
 `devhub-x86_64-pc-windows-msvc` artifact the `windows` job just built (the same
 file `publish` ships; nothing is rebuilt) and runs
-`desktop/scripts/windows-install-smoke.ps1` on a clean `windows-latest` runner.
+`apps/desktop/scripts/windows-install-smoke.ps1` on a clean `windows-latest` runner.
 It runs on tag pushes and on `workflow_dispatch` (including **windows_only**),
 beside the other builds, and is not in `publish`'s `needs`: a failure turns the
 run red without holding the release.
@@ -437,35 +411,17 @@ What it does not cover:
 - **Elevation, per-machine installs and other Windows versions.**
 
 It passes on a machine where DevHub is unusable for a WSL reason, so it
-complements the manual retest below rather than replacing it. Run it outside CI
+complements the release checks below rather than replacing it. Run it outside CI
 only with `-Force`, and never on a machine with a DevHub you are using: the
 installer's pre-install hook stops DevHub's own WSL supervisor.
 
-## Installer retest
+## Release verification
 
-These changes have local regression coverage; they still need a new CI
-installer tested on Windows before tagging a release:
+The CI smoke test does not exercise WSL or a real desktop session. Before shipping changes to this path, check:
 
-- Repeat launch with `devhub.service` holding both default ports; verify the
-  fallback dashboard, terminal, Browse dialog and updates control.
-- Check first-run routing, reload during setup, private-repo create/clone/link,
-  and reopening after completion. Preserve real data when testing a fresh setup.
-- Confirm the setup executable's Shift Dock icon and record the interactive
-  SmartScreen behaviour. Check the macOS DMG's icon and installation window too.
-- Re-test existing Paseo discovery, a fresh optional installation, Pi installs,
-  OpenCode repair and provider sign-ins. Check startup phase timings on cold
-  and subsequent launches.
-- Upgrade over an install whose Paseo unit still points at an old payload, and
-  over a configured profile (it must open Today, not Setup); `nvm current` in
-  DevHub's terminal; Usage cards and the Details dialogs; the no-fork / no-Git
-  path on a fresh profile.
+- First-run setup, reloads, folder selection and private-repo create/clone/link on Windows with WSL2.
+- Repeated launch, occupied default ports, terminal sessions, provider sign-in and tray quit.
+- Upgrade from an older payload and a configured profile, preserving notes, settings and the installed Paseo service.
+- Installer security prompts, WebView2 setup on a machine without it, and the in-app updater.
 
-## Known gaps
-
-- No Authenticode signature, so SmartScreen warns on first run (optional to fix).
-- Cursor's install hint is the generic download page; launching Windows Cursor
-  from WSL needs WSL interop (`[interop] enabled=true`), which some distros turn off.
-- WSL `localhostForwarding=false` in `.wslconfig` breaks the window's connection.
-- Distro `$SHELL` interactive startup noise lands in the sidecar log.
-- The sidecar's `peers` process exits 0 at startup in the payload; identical to
-  the native packaged path, not investigated here.
+WSL interop must be enabled to launch Windows Cursor from Linux. Setting `localhostForwarding=false` in `.wslconfig` prevents the native window from reaching the WSL server.

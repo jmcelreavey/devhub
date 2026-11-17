@@ -26,11 +26,11 @@ describe("NotesStorage CRUD", () => {
     await s.write("test-note", [makeBlock("hello")]);
     const r = s.read("test-note");
     expect(r).not.toBeNull();
-    expect(r!.path).toBe("test-note.json");
+    expect(r!.path).toBe("test-note.md");
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("adds .json extension on read and write", async () => {
+  it("accepts legacy .json links while writing Markdown", async () => {
     const tmp = makeTmp();
     const s = new NotesStorage(tmp);
     await s.write("my-note", [makeBlock("x")]);
@@ -52,7 +52,7 @@ describe("NotesStorage CRUD", () => {
     await s.write("daily/2026-01-01", [makeBlock("entry")]);
     const r = s.read("daily/2026-01-01");
     expect(r).not.toBeNull();
-    expect(r!.path).toBe("daily/2026-01-01.json");
+    expect(r!.path).toBe("daily/2026-01-01.md");
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -96,7 +96,7 @@ describe("NotesStorage list", () => {
     const entries = s.list();
     const names = entries.map((e) => e.name);
     expect(names).toContain("daily");
-    expect(names).toContain("scratch.json");
+    expect(names).toContain("scratch.md");
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -128,9 +128,9 @@ describe("NotesStorage search (MCP workspace scope)", () => {
     await s.write("learnings/deep", [makeBlock("findme hidden")]);
     const results = s.search("findme");
     const paths = results.map((r) => r.path);
-    expect(paths).toContain("daily/2026-01-01.json");
-    expect(paths).toContain("scratch.json");
-    expect(paths).not.toContain("learnings/deep.json");
+    expect(paths).toContain("daily/2026-01-01.md");
+    expect(paths).toContain("scratch.md");
+    expect(paths).not.toContain("learnings/deep.md");
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 

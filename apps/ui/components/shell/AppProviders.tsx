@@ -19,6 +19,7 @@ import { KeyboardShortcuts } from "@/components/shell/KeyboardShortcuts";
 import { MobileShell } from "@/components/shell/MobileShell";
 import { NavProgress } from "@/components/shell/NavProgress";
 import { RouteUsageRecorder } from "@/components/shell/RouteUsageRecorder";
+import { UiContextPublisher } from "@/components/shell/UiContextPublisher";
 import { ServiceWorkerRegister } from "@/components/shell/ServiceWorkerRegister";
 import { TabTitle } from "@/components/shell/TabTitle";
 import { TerminalDock } from "@/components/shell/TerminalDock";
@@ -29,6 +30,7 @@ import { ThemeEffectsGate } from "@/components/themes/ThemeEffectsGate";
 import { RuntimeThemes } from "@/components/themes/RuntimeThemes";
 import { BootScreenProvider } from "@/components/ui/BootScreen";
 import { ToastProvider } from "@/components/shell/ToastProvider";
+import { JiraAssignPrompt } from "@/components/jira/JiraAssignPrompt";
 import { UiPrefsBootstrap } from "@/components/shell/UiPrefsBootstrap";
 import { WorkspaceTabPanels, WorkspaceTabsProvider, WorkspaceTabStrip } from "@/components/shell/WorkspaceTabs";
 
@@ -52,6 +54,9 @@ export function AppProviders({ children }: AppProvidersProps) {
           <Suspense fallback={null}>
             <WorkspaceTabsProvider>
               <ReleaseNotesProvider>
+                <Suspense fallback={null}>
+                  <UiContextPublisher />
+                </Suspense>
                 <NavProgress />
                 <DashboardShell />
                 <KeyboardShortcuts />
@@ -92,6 +97,7 @@ export function AppProviders({ children }: AppProvidersProps) {
                 <TerminalDock />
                 <AgentLaunchSheet />
                 <TerminalTranscriptModal />
+                <JiraAssignPrompt />
               </ReleaseNotesProvider>
             </WorkspaceTabsProvider>
           </Suspense>

@@ -59,7 +59,7 @@ For a custom dynamic app, use `{"autoStart":true,"kind":"dev","trustCommand":tru
 
 The static listener proves which server the QA browser reaches, but it doesn't make the build safe to inspect. Use a dedicated build without real data or credentials. The server checks paths against the declared directory and sends a Content Security Policy that blocks cross-origin fetches and frames. It isn't a filesystem sandbox: files and symlinks can change between a path check and a read, including while QA runs. If the build's safety is unknown, record the gap and verify manually. Saved scenarios with interactive actions or no explicit wait-only menu are skipped automatically; run them manually only against a safe preview. Model-assisted scenarios may send task title, description and acceptance criteria, scenario context and goals, page text, URLs and screenshots to the provider. Missing credentials block decisions rather than pass them.
 
-**QA lab** (`/qa`) is the place to save and run manual scenarios and browse run history. A task's Evidence panel links to the same receipt, including its assertions, screenshots and video. Manual scenarios can interact with the target, so use a preview with test data.
+**QA lab** (`/qa`) opens from Work and is the place to save and run manual scenarios and browse dated run history. A task's Evidence panel links to the same receipt, including its assertions, screenshots and video; that link shows only the task’s runs. Check the displayed target before running, and use **Edit target** when a preview moves. Archive stale scenarios to keep them out of the runner; their receipts and media stay available, and the scenario can be restored. Jev credentials and global model routing live in Setup → QA (Jev). Manual scenarios can interact with the target, so use a preview with test data.
 
 A before video must be requested during planning (`baselineRequired: true` or `Baseline capture: required`). Missing or late baselines show a reason. Generated baseline checks wait briefly for the capture; an absent post-change assertion is expected before implementation when a video exists.
 
@@ -76,9 +76,13 @@ Gaps come back as an error toast with **Mark anyway**. **Move back to draft** is
 
 ## 4. Implement
 
+To run several tasks together, select rows in **Work → Tasks** or **Work → Jira**, then open **Orchestrate**. [Batch orchestration](batch-orchestration.md) explains preparation, the per-run grant, independent review and recovery.
+
 **Implement with Agent…** opens the Agents handoff sheet and starts a Paseo agent linked to the task. The dialog has an optional **Anything else the agent should know?** box, which reaches the agent under `## Extra context from me`, and the prompt makes the agent restate the goal, list its assumptions and ask anything open **before** it writes code. That check-in is posted to Activity (`agent_interactive_note`) so the scoping decisions are auditable next to the run. The chip shows **Running** until the conversation finishes or you cancel it (see [Task agent handoff](task-agent-handoff.md#interactive-leftover)). When it ends, a snapshot (branch, commit, changes, session) is appended to the handoff.
 
 On Auto, verification runs without publishing by default and changes stay uncommitted. Select **Commit, push and open a PR before verification** when that workflow is wanted; opening a PR is not required for local verification.
+
+A completed standalone implementation that changes no source files, such as a configuration change or investigation, moves to Done without a PR, code review or device QA. Auto completes the task, its note and its workflow together. Open questions, unresolved bugs, a blocked note or a failed run still require attention; an unknown diff continues through verification.
 
 ## 5. Follow the PR
 

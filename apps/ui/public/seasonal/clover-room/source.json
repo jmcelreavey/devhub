@@ -1,0 +1,140 @@
+{
+  "generator": "SpriteForge",
+  "provider": "xai",
+  "model": "grok-imagine-image-2.0",
+  "costUsd": 0.12,
+  "sceneAsset": "the-clover-room-scene-6bad24",
+  "markAsset": "the-clover-room-mark-4d9fc8",
+  "animatedAsset": "the-clover-room-scene-ambient-69888e",
+  "sceneRequest": {
+    "kind": "scenery",
+    "prompt": "One tiny shamrock greenhouse garden on a small mossy stone base. A compact dark emerald timber greenhouse with warm cream windowpanes and an open arched doorway, lush clover leaves and three terracotta pots at the front, a small antique brass watering can and a simple golden hanging lantern. A small emerald pennant on a short roof pole, plainly visible against empty background. Elegant Irish garden mood, deep emerald, limestone cream and aged brass, no leprechauns, no rainbows, no lettering. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Intended for a 160 pixel desktop sidebar scene. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "three_quarter",
+    "size": [
+      160,
+      160
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "The Clover Room scene",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#101c17",
+      "#233f32",
+      "#3b644b",
+      "#68946a",
+      "#a2bd84",
+      "#d6dfbb",
+      "#f5f0d9",
+      "#fff9e8",
+      "#3d3827",
+      "#6e5c32",
+      "#a58945",
+      "#d5bb70",
+      "#efd89b",
+      "#a1aaa0",
+      "#66736c",
+      "#b57554"
+    ]
+  },
+  "markRequest": {
+    "kind": "prop",
+    "prompt": "One bold three-leaf emerald shamrock rising from a small aged-brass ring, with one warm ivory dew highlight. A distinctive St Patrick's Day app emblem, simple sculptural pixel-art silhouette, three leaves clearly separated. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Must remain readable at 32 pixels: very few large simple shapes. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "side",
+    "size": [
+      96,
+      96
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "The Clover Room mark",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#101c17",
+      "#233f32",
+      "#3b644b",
+      "#68946a",
+      "#a2bd84",
+      "#d6dfbb",
+      "#f5f0d9",
+      "#fff9e8",
+      "#3d3827",
+      "#6e5c32",
+      "#a58945",
+      "#d5bb70",
+      "#efd89b",
+      "#a1aaa0",
+      "#66736c",
+      "#b57554"
+    ]
+  },
+  "animationRequest": {
+    "base_id": "the-clover-room-scene-6bad24",
+    "name": "The Clover Room scene ambient",
+    "mode": "procedural",
+    "provider": "xai",
+    "frames": 24,
+    "hold_ticks": 8,
+    "effects": [
+      {
+        "type": "flag",
+        "box": [
+          81,
+          2,
+          110,
+          23
+        ],
+        "pole": "left",
+        "amplitude": 1.5,
+        "wavelength": 18
+      }
+    ],
+    "palette": [
+      "#101C17",
+      "#233F32",
+      "#3B644B",
+      "#68946A",
+      "#A2BD84",
+      "#D6DFBB",
+      "#F5F0D9",
+      "#FFF9E8",
+      "#3D3827",
+      "#6E5C32",
+      "#A58945",
+      "#D5BB70",
+      "#EFD89B",
+      "#A1AAA0",
+      "#66736C",
+      "#B57554",
+      "#6B8937",
+      "#769C3C",
+      "#A88D69",
+      "#7D4425",
+      "#613D1C"
+    ]
+  },
+  "frameSize": [
+    192,
+    192
+  ],
+  "frameCount": 24,
+  "durationMs": 3192,
+  "loopScore": 100,
+  "stripRepeatsFirstFrame": true,
+  "export": {
+    "baseOffset": [
+      16,
+      16
+    ],
+    "pointerSize": [
+      32,
+      32
+    ],
+    "pointerHotspot": [
+      16,
+      16
+    ]
+  }
+}

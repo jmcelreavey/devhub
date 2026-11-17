@@ -35,6 +35,11 @@ export function formatQaSkipped(reason: string): string {
   return `QA skipped — ${reason.replace(/^QA skipped\s*[:—-]\s*/i, "")}`;
 }
 
+/** Investigation or report work that finished without a diff: no PR, review or QA to show. */
+export function isNoCodeAuto(qaSkipped: string | undefined): boolean {
+  return !!qaSkipped && /no code changed|^plan-only:/i.test(qaSkipped);
+}
+
 export interface BoardColumn {
   status: TaskNoteStatus;
   label: string;
@@ -131,6 +136,7 @@ export interface BoardCard {
   notePath: string | null;
   /** `/notes/<notePath>`, or null for a task-only card. */
   noteHref: string | null;
+  planningNote?: { href: string; label: "View plan" | "View discovery" };
   tags: string[];
   links: TaskNoteLink[];
   models: string[];
@@ -143,6 +149,8 @@ export interface BoardCard {
   jira?: string[];
   /** The primary ticket's parent (epic), from the Jira tickets DevHub last fetched; absent when unknown. */
   parentJira?: string;
+  /** Current Jira status of the task's own ticket, from the last fetched ticket list. */
+  jiraStatus?: string;
   summary: string[];
   counts: { openQuestions: number; openBugs: number; /** Open bugs with severity "blocker". */ blockerBugs: number; decisions: number };
   screenshot: { url: string; source: "jev" | "note"; caption?: string } | null;

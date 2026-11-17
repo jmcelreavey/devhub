@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { terminalPasteImage, terminalProposalStream, terminalSearch, terminalTranscript } from "../../../../packages/shared/actions/terminal.ts";
 import type { Context } from "../context.ts";
 import { DashboardClient } from "../dashboard-client.ts";
@@ -11,6 +11,30 @@ interface RunInput {
   kind?: "upstart";
   label?: string;
 }
+afterEach(() => vi.unstubAllEnvs());
+
+it("refuses batch-worker terminal proposals without creating an unowned dock process", async () => {
+  vi.stubEnv("DEVHUB_BATCH_ID", "fixture-batch");
+  const { run, post } = setup();
+  const result = await run({ command: "npm run ios" });
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toContain("kind: \"upstart\"");
+  expect(result.content[0].text).toContain("own shell");
+  expect(result.content[0].text).toContain("Do not ask the host to prepare .devhub/native-checks.json");
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("lets batch workers start the repo upstart in the dock", async () => {
+  vi.stubEnv("DEVHUB_BATCH_ID", "fixture-batch");
+  const { run, post } = setup();
+  const input: RunInput = { command: "bash /upstarts/app/upstart.sh", cwd: "/Users/test/task-worktree", kind: "upstart", label: "app iOS" };
+  const result = await run(input);
+  expect(result.isError).toBeFalsy();
+  expect(post).toHaveBeenCalledWith("/api/terminal/propose", expect.objectContaining({
+    ...input, source: "mcp", autoRunConfirmed: true,
+  }));
+  expect(result.content[0].text).toContain("Queued for automatic launch");
+});
 
 it("keeps binary uploads and transcript viewers on the dashboard surface", () => {
   const search = vi.fn();

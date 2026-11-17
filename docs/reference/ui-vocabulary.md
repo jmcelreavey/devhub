@@ -81,20 +81,20 @@ touching colour.
 | Toast | `useToast` |
 | Viewport / mobile | `useIsMobile`, `useMediaQuery` |
 | Debounced search input | `useDebouncedSearch` |
+| Check whether a note exists | `useVaultNoteExists` — avoid fetching its body |
 | Long list performance | `useVirtualRows` |
 | Avoid SSR/client mismatch | `useClientMounted` |
 | GitHub PR search | `useGithubPrSearch` |
 
 ## Server-side helpers worth knowing
 
-- **Any external command** — `execExternal` (`lib/exec-external.ts`). Mandatory
+- **Any external command** — `execExternal` (`apps/core/src/lib/exec-external.ts`). Mandatory
   timeout, feeds `/api/status/exec`. Never call `execFile`/`spawn` directly.
-- **`gh`** — `execGh`, `execGhJsonLines`, `execGhJsonArray` (`lib/gh-exec.ts`);
+- **`gh`** — `execGh`, `execGhJsonLines`, `execGhJsonArray` (`apps/core/src/lib/gh-exec.ts`);
   map failures with `mapGithubCliError`.
-- **`git` in a repo** — `runGitRepoAsync` / `runGitRepo` (`lib/git/repo-local.ts`).
-- **GitHub PR search** — `searchIssues` + `rowFromSearchItem` (`lib/github/prs.ts`).
-- **Note exists?** — `useVaultNoteExists`; never GET a note to test existence.
-- **API route wrapper** — `withErrorHandler` + `parseBody` (`lib/api-utils.ts`).
+- **`git` in a repo** — `runGitRepoAsync` / `runGitRepo` (`apps/core/src/lib/git/repo-local.ts`).
+- **GitHub PR search** — `searchIssues` + `rowFromSearchItem` (`apps/core/src/lib/github/prs.ts`).
+- **API route wrapper** — `withErrorHandler` + `parseBody` (`apps/core/src/lib/api-utils.ts`).
 
 ## Rules that are not negotiable
 
@@ -103,5 +103,5 @@ touching colour.
 - **Every surface needs empty, loading and error states**, including the ones
   that only occur when an integration is down.
 - **Check `git ls-files -- <path>` before editing anything in `apps/ui/`.**
-  No output means the file is plugin-owned and will be overwritten on restart —
-  edit the plugin repo instead.
+  Confirm ownership before changing an untracked file. Runtime plugin source belongs
+  in its own repo; DevHub does not materialise plugin files into the dashboard.

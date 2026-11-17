@@ -97,14 +97,16 @@ export function registerTerminalTools(server: McpServer, ctx: Context): void {
 
   registerAction(
     server, terminalPropose,
-    { create: async (input) => ({
+    { create: async (input) => {
+      if (process.env.DEVHUB_BATCH_ID && input.kind !== "upstart") throw new Error("Batch workers can only start the repo's DevHub upstart in the dock (terminal_propose_run with kind: \"upstart\"). Only the QA phase may boot simulators, emulators, Metro or expo run:* in your own shell. Implementer and reviewer runs must not start devices. Do not ask the host to prepare .devhub/native-checks.json, a device lease or device targets. If the upstart is missing or a start/test command fails, report the concrete error.");
+      return ({
       status: 201,
       proposal: (await requestAction<{ proposal: TerminalProposalValue }>(dashboard, terminalPropose.http, { body: {
           ...input,
           source: "mcp",
           autoRunConfirmed: true,
       } })).proposal,
-    }) },
+    }); } },
     (result) => {
         if ("error" in result) return { content: [{ type: "text", text: result.error }], isError: true };
         const p = result.proposal;

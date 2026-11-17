@@ -57,6 +57,7 @@ async function managedStatus() {
       setupBlocked: setup ? setup.blocker !== null && setup.blocker !== "paseo" : false,
       relayEnabled: managed ? paseoRelayEnabled(managed) : false,
       providers, defaultProvider: providers ? defaultPaseoProvider(providers) ?? null : null,
+      defaultModels: managed?.defaultModels ?? {},
       authFailed: running && providers === null,
       unitBinaryMissing: managed ? missingPaseoUnitBinary() : null,
       restartPending: running && Boolean(managed) && paseoRestartPending(),
@@ -115,15 +116,19 @@ export async function POST(req: Request) {
       }
       const managed = readPaseoManaged();
       if (!managed) return Response.json({ error: "Set up managed Paseo first." }, { status: 409 });
+      // force-restart is the escape hatch for a wedged daemon: it skips the active-chat
+      // guard, so running turns are cut off.
       if ((input.action === "restart" || input.action === "unpair") && await healthy() && await hasActivePaseoWork()) {
         return Response.json({ error: "Finish or stop active chats before restarting Paseo." }, { status: 409 });
       }
-      if (input.action === "restart") { mayHaveChanged = true; await restart(); return Response.json({ ok: true }); }
+      if (input.action === "restart" || input.action === "force-restart") { mayHaveChanged = true; await restart(); return Response.json({ ok: true }); }
       if (input.action === "default-provider") {
         const providers = await listPaseoProviders();
-        if (!providers.some((p) => p.id === input.provider && p.ready)) return Response.json({ error: "Choose an agent that's ready in Paseo." }, { status: 400 });
+        const provider = providers.find((p) => p.id === input.provider && p.ready);
+        if (!provider) return Response.json({ error: "Choose an agent that's ready in Paseo." }, { status: 400 });
+        if (input.model && !provider.models.includes(input.model)) return Response.json({ error: "Choose a model from this agent's current Paseo list." }, { status: 400 });
         mayHaveChanged = true;
-        await setDefaultPaseoProvider(input.provider);
+        await setDefaultPaseoProvider(input.provider, input.model);
         return Response.json({ ok: true });
       }
       if (input.action === "unpair") {

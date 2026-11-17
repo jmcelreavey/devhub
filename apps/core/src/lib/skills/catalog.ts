@@ -117,8 +117,9 @@ export function buildAiToolsMeta(_repoRoot: string): AiToolsMeta {
  * the repo.
  */
 export function upstreamOnlySkillNames(repoRoot: string): Set<string> {
-  const { devhubDir, vendorDir, aiToolsDir, aiToolsAvailable } =
-    skillCatalogMeta(repoRoot);
+  const { devhubDir, vendorDir } = skillCatalogMeta(repoRoot);
+  // Disabling a source must not make its installed copies eligible for collect.
+  const aiToolsDir = aiToolsSkillsDir();
   const devhub = new Set(listSkillDirNames(devhubDir));
   const names = new Set<string>();
 
@@ -136,7 +137,7 @@ export function upstreamOnlySkillNames(repoRoot: string): Set<string> {
     if (!devhub.has(name)) names.add(name);
   }
 
-  if (aiToolsAvailable && aiToolsDir) {
+  if (aiToolsDir) {
     for (const sourceName of listSkillDirNames(aiToolsDir)) {
       const catalogName = aiToolsSkillCatalogName(sourceName);
       if (devhub.has(catalogName)) {

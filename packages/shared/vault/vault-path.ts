@@ -2,11 +2,12 @@ export interface VaultPathConfig {
   pagePrefix: string;
   apiPrefix: string;
   extension: string;
+  legacyExtensions?: string[];
   treeRefreshEvent: string;
 }
 
 export function createVaultPathHelpers(config: VaultPathConfig) {
-  const extRe = new RegExp(`${config.extension.replace(".", "\\.")}$`, "i");
+  const extRe = new RegExp(`(?:${[config.extension, ...(config.legacyExtensions ?? [])].map((extension) => extension.replace(".", "\\.")).join("|")})$`, "i");
 
   function normalizeSlug(raw: string): string {
     return raw.replace(/\\/g, "/").replace(extRe, "");

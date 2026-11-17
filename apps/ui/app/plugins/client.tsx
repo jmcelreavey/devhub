@@ -18,6 +18,7 @@ import type {
   PluginOperationView,
 } from "../../../../packages/shared/ui-lib/plugins/model";
 import { asFailure, getJson, postJson } from "./api";
+import { randomUUID } from "@shared/random-uuid.ts";
 import { AddFooter, ConfirmFooter, DetailFooter, OperationFooter } from "./footers";
 import { AddLocalRuntime } from "./local-runtime";
 import {
@@ -269,7 +270,7 @@ export function PluginsPage() {
 
   async function startReview(address: string) {
     const sequence = ++reviewSequence.current;
-    const started = await postJson<{ operationId: string }>("/api/plugins/prepare", { url: address }, crypto.randomUUID());
+    const started = await postJson<{ operationId: string }>("/api/plugins/prepare", { url: address }, randomUUID());
     if (sequence !== reviewSequence.current) {
       await postJson(`/api/plugins/operations/${started.operationId}/cancel`);
       return;
@@ -325,7 +326,7 @@ export function PluginsPage() {
       const view = await postJson<PluginOperationView>(
         `/api/plugins/operations/${operation.id}/confirm`,
         { revision: reviewed.revision, planDigest: reviewed.planDigest, selectedTargets: ["disable", "remove"].includes(operation.kind) ? [] : selected, accepted: true },
-        crypto.randomUUID(),
+        randomUUID(),
       );
       await opState.mutate(view, { revalidate: false });
     } catch (err) {

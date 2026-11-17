@@ -1,6 +1,12 @@
 ---
 title: Local storage
 description: Agent run SQLite activation, import and rollback.
+order: 9
+icon: Database
+tags: [architecture, storage]
+related:
+  - architecture/notes-system
+  - architecture/local-cloud-seams
 ---
 
 # Local storage

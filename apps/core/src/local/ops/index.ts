@@ -15,6 +15,7 @@ export interface LocalRunOptions {
   binary?: boolean;
   onStdout?: (chunk: Buffer) => void;
   onStderr?: (chunk: Buffer) => void;
+  onSpawn?: (pid: number) => void;
   signal?: AbortSignal;
   managedService?: boolean;
   /** Use the process-group-aware collector, including for plain Git commands. */
@@ -50,7 +51,7 @@ export interface LocalOps {
 
 async function run(cli: string, args: readonly string[], opts: LocalRunOptions = {}): Promise<LocalRunResult> {
   const timeoutMs = opts.timeoutMs ?? 30_000;
-  if (opts.collect || opts.binary || opts.input !== undefined || opts.signal || opts.onStdout || opts.onStderr || opts.managedService) {
+  if (opts.collect || opts.binary || opts.input !== undefined || opts.signal || opts.onStdout || opts.onStderr || opts.onSpawn || opts.managedService) {
     return spawnCollected(cli, [...args], {
       cwd: opts.cwd,
       env: opts.env,
@@ -60,6 +61,7 @@ async function run(cli: string, args: readonly string[], opts: LocalRunOptions =
       binary: opts.binary === true,
       onStdout: opts.onStdout,
       onStderr: opts.onStderr,
+      onSpawn: opts.onSpawn,
       signal: opts.signal,
       managedService: opts.managedService,
     });
@@ -104,6 +106,7 @@ interface SpawnCollectedOptions {
   binary: boolean;
   onStdout?: (chunk: Buffer) => void;
   onStderr?: (chunk: Buffer) => void;
+  onSpawn?: (pid: number) => void;
   signal?: AbortSignal;
   managedService?: boolean;
 }
@@ -182,6 +185,7 @@ function spawnCollected(file: string, args: string[], opts: SpawnCollectedOption
       reject(err);
     };
     opts.signal?.addEventListener("abort", onAbort, { once: true });
+    child.once("spawn", () => { try { if (child.pid) opts.onSpawn?.(child.pid); } catch (error) { stop(error instanceof Error ? error : new Error(String(error))); } });
 
     child.stdout?.on("data", (chunk: Buffer) => {
       stdoutLen += chunk.length;

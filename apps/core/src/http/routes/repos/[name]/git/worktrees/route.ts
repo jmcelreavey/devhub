@@ -1,6 +1,7 @@
 import { repoGitWorktrees, repoGitWorktreesInput, repoGitWorktreesList, type RepoGitWorktreesResult } from "../../../../../../../../../packages/shared/actions/repos";
 import { httpAction } from "../../../../../../lib/actions/http";
 import { z } from "zod";
+import { removeWorktreeFast } from "../../../../../../lib/repos/worktree-remove";
 import { parseBody } from "../../../../../../lib/api-utils";
 import { runGitRepoAsync } from "../../../../../../lib/git/repo-local";
 import { isSafeBranchName } from "../../branches/parsers";
@@ -122,6 +123,14 @@ async function applyGitWorktree(req: Request, { params }: RepoParams) {
         return Response.json(
           { error: "That is the repository's own working tree and cannot be removed." },
           { status: 400 },
+        );
+      }
+      const fast = await removeWorktreeFast(rp, target, force === true);
+      if (fast?.ok) return Response.json({ ok: true });
+      if (fast) {
+        return Response.json(
+          { error: fast.error, code: fast.dirty ? "worktree_dirty" : undefined },
+          { status: fast.dirty ? 409 : 500 },
         );
       }
       const result = await runGitRepoAsync(rp, [

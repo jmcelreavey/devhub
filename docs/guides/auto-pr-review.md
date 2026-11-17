@@ -1,42 +1,50 @@
 ---
 title: Auto agent-review
-description: Poll or trigger Review-with-agent jobs for your review-requested PR queue without posting GitHub review comments.
+description: Review the requested PR queue with a Paseo agent and save findings to notes.
 order: 6
 icon: GitPullRequest
 tags: [workflow, github, agents]
 related:
-  - reference/api-routes
-  - architecture/mcp-server
+  - integrations/github
   - guides/scheduled-jobs
   - guides/pipeline-investigate
   - guides/paseo-agents
 ---
 
-# Auto agent-review (P0)
+# Auto agent-review
 
-DevHub can start the same **Review with agent** job the PR row context menu starts — for every open PR that requests your review — without posting GitHub review comments.
+Auto-review starts the same agent job as **Review with agent** for PRs requesting your review. Findings go to `pr-reviews/` in the notes vault. The job does not post a GitHub review.
 
-## Behaviour
+## Start or schedule a review
 
-- **Source:** review-requested queue from `GET /api/github/prs` (already applies **Skip until updated**).
-- **Skips:** drafts; optional repo allowlist misses; PRs already auto-reviewed **once** for that PR URL (later pushes, comments, labels and CI do **not** re-queue — failed agent runs may still retry up to 3 attempts); PRs whose `pr-reviews/<slug>` note mtime already covers the PR's `updatedAt`; excess rows past the concurrency cap (1–2).
-- **Starts:** a Paseo agent (default **Cursor** + **Grok 4.6 high**, fast off; per-harness full-auto mode / Cursor auto-confirm) with `agentReviewPrompt` + note path under `pr-reviews/` (identical to the UI action). The run attaches only **`devhub`** and **`lean-ctx`** so Jira stays under Cursor ACP's tool cap. The agent writes the note via notes MCP; **nothing is posted to GitHub as a PR review**. Override with `DEVHUB_AGENT_CLI` / `DEVHUB_AGENT_CURSOR_MODEL` (or `DEVHUB_AION_CURSOR_MODEL`).
-- **Conventions:** before the agent starts, DevHub refreshes that repo's [conventions](repo-conventions.md) (waiting up to 90s, and only when the repo hasn't been mined recently). The review skill reads them through `repo_conventions` and adds a **Conventions** section to the note.
-- **Dedupe state:** `~/.local/state/devhub/auto-pr-reviews.json` keyed by PR URL (once reviewed, stay reviewed; `headSha` is stored for diagnostics only). Per-machine runtime state, deliberately outside the synced notes tree.
+On **PRs → Review requested**, choose **Review next PR** to preview and start one job. The **Auto-review** bar offers **Off**, **Work hours** and **Always**. Use the owned-repo filter when the queue should cover only repos you own.
 
-## Enable / trigger
+Jobs use the provider and model selected under **Agents → Connection**. DevHub refreshes the repo's [conventions](repo-conventions.md) before starting, and the review skill reads them alongside the PR context.
 
-| Mechanism | How |
-| --------- | --- |
-| One-shot HTTP | `POST /api/github/prs/auto-review` with `{ "dryRun": true }` or `{ "dryRun": false, "limit": 1, "url"?: "…" }` (same-origin / `DEVHUB_API_SECRET`) |
-| GUI one-shot | On `/prs` → **Review requested**, **Review next PR** shows the next PR in a confirm dialog and starts exactly that one. |
-| MCP (one-shot) | `prs_auto_review` (dry-run) or `prs_auto_review` with `confirm: true` |
-| GUI / API poller toggle | On `/prs` → **Review requested**, pick **Off**, **Work hours** or **Always** in the **Auto-review** bar. Or `GET`/`PUT /api/github/prs/auto-review/settings` with `{ enabled?, always? }`. Persists to `notes/.config/auto-pr-review.json`; takes effect on the next tick (kicked immediately after save). |
-| MCP (poller prefs) | `prs_auto_review_settings_get` / `prs_auto_review_settings_set` (`enabled` / `always`) |
-| Env bootstrap (until first prefs save) | `DEVHUB_AUTO_PR_REVIEW=1` enables; `DEVHUB_AUTO_PR_REVIEW_ALWAYS=1` skips the weekday window. Once the prefs file exists, prefs win over env for enable/always. Interval / timezone / hours stay env-only: `DEVHUB_AUTO_PR_REVIEW_INTERVAL_MS` (default 15m), `DEVHUB_AUTO_PR_REVIEW_TZ` (default `Europe/London`), `DEVHUB_AUTO_PR_REVIEW_START_HOUR` / `DEVHUB_AUTO_PR_REVIEW_END_HOUR` (default 9–18). The poller interval always registers at dashboard boot so GUI/MCP can enable without restart. |
-| Allowlist (optional) | `DEVHUB_AUTO_PR_REVIEW_REPOS=owner/repo,owner/other` — empty means all repos |
-| Concurrency | `DEVHUB_AUTO_PR_REVIEW_CONCURRENCY=1` or `2` (clamped) |
+## What gets skipped
 
-## Out of scope
+- Drafts and repos excluded by the configured filters.
+- PRs already auto-reviewed, including after later pushes or comments.
+- PRs whose existing review note covers the latest update.
+- Rows beyond the concurrency limit for the current pass.
 
-Auto-posting GitHub review comments, cloud agents, GitHub webhook listeners, Confluence MCP (later milestones).
+A run needs a saved review with its attempt receipt to count as complete. Failed, cancelled or completed runs without that artefact can retry automatically, up to three attempts. An explicit retry can start another attempt after that limit.
+
+Preferences live in `notes/.config/auto-pr-review.json`. Per-machine attempt state lives in `~/.local/state/devhub/auto-pr-reviews.json`.
+
+## API and MCP
+
+| Action | Entry point |
+| --- | --- |
+| List assigned PRs across all repos | MCP `prs_list` includes `assigned` rows for assignees and review requests |
+| Preview candidates | MCP `prs_auto_review`, or `POST /api/github/prs/auto-review` with `{ "dryRun": true }` |
+| Start a review | MCP `prs_auto_review` with `confirm: true`, or the same route with `{ "dryRun": false, "limit": 1 }` |
+| Review a specific PR | MCP `prs_auto_review` with its GitHub PR `url` and `confirm: true` |
+| Check review progress | MCP `prs_review_status` reports queued, running, failed and ready reviews with run IDs and note paths |
+| Read or save scheduling | `prs_auto_review_settings_get` / `prs_auto_review_settings_set`, or `GET` / `PUT /api/github/prs/auto-review/settings` |
+
+An explicit URL bypasses the owned-repo and allowlist filters without changing the poller settings. It starts one review immediately; it is not a waiting queue. Drafts and previously reviewed PRs are still skipped. Omit `confirm` to preview first.
+
+In **Work → PR reviews**, expand **Assigned to you** to see PRs across all repositories, including ones you do not own. **Queue review** starts a background review; once its note is saved, the PR appears in **Ready for you**. Failed reviews can be retried. MCP reports the same saved-note readiness through `prs_review_status`.
+
+The scheduler defaults to weekdays, 09:00–18:00 Europe/London, with a 15-minute interval. Saved preferences override the enable/always environment defaults. Repo allowlists, hours and concurrency settings are listed in [Environment variables](../reference/environment-variables.md#auto-pr-review).

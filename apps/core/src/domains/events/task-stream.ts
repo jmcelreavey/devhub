@@ -220,3 +220,13 @@ export function taskEventStream(roots: EventRoot[], signal: AbortSignal): Readab
     cancel: cleanup,
   });
 }
+
+/**
+ * Advisory locks (`<key>/locks/mutation.lock/<owner>`, keys under `.locks/`) are taken on every
+ * coordinator tick. They are never content, and watching them refetched every open view each tick.
+ * Only lock directories match, so a changed `yarn.lock` is still a git change.
+ */
+export function isAdvisoryLockPath(relative: string): boolean {
+  const parts = relative.split(/[\\/]/);
+  return parts.some((part, index) => part === ".locks" || (part === "locks" && (parts[index + 1] === undefined || parts[index + 1]!.endsWith(".lock"))));
+}

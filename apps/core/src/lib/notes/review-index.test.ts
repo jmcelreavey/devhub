@@ -20,6 +20,7 @@ describe("buildReviewNoteRef", () => {
     ]);
     expect(ref.repo).toBe("example-api");
     expect(ref.prNumbers).toContain(525);
+    expect(ref.prUrls).toEqual(["https://github.com/example-org/example-api/pull/525"]);
     expect(ref.tickets).toEqual(["ABC-123"]);
   });
 

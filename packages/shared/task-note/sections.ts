@@ -37,6 +37,7 @@ import {
   type TaskNoteLink,
   type TaskNoteMeta,
 } from "./meta.ts";
+import { randomUUID } from "../random-uuid.ts";
 
 /* ───────────────────────── types ───────────────────────── */
 
@@ -106,7 +107,7 @@ export type BugSeverity = (typeof BUG_SEVERITIES)[number];
 export type MediaPhase = "before" | "after";
 
 export function isTaskNotePath(notePath: string): boolean {
-  return /^task-notes\/[^/]+$/.test(notePath.replace(/\.json$/, ""));
+  return /^task-notes\/[^/]+$/.test(notePath.replace(/\.(?:json|md)$/, ""));
 }
 
 export class TaskNoteOpError extends Error {}
@@ -117,7 +118,7 @@ const BASE_PROPS = { textColor: "default", backgroundColor: "default", textAlign
 
 function makeBlock(type: string, content: InlineNode[] | undefined, props: Record<string, unknown> = {}): NoteBlock {
   return {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     type,
     props: { ...BASE_PROPS, ...props },
     ...(content ? { content } : {}),
@@ -356,7 +357,20 @@ function parseDecision(block: NoteBlock): DecisionItem {
   if (first && first.type === "text" && first.styles?.bold && first.text) {
     return { id: block.id ?? "", title: first.text.trim(), body: nodes.slice(1) };
   }
-  return { id: block.id ?? "", title: oneLine(blockPlainText(block), 90), body: [] };
+  // Unstyled bullets (agents often jam "## Plan" into one line) keep a short
+  // title and leave the rest in the body so the view can render subheads.
+  const text = blockPlainText(block);
+  const headingAt = text.search(/#{2,4}\s/);
+  if (headingAt > 0) {
+    const title = oneLine(text.slice(0, headingAt), 90);
+    const bodyText = text.slice(headingAt).trim();
+    return { id: block.id ?? "", title, body: bodyText ? (parseInlineMarkdown(bodyText) as InlineNode[]) : [] };
+  }
+  const sentence = text.match(/^(.+?[.!?])\s+([\s\S]+)$/);
+  if (sentence?.[2]?.trim()) {
+    return { id: block.id ?? "", title: oneLine(sentence[1] ?? "", 90), body: parseInlineMarkdown(sentence[2] ?? "") as InlineNode[] };
+  }
+  return { id: block.id ?? "", title: oneLine(text, 90), body: [] };
 }
 
 const RESOLUTION_SPLIT_RE = /\s*→\s*Resolved:\s*/;
@@ -858,7 +872,7 @@ function writeMeta(split: SplitTaskNote, meta: TaskNoteMeta): void {
     return;
   }
   split.metaBlock = {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     type: "codeBlock",
     props: { ...BASE_PROPS, language: TASK_META_LANG },
     content: [inlineText(body)],
@@ -1011,7 +1025,7 @@ export function applyTaskNoteOp(blocks: unknown[], op: TaskNoteOp, ctx: TaskNote
         list,
         idx,
         {
-          id: crypto.randomUUID(),
+          id: randomUUID(),
           type: kind,
           props: {
             textAlignment: "left",
@@ -1193,7 +1207,7 @@ export function migrateLegacyTaskNote(blocks: unknown[]): LegacyMigration {
     if (!isItem(block)) return false;
     const md = blocksToText([block]).replace(/^- (\[[ x]\] )?/, "").trim();
     if (WORK_LINK_RE.test(md)) {
-      links.push({ kind: "task", id: taskId || "work", label: "Open in Work", href: "/work?tab=tasks" });
+      links.push({ kind: "task", id: taskId || "work", label: "Open in Work", href: taskId ? `/work?task=${taskId}` : "/work" });
       return true;
     }
     const parsed = parseEntityLinksFromMarkdown(`## Links\n\n${md}`)
@@ -1278,7 +1292,7 @@ export function addTaskNoteRefs(blocks: unknown[], refs: EntityRef[]): LegacyMig
   const split = splitTaskNote(next);
   if (marker && split.refs.length === 0 && !next.some((b) => b.type === "taskRef")) {
     split.refs.push({
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       type: "taskRef",
       props: { taskId: marker[1], date: marker[2], label: marker[3]?.trim() ?? "" },
       children: [],

@@ -32,7 +32,7 @@ async function readReflog(name: string, limit: number) {
     runGitRepoAsync(resolved.repoRoot, [
       "reflog",
       `--max-count=${limit}`,
-      "--format=%x1e%H%x00%h%x00%gd%x00%gs%x00%gr",
+      "--format=%x1e%H%x00%h%x00%gd%x00%gs%x00%cr",
     ]),
     // Every commit reachable from any ref. Compared by hash below, so an entry
     // missing from this set is one only the reflog still knows about.

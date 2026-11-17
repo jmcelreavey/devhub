@@ -21,7 +21,7 @@ export function flattenTreeFiles(items: unknown[]): FlatFile[] {
   for (const item of items) {
     if (!isTreeItem(item)) continue;
     if (item.type === "file") {
-      files.push({ path: item.path, name: item.name.replace(/\.json$/, "") });
+      files.push({ path: item.path, name: item.name.replace(/\.(?:json|md)$/, "") });
     }
     if (item.children) {
       files.push(...flattenTreeFiles(item.children));

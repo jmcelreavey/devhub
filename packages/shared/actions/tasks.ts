@@ -59,9 +59,10 @@ export const taskList = defineAction<typeof taskListInput, TaskListContext, Task
 });
 
 export const taskHistoryInput = z.object({
+  profile: z.string().optional().describe("Named profile for this request; leaves the active profile unchanged"),
   includeTasks: z.boolean().optional().describe("Include full task details (default: summaries only)"),
   date: z.string().optional().describe("Filter to a specific date (YYYY-MM-DD)"),
-  query: z.string().trim().min(1).max(200).optional().describe("Case-insensitive match on task text, id or Jira key, across all days (or `date`)"),
+  query: z.string().trim().min(1).max(200).optional().describe("Case-insensitive match on task text, id, Jira key or link (id, label, href), across all days (or `date`)"),
   days: z.number().int().min(1).max(3650).optional().describe("With includeTasks and no date/query: only the most recent N days (default: all)"),
 }).meta({ additionalProperties: false });
 
@@ -99,7 +100,8 @@ export const taskHistory = defineAction<typeof taskHistoryInput, TaskHistoryCont
       const needle = query.toLowerCase();
       const seen = new Set<string>();
       for (const day of history) for (const task of day.tasks) {
-        const haystack = `${task.text}\n${task.id}\n${(task.legacyIds ?? []).join("\n")}\n${task.jiraKey ?? ""}`.toLowerCase();
+        const links = (task.links ?? []).map((link) => `${link.id}\n${link.label}\n${link.href ?? ""}`).join("\n");
+        const haystack = `${task.text}\n${task.id}\n${(task.legacyIds ?? []).join("\n")}\n${task.jiraKey ?? ""}\n${links}`.toLowerCase();
         if (!haystack.includes(needle) || seen.has(task.id)) continue;
         seen.add(task.id);
         matches.push({ date: day.date, task });
@@ -111,6 +113,7 @@ export const taskHistory = defineAction<typeof taskHistoryInput, TaskHistoryCont
 });
 
 export const taskCreateInput = z.object({
+  profile: z.string().optional().describe("Named profile for this request; leaves the active profile unchanged"),
   text: z.string().describe("Task description (1-500 chars). Jira keys like XYZ-1234 are auto-detected."),
   date: z.string().optional().describe("Date in YYYY-MM-DD format. Defaults to today."),
   due: z.string().optional().describe("Due date in YYYY-MM-DD format."),

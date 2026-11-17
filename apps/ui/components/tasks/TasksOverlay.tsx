@@ -109,6 +109,7 @@ export function TasksOverlay({ open, onClose }: TasksOverlayProps) {
   return (
       <SidePanel
         open={open}
+        reserveSpace
         onClose={handleClose}
         storageKey="tasks-panel-width"
         ariaLabel="Tasks"
@@ -136,10 +137,10 @@ export function TasksOverlay({ open, onClose }: TasksOverlayProps) {
             onClick={() => void handleRefresh()}
             disabled={isRefreshing}
             aria-label="Refresh tasks"
-            className="shrink-0 rounded p-0.5 disabled:opacity-50 hover:bg-[var(--bg-elevated)]"
+            className="hub-icon-btn shrink-0 disabled:opacity-50"
           >
             <RefreshCw
-              size={14}
+              size={16}
               className={`${isRefreshing ? "animate-spin" : ""} text-text-muted`}
               aria-hidden
             />

@@ -113,7 +113,9 @@ export function shortSha(sha: string | null | undefined): string | null {
 export function ensureSecureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
-    fs.chmodSync(dir, 0o700);
+    // Only chmod on a real change: lock acquisition calls this every coordinator tick, and on
+    // macOS a chmod is a file-watch event that would invalidate every open dashboard.
+    if ((fs.statSync(dir).mode & 0o777) !== 0o700) fs.chmodSync(dir, 0o700);
   } catch {
     // Windows filesystems may reject POSIX modes.
   }

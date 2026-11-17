@@ -10,6 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { generateText } from "ai";
 import { getNotesAiModel, getNotesAiCallOptions } from "../ai/provider";
 import { safeReadJSON, writeAtomic } from "../atomic-write";
@@ -86,7 +87,9 @@ export async function explainDelta(
   entry: DiffEntry,
   refresh = false,
 ): Promise<DeltaExplanation> {
-  const file = explainFile(snapshot.id, entry.id);
+  // Ownership can change without a new scan; never reuse another scope's evidence.
+  const repoKey = createHash("sha256").update(JSON.stringify(snapshot.repos.map((repo) => repo.repoRef).sort())).digest("hex").slice(0, 16);
+  const file = explainFile(`${snapshot.id}__${repoKey}`, entry.id);
   if (!refresh) {
     const cached = safeReadJSON<DeltaExplanation | null>(file, null);
     if (cached) return cached;

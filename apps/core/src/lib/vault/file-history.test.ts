@@ -27,11 +27,11 @@ describe("resolveVaultGitPath", () => {
     vi.resetModules();
   });
 
-  it("maps a note slug to notes/<slug>.json under the checkout", async () => {
+  it("maps a note slug to notes/<slug>.md under the checkout", async () => {
     const { resolveVaultGitPath } = await import("./file-history");
     expect(resolveVaultGitPath("notes", "daily/2026-08-20")).toEqual({
       checkoutRoot: checkoutRoot.current,
-      repoRelPath: "notes/daily/2026-08-20.json",
+      repoRelPath: "notes/daily/2026-08-20.md",
     });
   });
 

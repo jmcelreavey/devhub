@@ -92,6 +92,8 @@ export const taskAgentRunsList = defineAction<typeof taskAgentRunsListInput, Tas
 
 export const taskAgentResumeInput = taskAgentHandoffGetInput.extend({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD").describe("Day file the task lives in"),
+  resolvePrUrl: z.string().url().max(2_000).optional().describe("Linked PR with requested changes to resolve on its existing branch"),
+  fixPipeline: z.boolean().optional().describe("With resolvePrUrl, fix the PR's failing CI checks in a fresh chat instead of resolving review feedback"),
   provider: z.string().trim().min(1).max(64).optional().describe("Optional agent_dispatch provider id"),
   model: z.string().trim().max(120).optional(),
   effort: z.string().trim().max(32).optional().describe("Reasoning effort. Omit for the provider default."),
@@ -133,7 +135,7 @@ export interface TaskAgentPlanContext {
 export const taskAgentResume = defineAction<typeof taskAgentResumeInput, TaskAgentResumeContext, TaskAgentDispatchResult<TaskAgentResumeValue>>({
   input: taskAgentResumeInput,
   http: { method: "POST", path: "/api/tasks/agent-runs/resume" },
-  mcp: { name: "tasks_agent_resume", toolset: "tasks", description: "Resume a DevHub task's agent work. Prefers follow-up on the latest linked run (same CLI session) injecting durable handoff + implement plan URL; otherwise dispatches a new run quoting the handoff and upserts the task↔run sidecar. Requires the dashboard. Compose manually with tasks_agent_handoff_get + agent_followup / agent_dispatch + tasks_agent_runs when you need finer control." },
+  mcp: { name: "tasks_agent_resume", toolset: "tasks", description: "Resume a DevHub task's agent work. Prefers follow-up on the latest linked run (same CLI session) injecting durable handoff + implement plan URL; otherwise dispatches a new run quoting the handoff and upserts the task↔run sidecar. Pass resolvePrUrl for a linked PR with requested changes: the agent uses the feedback resolution skill, may push fixes to that PR branch, and asks before replying to people. Requires the dashboard. Compose manually with tasks_agent_handoff_get + agent_followup / agent_dispatch + tasks_agent_runs when you need finer control." },
   handler: async (input, context) => {
     const result = await context.resume(input);
     return result.ok ? { ...result, taskId: input.taskId } : result;
@@ -202,7 +204,7 @@ export interface TaskImplementReadyValue {
   blocked: boolean;
   hardBlock: boolean;
   selectedRepoId: string | null;
-  items: Array<{ id: string; ok: boolean; label: string; detail?: string; fixHref?: string; fixLabel?: string }>;
+  items: Array<{ id: string; ok: boolean; label: string; detail?: string; diagnostics?: Array<{ section: string; id?: string; text: string }>; fixHref?: string; fixLabel?: string }>;
 }
 
 export interface TaskImplementReadyContext {

@@ -75,9 +75,7 @@ The shared configuration files should use environment variable placeholders inst
 
 BlockNote's in-editor AI needs `AI_API_KEY` in `apps/ui/.env.local`. `AI_BASE_URL` and `AI_MODEL` select the HTTP provider and model; the defaults use z.ai. Copy the example lines from `apps/ui/.env.example` and see [Environment Variables](../reference/environment-variables.md#notes-and-repo-learning-ai-optional).
 
-Repo Learning uses **/setup → AI Provider**. They can use a local CLI or the same HTTP API settings.
-
-For CLI generation, choose a provider under **/setup → AI Provider** (`DEVHUB_AI_PROVIDER`). Antigravity uses the `agy` CLI. Coding runs choose an assistant in **Agents** instead. See [Agent CLI selection](../guides/terminal-and-agent-cli.md#agent-cli-selection).
+Repo Learning and other text generation follow the default provider and model under **Agents → Connection**. Choose **HTTP API** under **Setup → AI Provider** to use the HTTP settings instead. See [Agent CLI selection](../guides/terminal-and-agent-cli.md#agent-cli-selection).
 
 ## After Changing Setup
 
@@ -97,7 +95,7 @@ The `/setup` wizard reads and writes configuration through local API routes (sam
 
 The Status page **Agents workspace** card reads `GET /api/status/services`, not setup status.
 
-See [API Routes](../reference/api-routes.md) for response field details.
+See [API routes](../reference/api-routes.md) for access rules and the source of route schemas.
 
 ## DevHub Desktop App
 
@@ -114,8 +112,4 @@ npm run desktop:build     # build and ad-hoc sign
 npm run desktop:install   # replace /Applications/DevHub.app, with safety checks
 ```
 
-The old `POST /api/setup/install-app` route built an Electron bundle from your
-checkout and has been removed — it asked somebody already using DevHub to build
-DevHub. See [Desktop Development](../contributing/desktop-development.md) for the
-full build, sign and release pipeline, and [Desktop App](desktop-app.md) for the
-user-facing side.
+See [Desktop development](../contributing/desktop-development.md) for building, signing and releasing, and [Desktop app](desktop-app.md) for installation.

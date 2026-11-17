@@ -19,6 +19,7 @@ const contentTypes: Record<string, string> = {
   ".ttf": "font/ttf",
   ".otf": "font/otf",
   ".wasm": "application/wasm",
+  ".webmanifest": "application/manifest+json",
 };
 
 function requestPath(rawTarget: string): string | null {

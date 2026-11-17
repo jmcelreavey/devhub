@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { execExternal } from "../exec-external";
 import type { ProviderUsage, UsageMeter, UsageSpend } from "./types";
+import { findApiKey } from "./opencode-auth";
 
 // Undocumented: this is what Claude Code's own /usage screen calls. Parse
 // defensively and expect it to change.
@@ -65,6 +66,7 @@ function titleCase(value: string): string {
 export async function loadClaudeUsage(): Promise<ProviderUsage> {
   const base = { id: "claude", name: "Claude", meters: [], spend: [] } satisfies Partial<ProviderUsage>;
   const raw = await readCredentials();
+  if (!raw && await findApiKey("ANTHROPIC_API_KEY", ["anthropic"])) return { ...base, billingMode: "api", plan: "API key", status: "ok", message: "API costs are shown against each task below." };
   if (!raw) return { ...base, status: "unavailable", summary: "Sign in to Claude to see plan usage", command: "claude auth login", message: "To see plan usage, run `claude auth login` in DevHub's terminal (inside WSL on Windows)." };
   // JSON.parse errors quote the input, which here is a token — never let one surface.
   let parsed: unknown;
@@ -103,5 +105,5 @@ export async function loadClaudeUsage(): Promise<ProviderUsage> {
       source: "billed",
     });
   }
-  return { ...base, plan, status: "ok", meters, spend };
+  return { ...base, plan, billingMode: "subscription", status: "ok", meters, spend };
 }

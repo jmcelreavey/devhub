@@ -5,7 +5,7 @@ import { parseJiraIssueKey } from "../../../../../packages/shared/ui-lib/entity-
 import { stripLinkedJiraKeyFromText } from "../../../../../packages/shared/ui-lib/tasks/task-text";
 
 const ACTIONS: Record<string, string> = {
-  plan: "Plan", implement: "Implement", resume: "Continue", "create-pr": "Create PR",
+  plan: "Plan", implement: "Implement", resume: "Continue", review: "Review", qa: "QA", "create-pr": "Create PR",
 };
 
 /** Use task metadata, never the skill invocation at the start of the prompt. */

@@ -16,6 +16,7 @@ import { useLive } from "@/lib/hooks/use-fetch";
 import { useToast } from "@/lib/hooks/use-toast";
 import { formatShortDate } from "@/lib/format-date";
 import { useModifierKey } from "@/lib/hooks/use-modifier-key";
+import type { SearchDateRange } from "@shared/search-date-range";
 import {
   RECALL_EVENT_KINDS,
   RECALL_SOURCE_KINDS,
@@ -70,7 +71,8 @@ function countedNoun(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-export default function RecallPage({ input, setInput }: { input: string; setInput: (value: string) => void }) {
+export default function RecallPage({ input, setInput, dates = {} }: { input: string; setInput: (value: string) => void; dates?: SearchDateRange }) {
+  const { from, to } = dates;
   const modifier = useModifierKey();
   const [budget, setBudget] = useState(2000);
   const [alpha, setAlpha] = useState(0.5);
@@ -103,7 +105,7 @@ export default function RecallPage({ input, setInput }: { input: string; setInpu
   const requestRef = useRef(0);
   const scopeRef = useRef(0);
   const refreshedIndexRef = useRef<string | null>(null);
-  const requestKey = JSON.stringify([input.trim(), budget, alpha, kinds]);
+  const requestKey = JSON.stringify([input.trim(), budget, alpha, kinds, from, to]);
   const result = storedResult?.requestKey === requestKey ? storedResult : null;
   const error = storedError?.requestKey === requestKey ? storedError.message : null;
   const manifest = status?.manifest ?? null;
@@ -130,7 +132,7 @@ export default function RecallPage({ input, setInput }: { input: string; setInpu
     async (query: string, opts: { budget: number; alpha: number; kinds: RecallSourceKind[] }) => {
       const requestId = ++requestRef.current;
       const trimmedQuery = query.trim();
-      const key = JSON.stringify([trimmedQuery, opts.budget, opts.alpha, opts.kinds]);
+      const key = JSON.stringify([trimmedQuery, opts.budget, opts.alpha, opts.kinds, from, to]);
       if (!trimmedQuery) {
         setResult(null);
         setError(null);
@@ -144,6 +146,8 @@ export default function RecallPage({ input, setInput }: { input: string; setInpu
           alpha: String(opts.alpha),
         });
         if (opts.kinds.length > 0) params.set("kinds", opts.kinds.join(","));
+        if (from) params.set("from", from);
+        if (to) params.set("to", to);
         const res = await fetch(`/api/recall?${params}`);
         if (!res.ok) {
           const payload = (await res.json().catch(() => ({}))) as { error?: string };
@@ -158,7 +162,7 @@ export default function RecallPage({ input, setInput }: { input: string; setInpu
         setError({ requestKey: key, message: err instanceof Error ? err.message : "Recall failed" });
       }
     },
-    [],
+    [from, to],
   );
 
   // Re-running on control changes rather than requiring a second Enter: the

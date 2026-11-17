@@ -57,6 +57,7 @@ export function registerReposTools(server: McpServer, ctx: Context): void {
             r.dirtyCount ? `${r.dirtyCount} dirty` : null,
             r.unpushedCount ? `${r.unpushedCount} unpushed` : null,
             r.hasCompose ? "compose" : null,
+            r.hasUpstart ? `upstart${r.upstartPath ? `: ${r.upstartPath}` : ""}` : null,
           ]
             .filter(Boolean)
             .join(", ");

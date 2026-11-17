@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GitCompare, Share2 } from "lucide-react";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { ModalShell } from "@/components/shell/ModalShell";
@@ -37,6 +37,7 @@ export function RangeCompareModal({
   currentBranch,
   base,
   head,
+  pr,
   title = "Compare with default branch",
 }: {
   repoName: string;
@@ -47,9 +48,12 @@ export function RangeCompareModal({
   base?: string;
   /** Right side of the range. Defaults to HEAD, server-side. */
   head?: string;
+  /** A GitHub pull request number: its head is fetched and used as the right side. */
+  pr?: number;
   title?: string;
 }) {
   const toast = useToast();
+  const resolvedPrHead = useRef<string | null>(null);
   const [data, setData] = useState<RangePayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -73,11 +77,16 @@ export function RangeCompareModal({
       try {
         const qs = new URLSearchParams();
         if (base) qs.set("base", base);
-        if (head) qs.set("head", head);
+        // The first request fetches the pull request; later ones (picking a
+        // file, more context) reuse the ref that fetch produced.
+        if (resolvedPrHead.current) qs.set("head", resolvedPrHead.current);
+        else if (pr) qs.set("pr", String(pr));
+        else if (head) qs.set("head", head);
         if (selectedFile) qs.set("path", selectedFile);
         if (contextMode === "full") qs.set("full", "1");
         else qs.set("context", String(DIFF_CONTEXT_LINES[contextMode]));
         const json = await fetchGitJson<RangePayload>(repoApi(repoName, `/git/range?${qs}`));
+        if (pr) resolvedPrHead.current = json.head;
         if (!cancelled) setData(json);
       } catch (err) {
         if (!cancelled) toast.error(err instanceof Error ? err.message : "Compare failed");
@@ -89,7 +98,7 @@ export function RangeCompareModal({
       cancelled = true;
       window.clearTimeout(boot);
     };
-  }, [open, selectedFile, contextMode, repoName, base, head, toast]);
+  }, [open, selectedFile, contextMode, repoName, base, head, pr, toast]);
 
   const summary = data
     ? `${data.head} vs ${data.base} · ${data.ahead} ahead · ${data.behind} behind`

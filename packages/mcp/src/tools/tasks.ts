@@ -1,4 +1,5 @@
 import { todayISO } from "../../../../packages/shared/tasks/dates.ts";
+import type { Task } from "../../../../packages/shared/tasks/types.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Context } from "../context.ts";
 import { taskContextSync, taskCreate, taskDelete, taskHistory, taskList, taskReopen, taskUpdate, type TaskContextSyncContext, type TaskContextSyncResult, type TaskReopenValue, type TaskUpdatePatch } from "../../../../packages/shared/actions/tasks.ts";
@@ -8,7 +9,7 @@ import { taskStorage } from "../../../../apps/core/src/domains/storage/tasks.ts"
 import { registerAction } from "../actions/register.ts";
 import { noteFilePath, readNote, writeNote } from "../content-storage.ts";
 import { defineAction } from "../../../../packages/shared/actions/define.ts";
-import { withDashboardErrors } from "../dashboard-client.ts";
+import { withDashboardErrors, type DashboardToolResult } from "../dashboard-client.ts";
 import { callerDepth } from "./agents.ts";
 import { escapeHtml, uiResult, widgetDocument } from "../ui.ts";
 import { textToBlocks } from "../convert.ts";
@@ -58,8 +59,6 @@ async function readyLinkedPrsLine(ctx: Context, taskId: string): Promise<string>
 }
 
 export function registerTasksTools(server: McpServer, ctx: Context): void {
-  const { tasksStorage } = ctx;
-
   registerAction(server, taskNoteAdd, {
     add: ({ id, text, updateAgent, noteId, confirmStop }) => ctx.dashboard.post<TaskNoteAddValue>("/api/tasks/note/add", { taskId: id, text, ...(updateAgent !== undefined ? { updateAgent } : {}), ...(noteId ? { noteId } : {}), ...(confirmStop !== undefined ? { confirmStop } : {}) }),
     classifyError: async (error) => {
@@ -87,9 +86,9 @@ export function registerTasksTools(server: McpServer, ctx: Context): void {
 
   registerAction(server, taskList, {
     storage: () => taskStorage(ctx.tasksDir),
-    prepare: () => tasksStorage.ready(),
+    prepare: () => ctx.tasksStorage.ready(),
     today: todayISO,
-    present: (task, date) => ({ ...task, notePath: tasksStorage.resolveNotePath(task, date) }),
+    present: (task, date) => ({ ...task, notePath: ctx.tasksStorage.resolveNotePath(task, date) }),
   }, (day) => {
       const target = day.date;
       if (day.tasks.length === 0) {
@@ -122,8 +121,15 @@ export function registerTasksTools(server: McpServer, ctx: Context): void {
       return uiResult(summary, html, `ui://devhub/tasks/${target}`);
     });
 
-  registerAction(server, taskCreate, {
-    prepare: () => tasksStorage.ready(),
+  registerAction(server, defineAction({
+    ...taskCreate,
+    handler: async (input, context: Parameters<typeof taskCreate.handler>[1]) => {
+      if (input.profile === undefined) return taskCreate.handler(input, context);
+      const task = await ctx.dashboard.post<Task>("/api/tasks", { ...input, stage: input.stage ?? (input.draft ? "draft" : undefined) });
+      return { task, notePath: task.notePath };
+    },
+  }), {
+    prepare: () => ctx.tasksStorage.ready(),
     today: todayISO,
     create: (input) => taskStorage(ctx.tasksDir).withWriteLock(async (storage) => {
       const task = await storage.create({ ...input, links: undefined });
@@ -138,19 +144,19 @@ export function registerTasksTools(server: McpServer, ctx: Context): void {
     createNote: async (task, date) => {
       const source = { ...task, date };
       const notePath = taskNotePath(source);
-      await writeNote(ctx.noteContent, notePath, textToBlocks(buildTaskNoteMarkdown(source)), null);
+      if (!await readNote(ctx.noteContent, notePath)) await writeNote(ctx.noteContent, notePath, textToBlocks(buildTaskNoteMarkdown(source)), null);
       return notePath;
     },
   }, ({ task, notePath }) => ({
     content: [{ type: "text", text: `Created task: ${task.id} — ${task.text}${notePath ? `\nLinked note: ${notePath}` : ""}` }],
-  }));
+  }), (operation) => withDashboardErrors(async () => await operation() as DashboardToolResult));
 
   registerAction(server, taskUpdate, {
     storage: () => taskStorage(ctx.tasksDir),
-    prepare: () => tasksStorage.ready(),
+    prepare: () => ctx.tasksStorage.ready(),
     today: todayISO,
     scope: "day",
-    present: (task, date) => ({ ...task, notePath: tasksStorage.resolveNotePath(task, date) }),
+    present: (task, date) => ({ ...task, notePath: ctx.tasksStorage.resolveNotePath(task, date) }),
     patch: (task, input) => {
       const patch: TaskUpdatePatch = {};
       if (typeof input.text === "string") patch.text = input.text;
@@ -176,15 +182,32 @@ export function registerTasksTools(server: McpServer, ctx: Context): void {
     return { content: [{ type: "text", text: lines.filter(Boolean).join("\n") }] };
   });
 
-  registerAction(server, taskDelete, { storage: () => taskStorage(ctx.tasksDir), prepare: () => tasksStorage.ready(), today: todayISO, scope: "day" }, ({ id, deleted }) => ({
+  registerAction(server, taskDelete, { storage: () => taskStorage(ctx.tasksDir), prepare: () => ctx.tasksStorage.ready(), today: todayISO, scope: "day" }, ({ id, deleted }) => ({
     content: [{ type: "text", text: deleted ? `Deleted task: ${id}` : `Task not found: ${id}` }],
   }));
 
-  registerAction(server, taskHistory, {
+  registerAction(server, defineAction({
+    ...taskHistory,
+    handler: async (input, context: Parameters<typeof taskHistory.handler>[1]) => {
+      if (input.profile === undefined) return taskHistory.handler(input, context);
+      if (input.query) {
+        const result = await ctx.dashboard.get<{ matches: Array<{ date: string; task: Task }> }>("/api/tasks/history", { profile: input.profile, query: input.query, date: input.date });
+        return { ...input, days: [], matches: result.matches, older: 0 };
+      }
+      const result = await ctx.dashboard.get<Array<{ date: string; tasks: Task[] }>>("/api/tasks/history", { profile: input.profile, includeTasks: "1" });
+      return taskHistory.handler(input, {
+        ...context,
+        prepare: async () => {},
+        storage: () => ({ listDays: async () => result, onDay: async (date) => result.find((day) => day.date === date)?.tasks ?? [] }),
+        present: (task) => task,
+        modified: () => 0,
+      });
+    },
+  }), {
     storage: () => taskStorage(ctx.tasksDir),
-    prepare: () => tasksStorage.ready(),
+    prepare: () => ctx.tasksStorage.ready(),
     today: todayISO,
-    present: (task, date) => ({ ...task, notePath: tasksStorage.resolveNotePath(task, date) }),
+    present: (task, date) => ({ ...task, notePath: ctx.tasksStorage.resolveNotePath(task, date) }),
     modified: () => 0,
   }, ({ date, query, includeTasks, days, matches, older }) => {
     if (query) {
@@ -205,7 +228,7 @@ export function registerTasksTools(server: McpServer, ctx: Context): void {
       return { content: [{ type: "text", text: sections.join("\n\n") + more }] };
     }
     return { content: [{ type: "text", text: days.map((day) => `${day.date}: ${day.total} tasks, ${day.completed} done, ${day.abandoned} abandoned, ${day.moved} moved`).join("\n") }] };
-  });
+  }, (operation) => withDashboardErrors(async () => await operation() as DashboardToolResult));
 
   registerAction(server, defineAction({
     ...taskContextSync,
@@ -215,7 +238,7 @@ export function registerTasksTools(server: McpServer, ctx: Context): void {
       const date = input.date || today;
       const task = (await taskStorage(ctx.tasksDir).onDay(date, today)).find((item) => item.id === input.id || item.legacyIds?.includes(input.id));
       if (!task) return { text: `Task not found: ${input.id}` };
-      const notePath = taskNotePath({ ...task, date, notePath: tasksStorage.resolveNotePath(task, date) });
+      const notePath = taskNotePath({ ...task, date, notePath: ctx.tasksStorage.resolveNotePath(task, date) });
       const existing = await readNote(ctx.noteContent, notePath);
       let pending: unknown;
       const checkPath = (value: string) => {
@@ -234,9 +257,9 @@ export function registerTasksTools(server: McpServer, ctx: Context): void {
   }), {
     storage: () => taskStorage(ctx.tasksDir),
     notes: { read: () => null, write: () => { throw new Error("No note snapshot"); } },
-    prepare: () => tasksStorage.ready(),
+    prepare: () => ctx.tasksStorage.ready(),
     today: todayISO,
-    present: (task, date) => ({ ...task, notePath: tasksStorage.resolveNotePath(task, date) }),
+    present: (task, date) => ({ ...task, notePath: ctx.tasksStorage.resolveNotePath(task, date) }),
   }, ({ text, isError }) => ({ content: [{ type: "text", text }], ...(isError ? { isError: true } : {}) }));
 
   const { dashboard } = ctx;

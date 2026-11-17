@@ -266,7 +266,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           if (controller.signal.aborted) return;
           const noteCmds: Command[] = (notesData.files ?? []).map(
             (f: { path: string; matches: { text: string }[]; tags?: string[] }) => {
-              const cleanPath = f.path.replace(/\.json$/, "");
+              const cleanPath = f.path.replace(/\.(?:json|md)$/, "");
               const href = isDiagramStoragePath(f.path)
                 ? toDiagramRoutePath(f.path)
                 : `/notes/${cleanPath}`;
@@ -375,12 +375,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     ];
 
     const noteCmds: Command[] = notes.map((n) => {
-      const href = `/notes/${n.path.replace(/\.json$/, "")}`;
+      const href = `/notes/${n.path.replace(/\.(?:json|md)$/, "")}`;
       return {
         id: `note:${n.path}`,
         kind: "note",
         label: n.name,
-        detail: n.path.replace(/\.json$/, ""),
+        detail: n.path.replace(/\.(?:json|md)$/, ""),
         href,
         perform: () => router.push(href),
       };
@@ -441,7 +441,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         id: `diagram:${d.path}`,
         kind: "diagram",
         label: d.name,
-        detail: d.path.replace(/\.json$/, ""),
+        detail: d.path.replace(/\.(?:json|md)$/, ""),
         href,
         perform: () => router.push(href),
       };

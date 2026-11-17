@@ -7,6 +7,19 @@ import { createHash } from "node:crypto";
 
 const marker = "data-devhub-paseo-bootstrap";
 
+function readOptionalSiblingScript(relative) {
+  try {
+    return fs.readFileSync(new URL(relative, import.meta.url), "utf8")
+      .replaceAll("\r\n", "\n")
+      .replace(/^export /gm, "");
+  } catch (error) {
+    if (error?.code === "ENOENT") return "";
+    throw error;
+  }
+}
+
+const worktreeGroupRuntime = readOptionalSiblingScript("./paseo-web-worktree-groups.mjs");
+
 /** The daemon-served UI has no password bootstrap API; its normal host registry is browser-local. */
 export function withDevHubBootstrap(html, bundleVersion) {
   // Re-patch an already patched page so bootstrap fixes reach existing installs, not only fresh Paseo versions.
@@ -19,6 +32,8 @@ export function withDevHubBootstrap(html, bundleVersion) {
   const bundle = bundleVersion ? originalBundle.split("?")[0] + "?devhub=" + bundleVersion : originalBundle;
   const script = `<script ${marker}>
 (() => {
+  let worktreeGroups = { installWorktreeSidebarGroups() {}, rememberSidebarProjects() {} };
+  try { worktreeGroups = new Function(${JSON.stringify(worktreeGroupRuntime + "\nreturn { installWorktreeSidebarGroups, rememberSidebarProjects };")})(); } catch { /* Grouping stays off if the helper fails to evaluate. */ }
   const bundle = ${JSON.stringify(bundle)};
   let started = false;
   const start = () => {
@@ -28,11 +43,75 @@ export function withDevHubBootstrap(html, bundleVersion) {
     script.src = bundle;
     document.body.appendChild(script);
   };
-  if (window.parent === window) { start(); return; }
+  if (window.parent === window) { try { worktreeGroups.installWorktreeSidebarGroups(document); } catch { /* Sidebar grouping is optional. */ } start(); return; }
+  // Capture Metro module ids before the bundle assigns __d/__r so a later
+  // navigate can call Paseo's own workspace API instead of resetRoot().
+  const metro = { require: null, navId: null, routeId: null };
+  const hookGlobal = (target, name, wrap) => {
+    if (!target) return;
+    let value;
+    try { value = target[name]; } catch { return; }
+    const apply = next => { value = wrap(next); };
+    try {
+      Object.defineProperty(target, name, {
+        configurable: true,
+        enumerable: true,
+        get() { return value; },
+        set(next) { apply(next); }
+      });
+    } catch { /* Non-configurable bindings fall back to history navigation. */ }
+    if (value) apply(value);
+  };
+  const hookDefine = define => function (factory, id, deps) {
+    let src;
+    try { src = Function.prototype.toString.call(factory); } catch { src = ""; }
+    const wrapSidebar = src.includes("buildSidebarProjectsFromHostProjects") && src.includes("iconWorkingDir");
+    define(wrapSidebar ? function (g, r, i, a, m, e, d) {
+      const result = factory(g, r, i, a, m, e, d);
+      try {
+        const target = e?.buildSidebarProjectsFromHostProjects;
+        if (typeof target === "function" && !target.__devhubWorktreeWrap) {
+          const wrap = function (input) {
+            const out = target(input);
+            try { worktreeGroups.rememberSidebarProjects(out); } catch { /* Name-based grouping still works. */ }
+            return out;
+          };
+          wrap.__devhubWorktreeWrap = true;
+          e.buildSidebarProjectsFromHostProjects = wrap;
+        }
+      } catch { /* The module shape changed; name-based grouping still works. */ }
+      return result;
+    } : factory, id, deps);
+    if (metro.navId != null && metro.routeId != null) return;
+    if (!src) return;
+    if (metro.navId == null && src.includes("hydrateLastWorkspaceSelection") && src.includes("navigateToLastWorkspace") && src.includes("navigateToWorkspace")) metro.navId = id;
+    if (metro.routeId == null && src.includes("parseWorkspaceOpenIntent") && src.includes("parseHostWorkspaceRouteFromPathname") && src.includes("buildHostWorkspaceRoute")) metro.routeId = id;
+  };
+  hookGlobal(window, "__d", hookDefine);
+  hookGlobal(window, "__r", next => (metro.require = next));
+  if (typeof globalThis !== "undefined" && globalThis !== window) {
+    hookGlobal(globalThis, "__d", hookDefine);
+    hookGlobal(globalThis, "__r", next => (metro.require = next));
+  }
+  const navigateInApp = target => {
+    const require = metro.require || (typeof globalThis !== "undefined" && globalThis.__r) || window.__r;
+    if (typeof require !== "function" || metro.navId == null || metro.routeId == null) return false;
+    let nav, routes;
+    try { nav = require(metro.navId); routes = require(metro.routeId); } catch { return false; }
+    if (typeof nav?.navigateToWorkspace !== "function") return false;
+    const parsed = routes.parseHostWorkspaceRouteFromPathname?.(target.pathname);
+    if (!parsed) return false;
+    const open = new URLSearchParams(target.search).get("open");
+    const intent = open ? routes.parseWorkspaceOpenIntent?.(open) : null;
+    nav.navigateToWorkspace(intent ? { ...parsed, target: intent, pin: intent.kind === "agent" } : parsed);
+    return true;
+  };
+  try { worktreeGroups.installWorktreeSidebarGroups(document); } catch { /* Sidebar grouping is optional. */ }
   let desktopKeyboard = false;
   let keyboardInstalled = false;
   const timer = setTimeout(() => { clearInterval(retry); start(); }, 5000);
-  const request = () => window.parent.postMessage({ type: "devhub:paseo:ready" }, "*");
+  // navigate: this frame can switch chats without a reload (see devhub:paseo:navigate).
+  const request = () => window.parent.postMessage({ type: "devhub:paseo:ready", navigate: true }, "*");
   const retry = setInterval(request, 250);
   // The desktop webview answers window.confirm() with false and shows nothing, so
   // DevHub asks instead. Paseo awaits its confirm result, so a Promise is enough.
@@ -140,6 +219,27 @@ export function withDevHubBootstrap(html, bundleVersion) {
       resolve?.(data.ok === true);
       return;
     }
+    // Reloading the frame to switch chats re-parses Paseo's whole bundle, so move
+    // its router instead. Expo Router reads window.location on popstate and keeps
+    // an id on history.state; preserve that id. Before the app starts, the URL
+    // it boots on is enough.
+    if (data?.type === "devhub:paseo:navigate") {
+      try {
+        const target = new URL(String(data.url), window.location.href);
+        if (target.origin !== window.location.origin) return;
+        const route = target.pathname + target.search + target.hash;
+        if (route === window.location.pathname + window.location.search + window.location.hash) return;
+        if (!started) { window.history.replaceState(window.history.state, "", route); return; }
+        // pushState + popstate keeps Expo Router on the same history index
+        // (we reuse history.state), so it resetRoot()s the whole tree — a
+        // visible redirect and a full remount. Open the tab through Paseo
+        // instead; fall back to history only when that API is missing.
+        if (navigateInApp(target)) return;
+        window.history.pushState(window.history.state, "", route);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      } catch { /* Ignore malformed navigation requests. */ }
+      return;
+    }
     if (data?.type === "devhub:paseo:skip" || data?.type === "devhub:paseo:credentials") bridgeChrome(event.origin);
     if (data?.bridgeConfirm === true && (data.type === "devhub:paseo:skip" || data.type === "devhub:paseo:credentials")) {
       bridgeConfirm(event.origin);
@@ -203,6 +303,20 @@ export function installDevHubBootstrap(root) {
   }
   const updated = withDevHubBootstrap(current, bundleVersion);
   if (updated !== current) fs.writeFileSync(file, updated);
+}
+
+/** Re-apply the packaged bootstrap when the installed page is stale. Does not restart the daemon. */
+export function ensureDevHubBootstrap(root) {
+  const file = path.join(root, "node_modules", "@getpaseo", "server", "dist", "server", "web-ui", "index.html");
+  let current;
+  try { current = fs.readFileSync(file, "utf8"); }
+  catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+  if (withDevHubBootstrap(current) === current) return false;
+  installDevHubBootstrap(root);
+  return true;
 }
 
 /** Migrate existing installs back to Paseo's own handler without touching other bundle changes. */

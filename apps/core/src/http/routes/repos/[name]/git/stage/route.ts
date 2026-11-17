@@ -118,6 +118,17 @@ export async function POST(req: Request, { params }: RepoParams) {
   return withRepoGitMutation(repoRoot, () => applyStageAction(repoRoot, body, paths));
 }
 
+/**
+ * Thousands of paths do not fit on a command line (macOS caps argv at 1 MB, so
+ * "Unstage all" on a 34,000-file index failed outright). Past a few hundred,
+ * hand git the list on stdin instead.
+ */
+function runGitWithPaths(repoRoot: string, command: string[], paths: string[]) {
+  return paths.length > 200
+    ? runGitRepoAsync(repoRoot, [...command, "--pathspec-from-file=-", "--pathspec-file-nul"], { input: paths.join("\0") })
+    : runGitRepoAsync(repoRoot, [...command, "--", ...paths]);
+}
+
 async function applyStageAction(repoRoot: string, body: StageActionBody, paths: string[]) {
   switch (body.action) {
     case "stage": {
@@ -126,7 +137,7 @@ async function applyStageAction(repoRoot: string, body: StageActionBody, paths: 
         if (out.status !== 0) return gitFail(out, "Stage failed");
         return Response.json({ ok: true });
       }
-      const out = await runGitRepoAsync(repoRoot, ["add", "--", ...paths]);
+      const out = await runGitWithPaths(repoRoot, ["add"], paths);
       if (out.status !== 0) return gitFail(out, "Stage failed");
       return Response.json({ ok: true });
     }
@@ -138,7 +149,7 @@ async function applyStageAction(repoRoot: string, body: StageActionBody, paths: 
       }
       const blocked = await unmergedGuard(repoRoot, paths);
       if (blocked) return blocked;
-      const out = await runGitRepoAsync(repoRoot, ["restore", "--staged", "--", ...paths]);
+      const out = await runGitWithPaths(repoRoot, ["restore", "--staged"], paths);
       if (out.status !== 0) return gitFail(out, "Unstage failed");
       return Response.json({ ok: true });
     }

@@ -1,16 +1,17 @@
 export { type TreeEntry } from "./vault.ts";
 
-import { jsonVaultCodec } from "../../../../../packages/shared/vault/vault-codec.ts";
+import { noteMarkdownCodec } from "../../../../../packages/shared/vault/note-codec.ts";
+import { searchNotes } from "../../../../../packages/shared/notes-search/search.ts";
 import { VaultStorage } from "./vault.ts";
 
-/** Notes vault storage (BlockNote JSON). Subclass preserves legacy `new NotesStorage(dir)` call sites. */
+/** Markdown on disk, BlockNote at the editor boundary. Reads legacy JSON until migration. */
 export class NotesStorage extends VaultStorage {
   constructor(rootDir: string) {
-    super(rootDir, jsonVaultCodec);
+    super(rootDir, noteMarkdownCodec);
   }
 
-  search(query: string) {
-    return super.search(query, { includeTldraw: true });
+  search(query: string, options?: Parameters<VaultStorage["search"]>[1]) {
+    return searchNotes(this.confined(this.root), query, { ...options, includeTldraw: true });
   }
 
   getAllNoteFiles(): string[] {

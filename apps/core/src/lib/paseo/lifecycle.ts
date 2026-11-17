@@ -2,6 +2,7 @@ import { withMutex } from "../atomic-write";
 import { blocksToText } from "../../../../../packages/shared/ui-lib/markdown-convert";
 import { getVaultStorage } from "../vault/vault-registry";
 import { withAgentAdmission } from "../agent-runs/claims";
+import { observedBatchRuntime } from "./runtime";
 import { clip } from "../agent-runs/events";
 import { appendRunEvent, isActiveAgentRunState, type AgentRunStatus } from "../agent-runs/run-files";
 import { listAgentRuns, listCapacityRuns, readAgentRun, updateAgentRunStatus, type AgentRun } from "../agent-runs/store";
@@ -28,6 +29,18 @@ function reviewNoteProblem(notePath: string, startedAt: number): string | undefi
   } catch (error) {
     return `The saved PR review note could not be read: ${error instanceof Error ? error.message : String(error)}`;
   }
+}
+
+// Account and limit refusals a provider sends back as its whole reply, e.g. Cursor's "Add a payment method to continue".
+const PROVIDER_REFUSAL = /add a payment method|payment (method )?required|insufficient (credits|balance|quota|funds)|out of (credits|usage)|quota (exceeded|reached)|(usage|spend(ing)?|rate) limit (reached|exceeded|hit)|you('ve| have) (hit|reached) your (usage|rate|monthly|daily|plan)|upgrade (your|to a paid) plan to continue|(subscription|trial) (has )?(expired|ended)/i;
+
+/**
+ * A reply that is only a provider refusal: no work happened. Saved as a result, it made Auto mode advance through
+ * implement, PR, review and both fix rounds in under two minutes. Only short replies count, so an agent that worked
+ * and mentions billing in its summary still completes.
+ */
+export function isProviderRefusal(text: string): boolean {
+  return text.length <= 300 && PROVIDER_REFUSAL.test(text);
 }
 
 /**
@@ -80,7 +93,7 @@ export function paseoTurnOutcome(run: AgentRun, agent: PaseoAgent, entries: Time
   if (!finalText) return lost("The turn stopped without a result. Open the agent in Paseo to inspect it.");
   // Cursor ACP can emit provider failures as assistant text rather than an error event.
   const finalMessage = segments.at(-1)?.trim() ?? "";
-  if (/^Error: RetriableError:/.test(finalMessage)) {
+  if (/^Error: RetriableError:/.test(finalMessage) || isProviderRefusal(finalText)) {
     return { state: "failed", finishedAt: Date.now(), resultText: clip(finalText, 8000), error: clip(finalMessage, 2000) };
   }
   const activity = run.spec.activity;
@@ -153,8 +166,16 @@ export async function reconcilePaseoRun(input: AgentRun): Promise<AgentRun> {
         let fetched = await session.daemon.fetchAgent(agentId);
         if (!fetched) return { state: "failed", finishedAt: Date.now(), error: "The agent is no longer available in Paseo." } satisfies Partial<AgentRunStatus>;
         const entries = await turnEntries(session.daemon, agentId, run.status.messageId!);
-        if (!run.spec.activity?.taskId && ownsLatestTurn(run, entries) && await autoConfirm(session, fetched.agent) > 0) fetched = (await session.daemon.fetchAgent(agentId)) ?? fetched;
-        return paseoTurnOutcome(run, fetched.agent, entries);
+        const ownsTurn = ownsLatestTurn(run, entries);
+        const actual = run.spec.batchId && ownsTurn ? observedBatchRuntime(fetched.agent) : undefined;
+        if (actual) {
+          if (actual.provider !== run.spec.provider || actual.model !== run.spec.model || actual.effort !== (run.spec.reasoningEffort ?? "none")) {
+            await session.daemon.cancelAgent(agentId);
+            return { state: "failed", finishedAt: Date.now(), actualRuntime: actual, error: "The actual runtime model/effort changed. Batch evidence is invalid; resolve it before retrying." } satisfies Partial<AgentRunStatus>;
+          }
+        }
+        if (!run.spec.activity?.taskId && ownsTurn && await autoConfirm(session, fetched.agent) > 0) fetched = (await session.daemon.fetchAgent(agentId)) ?? fetched;
+        return { ...paseoTurnOutcome(run, fetched.agent, entries), ...(actual ? { actualRuntime: actual } : {}) };
       });
       noteCapacityProbe(run.spec.id);
       const updated = await withAgentAdmission(() => {

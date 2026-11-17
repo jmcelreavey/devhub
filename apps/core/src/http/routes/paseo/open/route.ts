@@ -3,6 +3,9 @@ import { requireDashboardAuth } from "../../../../lib/api-utils";
 import { httpAction } from "../../../../lib/actions/http";
 import { paseoOpen } from "../../../../../../../packages/shared/actions/paseo";
 import { paseoAgentWebUrl, paseoUrl } from "../../../../lib/paseo/client";
+import { PaseoUserError } from "../../../../lib/paseo/user-message";
+import { isPhoneRequest } from "../../../../lib/phone/sessions";
+import { phonePaseoOrigin } from "../../../../lib/phone/access";
 
 
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
@@ -52,8 +55,14 @@ async function openChat(req: Request) {
     const host = req.headers.get("host");
     const hostname = host ? new URL(`http://${host}`).hostname : new URL(req.url).hostname;
     if (LOOPBACK.includes(hostname)) url.hostname = hostname;
+    else if (isPhoneRequest(req)) {
+      const phone = phonePaseoOrigin();
+      if (!phone) return unavailable("Phone access is reconnecting. Try again in a moment.", 503);
+      const origin = new URL(phone); url.protocol = origin.protocol; url.host = origin.host;
+    }
     return json ? Response.json({ url: url.href }) : Response.redirect(url, 302);
-  } catch {
+  } catch (error) {
+    if (error instanceof PaseoUserError) return unavailable(error.message, 409);
     return unavailable("Paseo could not open this chat. Check the connection, then try again.", 503);
   }
 }

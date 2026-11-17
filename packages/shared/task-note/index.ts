@@ -58,7 +58,7 @@ export function taskEntityRefs(task: TaskNoteSource): EntityRef[] {
       kind: "task",
       id: task.id,
       label: "Open in Work",
-      href: "/work?tab=tasks",
+      href: `/work?task=${task.id}`,
     },
     ...(task.related ?? []),
   ];
@@ -77,7 +77,7 @@ export function buildTaskNoteMeta(task: TaskNoteSource): TaskNoteMeta {
     status: "todo",
     date: (task.date || "").slice(0, 10),
     ...(tags.length ? { tags } : {}),
-    links: mergeTaskNoteLinks(jira, [{ kind: "task", id: task.id, label: "Open in Work", href: "/work?tab=tasks" }], related),
+    links: mergeTaskNoteLinks(jira, [{ kind: "task", id: task.id, label: "Open in Work", href: `/work?task=${task.id}` }], related),
   };
 }
 

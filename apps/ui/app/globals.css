@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./graphite.css";
 @import "./theme-effects.css";
+@import "./christmas-theme.css";
 @import "./primitives.css";
 
 .notification-alert-bar {
@@ -130,6 +131,19 @@
   /* Fifth severity was purple — reassigned to info (no violet in default set) */
   --violet: var(--info);
   --violet-dim: var(--info-dim);
+  /* Merged PR pills — a muted purple that is not a severity token. */
+  --pr-merged: #a894d6;
+  --pr-merged-dim: rgba(168, 148, 214, 0.16);
+
+  /* Stable, dark-theme-readable tints for repo pills (hashed from the repo name). */
+  --repo-color-0: #7eb6d9;
+  --repo-color-1: #8fbf8f;
+  --repo-color-2: #d4b07a;
+  --repo-color-3: #c791c2;
+  --repo-color-4: #6ec4c4;
+  --repo-color-5: #e08b8b;
+  --repo-color-6: #9aa3e0;
+  --repo-color-7: #d4c06a;
 }
 
 /* Forest Fizz (default fallback) */
@@ -2029,7 +2043,9 @@ a.toast-action {
   background: var(--bg-sidebar);
   position: sticky;
   top: 0;
-  z-index: var(--z-sticky);
+  /* Above floating chat/terminal windows (120-140) so topbar popovers like the
+     notification bell aren't covered; still under overlays and modals. */
+  z-index: calc(var(--z-overlay) - 1);
 }
 @media (min-width: 768px) {
   .hub-topbar {
@@ -2183,6 +2199,7 @@ a.toast-action {
  */
 .workspace-tab-panels {
   flex: 1 0 auto;
+  width: max(min(100%, 320px), calc(100% - var(--docked-panel-width, 0px)));
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -4627,6 +4644,7 @@ html[data-logo="plugin"] .boot-logo-devhub {
 .terminal-dock-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
 }
 .hub-btn-label {
@@ -5428,6 +5446,29 @@ html [data-context-menu="open"][data-context-menu]:hover {
   }
 }
 
+/* Thread lists: the Work → Board → Threads language, shared by every Work list.
+   A group is a head (label, count pill, hint) over one bordered panel of rows. */
+.thread-groups { display: grid; gap: 20px; min-width: 0; }
+.thread-group { display: grid; gap: 8px; min-width: 0; }
+.thread-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; color: var(--text); font-size: 13px; font-weight: 600; text-align: left; }
+.thread-group-head small { color: var(--text-subtle); font-size: 12px; font-weight: 400; }
+.thread-group-head small[data-tone="danger"] { color: var(--danger); font-weight: 600; }
+.thread-group-head small[data-tone="warning"] { color: var(--warning); font-weight: 600; }
+.thread-group-head small[data-tone="success"] { color: var(--success); font-weight: 600; }
+:is(button, summary).thread-group-head { width: max-content; max-width: 100%; cursor: pointer; color: var(--text-muted); }
+:is(button, summary).thread-group-head:hover { color: var(--text); }
+.thread-count { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--bg-elevated); color: var(--text); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.thread-group-head[data-state="needs-you"] .thread-count { color: var(--warning); }
+.thread-group-head[data-state="blocked"] .thread-count { color: var(--danger); }
+/* No overflow clip here: task rows open inline popovers that must escape the panel. */
+.thread-list { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); }
+.thread-list > * + * { border-top: 1px solid var(--border); }
+.thread-list .task-row { border-radius: 0; padding: 8px 12px; }
+
+/* Today/Work task list: a 12px beat between Open, Done, Abandoned, and the
+   other-profile overlay, so the next group head is not flush with the last row. */
+.task-thread-groups { display: grid; gap: var(--space-3); min-width: 0; }
+
 .pr-row {
   display: flex;
   min-width: 0;
@@ -5526,6 +5567,26 @@ html [data-context-menu="open"][data-context-menu]:hover {
 }
 .task-agent-chip[data-kind="draft"] {
   border-style: dashed;
+}
+/* CI for a linked PR (board threads). Failing matches the attention chip; passing stays quiet so
+   a healthy list is not a column of green. */
+.pipeline-pill[data-ci="failing"] {
+  border-color: color-mix(in oklab, var(--danger) 45%, var(--border-muted));
+  background: var(--danger-dim);
+  color: var(--danger);
+  font-weight: 600;
+}
+.pipeline-pill[data-ci="pending"] {
+  color: var(--warning);
+}
+.pipeline-pill[data-ci="passing"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-subtle);
+}
+/* A task row's rail children sit in the flex row as before; board threads turn each cell into a column. */
+.rail-cell {
+  display: contents;
 }
 button.task-agent-chip {
   cursor: pointer;
@@ -5859,12 +5920,12 @@ main,
   background: var(--accent);
 }
 
-/* Delta tone badges — NEW / SPREADING / GONE each get their own hue. */
+/* Scan comparison badges use a distinct hue for each kind of change. */
 .radar-badge {
   display: inline-flex;
   align-items: center;
   flex: none;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.05em;
   padding: 2px 7px;
@@ -6003,10 +6064,10 @@ body[data-motion="off"] .evolution-arrow {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .radar-scope-sweep {
+  .radar-scope[data-scanning="true"] .radar-scope-sweep {
     animation: radar-rotate 3.2s linear infinite;
   }
-  .radar-scope-blip {
+  .radar-scope[data-scanning="true"] .radar-scope-blip {
     animation: radar-blip 2.6s var(--ease-swift) infinite;
   }
   .radar-scanline::after {
@@ -6215,11 +6276,22 @@ body[data-motion="off"] .evolution-arrow {
 .repo-git-modal-sub {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   margin: 4px 0 0;
   font-size: 11px;
   color: var(--text-muted);
+}
+.repo-git-header-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--accent) 13%, transparent);
+  color: var(--accent-text, var(--text));
+  font-size: 10.5px;
+  font-weight: 600;
 }
 .repo-git-modal-path {
   color: var(--text-subtle);
@@ -6298,7 +6370,9 @@ body[data-motion="off"] .evolution-arrow {
 .repo-git-tab[data-active] {
   color: var(--text);
   background: color-mix(in oklab, var(--accent) 14%, var(--bg-elevated));
-  box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--accent) 70%, transparent);
+  /* Even hairline ring, not an edge bar: a bar on a rounded pill hugs the
+     curve and reads as cramped. */
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent);
 }
 .repo-git-tab:hover:not([data-active]) {
   color: var(--text);
@@ -6387,6 +6461,32 @@ body[data-motion="off"] .evolution-arrow {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
   align-items: start;
+}
+.repo-hub-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+  grid-template-areas: "work sidebar" "git sidebar";
+  grid-template-rows: min-content 1fr;
+  gap: 24px 32px;
+  align-items: start;
+}
+.repo-hub-work {
+  grid-area: work;
+  min-width: 0;
+}
+.repo-hub-sidebar {
+  grid-area: sidebar;
+  display: grid;
+  min-width: 0;
+  gap: 24px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
+}
+.repo-hub-git {
+  grid-area: git;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 .repo-hub-working-tree-list {
   max-height: 220px;
@@ -6526,8 +6626,19 @@ body[data-motion="off"] .evolution-arrow {
   display: inline-flex;
 }
 @media (max-width: 900px) {
-  .repo-hub-columns {
+  .repo-hub-columns,
+  .repo-hub-overview {
     grid-template-columns: 1fr;
+  }
+  .repo-hub-sidebar {
+    padding-top: 24px;
+    padding-left: 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+  .repo-hub-overview {
+    grid-template-areas: "work" "sidebar" "git";
+    grid-template-rows: auto;
   }
 }
 .repo-git-pane-enter {
@@ -6541,7 +6652,6 @@ body[data-motion="off"] .evolution-arrow {
 .repo-git-changes,
 .repo-git-stash,
 .repo-git-history,
-.repo-git-branches,
 .repo-git-conflicts,
 .repo-git-blame {
   display: flex;
@@ -6549,6 +6659,15 @@ body[data-motion="off"] .evolution-arrow {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+.repo-git-branches {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  gap: 4px;
 }
 .repo-git-changes-toolbar {
   display: flex;
@@ -6714,6 +6833,54 @@ body[data-motion="off"] .evolution-arrow {
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
+.repo-git-file-status[data-kind] {
+  min-width: 0.9rem;
+  text-align: center;
+  font-weight: 600;
+}
+.repo-git-file-status[data-kind="added"] {
+  color: var(--success);
+}
+.repo-git-file-status[data-kind="deleted"],
+.repo-git-file-status[data-kind="conflict"] {
+  color: var(--danger);
+}
+.repo-git-file-status[data-kind="renamed"] {
+  color: var(--accent);
+}
+.repo-git-file-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  background: color-mix(in oklab, var(--bg-elevated) 30%, transparent);
+}
+.repo-git-file-group:hover .repo-git-file-actions {
+  opacity: 1;
+}
+.repo-git-file-group-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.repo-git-file-row[data-grouped] .repo-git-file-main {
+  padding-left: 25px;
+}
+.repo-git-file-count {
+  flex-shrink: 0;
+  color: var(--text-subtle);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
 .repo-git-file-actions {
   display: flex;
   align-items: center;
@@ -6740,8 +6907,9 @@ body[data-motion="off"] .evolution-arrow {
 }
 .repo-git-diff-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px 10px;
   font-size: 11px;
   border-bottom: 1px solid var(--border);
@@ -6752,14 +6920,16 @@ body[data-motion="off"] .evolution-arrow {
 }
 .repo-git-diff-head > .font-mono,
 .repo-git-diff-head > .text-text-subtle {
-  flex: 1;
+  flex: 1 1 120px;
   min-width: 0;
 }
 .repo-git-diff-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
   margin-left: auto;
 }
 .repo-git-diff-context {
@@ -7556,11 +7726,18 @@ body[data-motion="off"] .evolution-arrow {
 .repo-git-branch-list {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm, 6px);
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   background: var(--bg-surface);
+}
+.repo-git-branches .repo-git-branch-list {
+  flex: none;
+  overflow: visible;
+}
+.repo-git-branches .repo-git-branch-hint:not(:first-of-type) {
+  margin-top: 8px;
 }
 .repo-git-split {
   display: grid;
@@ -7760,10 +7937,19 @@ body[data-repo-git-split-dragging] {
   overflow: hidden;
   border-top: 1px solid var(--border);
 }
+.repo-git-history-detail-grid.repo-git-split-stacked {
+  grid-template-rows: minmax(68px, min(148px, 26vh)) minmax(0, 1fr);
+  gap: 0;
+  overflow: hidden;
+}
 .repo-git-history-detail-grid.repo-git-split-stacked .repo-git-commit-files {
   border-right: 0;
   border-bottom: 1px solid var(--border);
-  max-height: 180px;
+  max-height: none;
+}
+.repo-git-history-detail-grid.repo-git-split-stacked .repo-git-diff-pane {
+  border: 0;
+  border-radius: 0;
 }
 .repo-git-commit-files {
   border-right: 1px solid var(--border);
@@ -8057,35 +8243,44 @@ body.col-resizing {
   overflow-y: auto;
   overflow-x: hidden;
   border-right: 1px solid var(--border);
-  /* Bottom padding keeps the floating collapse button off the last row. */
-  padding: 10px 8px 36px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   background: var(--bg-surface);
   flex: 1;
   min-height: 0;
 }
+.repo-git-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+}
+.repo-git-rail-head-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
 .repo-git-rail-collapse {
-  /* Bottom edge, not top — the top corner is the first section header, and
-     an absolutely-positioned control there collided with its badge. */
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
-  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 6px);
-  background: var(--bg-elevated);
+  width: 20px;
+  height: 20px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 5px);
+  background: transparent;
   color: var(--text-subtle);
   cursor: pointer;
 }
 .repo-git-rail-collapse:hover {
   color: var(--text);
+  border-color: var(--border);
   background: var(--bg-elevated);
 }
 .repo-git-rail-handle {
@@ -8167,6 +8362,7 @@ body.col-resizing {
 }
 .repo-git-rail-branch[data-current] {
   color: var(--accent-text, var(--accent));
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
   font-weight: 600;
 }
 .repo-git-rail-branch:disabled {
@@ -9575,7 +9771,89 @@ ul.docs-list ul.docs-list {
   --chip-tint: var(--info);
 }
 .entity-link-chip[data-kind="pr"] {
+  --chip-tint: var(--text-muted);
+}
+.entity-link-chip[data-kind="pr"][data-review-state="approved"] {
   --chip-tint: var(--success);
+}
+.entity-link-chip[data-kind="pr"][data-review-state="changes-requested"] {
+  --chip-tint: var(--danger);
+}
+.entity-link-chip[data-kind="pr"][data-merge-conflicts] {
+  --chip-tint: var(--danger);
+}
+.entity-link-chip[data-kind="pr"][data-review-state="awaiting-review"] {
+  --chip-tint: var(--warning);
+}
+.entity-link-chip[data-kind="pr"][data-review-state="closed"],
+.entity-link-chip[data-kind="pr"][data-review-state="draft"],
+.entity-link-chip[data-kind="pr"][data-review-state="unknown"] {
+  --chip-tint: var(--text-muted);
+}
+.entity-link-chip[data-kind="pr"][data-review-state="merged"] {
+  --chip-tint: var(--pr-merged);
+}
+.entity-link-chip[data-kind="pr"][data-review-state="draft"] {
+  border-style: dashed;
+}
+.entity-link-chip[data-kind="pr"]:focus,
+.entity-link-chip[data-kind="pr"]:focus-visible {
+  outline: none;
+  border-color: color-mix(in oklab, var(--chip-tint) 45%, var(--border-muted));
+  box-shadow: none;
+}
+.linked-pr-pill-state {
+  color: var(--chip-tint);
+  font-weight: 600;
+}
+.linked-pr-pills {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+.task-row-actions .linked-pr-pills > li {
+  flex-shrink: 0;
+}
+.task-row-actions .entity-link-chip.linked-pr-pill,
+.entity-link-chip.linked-pr-pill {
+  max-width: none;
+  flex-shrink: 0;
+}
+.task-row-actions .linked-pr-pills {
+  margin-right: 4px;
+}
+.linked-pr-pill-ci {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  flex-shrink: 0;
+}
+.linked-pr-pill-count {
+  min-width: 1.25rem;
+  justify-content: center;
+  padding-inline: 5px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .task-row-actions .linked-pr-pills {
+    display: flex;
+  }
+}
+.entity-link-chip[data-kind="repo"] {
+  --chip-tint: var(--repo-chip-tint, var(--text-muted));
+  border-color: color-mix(in oklab, var(--chip-tint) 40%, var(--border-muted));
+  background: color-mix(in oklab, var(--chip-tint) 12%, var(--bg-elevated));
+  color: var(--chip-tint);
+}
+
+.entity-link-chip > .repo-chip-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding-left: 5px;
+  border-left: 1px solid color-mix(in oklab, currentColor 35%, transparent);
+  font-variant-numeric: tabular-nums;
+  overflow: visible;
 }
 .entity-link-chip[data-kind="jira"] {
   --chip-tint: var(--info);
@@ -9584,7 +9862,6 @@ ul.docs-list ul.docs-list {
 .entity-link-chip[data-kind="meeting"] {
   --chip-tint: var(--warning);
 }
-.entity-link-chip[data-kind="repo"],
 .entity-link-chip[data-kind="task"] {
   --chip-tint: var(--text-muted);
 }
@@ -11803,6 +12080,80 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   color: var(--text-muted);
   white-space: nowrap;
 }
+.db-history-failed {
+  color: var(--danger);
+}
+.db-history-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.db-history-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.db-history-search {
+  flex: 1;
+  min-width: 200px;
+  max-width: 420px;
+  margin-bottom: 0;
+}
+
+/* Data tab: which table, which filter, which page ------------------------ */
+
+.db-data-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-height: 30px;
+  font-size: 12px;
+}
+.db-data-title {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-weight: 600;
+}
+.db-data-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(420px, 50%);
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+}
+.db-data-filter code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 11.5px;
+}
+.db-data-filter button {
+  display: inline-flex;
+  padding: 2px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.db-data-filter button:hover {
+  color: var(--text);
+  background: var(--bg-muted);
+}
+.db-data-spacer {
+  flex: 1;
+}
+.db-data-range {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 /* Add-connection dialog -------------------------------------------------- */
 
@@ -12263,10 +12614,10 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
 .repo-git-page-back:hover {
   color: var(--text);
 }
-@container repo-git-page (max-width: 1100px) {
-  .repo-git-page .repo-git-rail-wrap,
-  .repo-git-page .repo-git-rail-handle,
-  .repo-git-page .repo-git-rail-collapsed {
+@container repo-git-page (max-width: 860px) {
+  .repo-git-rail-wrap,
+  .repo-git-rail-handle,
+  .repo-git-rail-collapsed {
     display: none;
   }
 }
@@ -12303,7 +12654,7 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
 
 /* ── Notification bell (the notifications surface) ─────────────────────────
    Badge counts against an otherwise-icon-only top bar button; the popover
-   carries the list and the per-source "Show" toggles. */
+   carries the list and the per-source "Include in feed" toggles. */
 .notification-bell {
   position: relative;
 }
@@ -12326,7 +12677,7 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   font-weight: 700;
   line-height: 15px;
   text-align: center;
-  font-variant-numeric: "tabular-nums";
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 
@@ -12339,20 +12690,20 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: 380px;
-  max-width: min(92vw, 380px);
+  width: 392px;
+  max-width: min(92vw, 392px);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
+  border-radius: var(--radius-md, 10px);
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   z-index: 50;
   box-shadow: var(--shadow-popover);
   animation: plus-pop var(--dur-fast) var(--ease-swift) both;
   max-height: min(calc(100dvh - 56px), 640px);
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .notification-bell-header {
@@ -12362,25 +12713,111 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   gap: 8px;
 }
 
+.notification-bell-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.notification-bell-header-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  color: var(--accent-text, var(--accent));
+}
+
+.notification-bell-header-count[data-urgent] {
+  background: color-mix(in oklab, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.notification-bell-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
 .notification-bell-markall {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
   font-size: 11px;
+}
+
+.notification-bell-markall:disabled {
+  opacity: 0.42;
 }
 
 .notification-bell-degraded {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid color-mix(in oklab, var(--warning) 28%, var(--border-muted));
+  background: color-mix(in oklab, var(--warning) 8%, var(--bg-surface));
   font-size: 11px;
   color: var(--text-muted);
 }
 
+.notification-bell-degraded[data-tone="danger"] {
+  border-color: color-mix(in oklab, var(--danger) 32%, var(--border-muted));
+  background: color-mix(in oklab, var(--danger) 8%, var(--bg-surface));
+  color: var(--danger);
+}
+
+.notification-bell-degraded-icon {
+  flex-shrink: 0;
+  color: var(--warning);
+}
+
+.notification-bell-degraded[data-tone="danger"] .notification-bell-degraded-icon {
+  color: var(--danger);
+}
+
+
 .notification-bell-empty {
-  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 20px 12px;
   margin: 0;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-muted);
+  background: color-mix(in oklab, var(--bg-surface) 65%, transparent);
   text-align: center;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.notification-bell-empty-icon {
+  color: var(--accent-text, var(--accent));
+  opacity: 0.75;
+  margin-bottom: 2px;
+}
+
+.notification-bell-empty-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.notification-bell-empty-sub {
+  font-size: 11px;
+  color: var(--text-subtle);
 }
 
 .notification-bell-list {
@@ -12390,8 +12827,10 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border-muted);
-  border-radius: 6px;
-  overflow: hidden;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-surface);
+  max-height: min(46dvh, 360px);
+  overflow-y: auto;
 }
 
 .notification-bell-row {
@@ -12401,12 +12840,19 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   padding: 8px 10px;
   background: transparent;
   border-bottom: 1px solid var(--border-muted);
+  transition: background var(--dur-quick, 120ms) var(--ease-swift);
 }
 .notification-bell-row:last-child {
   border-bottom: none;
 }
+.notification-bell-row:hover {
+  background: color-mix(in oklab, var(--text) 4%, transparent);
+}
 .notification-bell-row[data-unread] {
   background: color-mix(in oklab, var(--accent) 6%, transparent);
+}
+.notification-bell-row[data-unread]:hover {
+  background: color-mix(in oklab, var(--accent) 10%, transparent);
 }
 
 .notification-bell-dot {
@@ -12416,6 +12862,10 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   border-radius: 50%;
   margin-top: 5px;
   background: var(--text-subtle, #888);
+  opacity: 0.45;
+}
+.notification-bell-row[data-unread] .notification-bell-dot {
+  opacity: 1;
 }
 .notification-bell-dot[data-severity="action"] {
   background: var(--accent);
@@ -12427,7 +12877,7 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
 .notification-bell-title {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -12457,58 +12907,166 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
 }
 
 .notification-bell-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
 }
 
 .notification-bell-repo {
   font-family: var(--font-mono, monospace);
   font-size: 10px;
+  color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.notification-bell-age {
+  margin-left: auto;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
 }
 
 .notification-bell-source {
-  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
   font-size: 9px;
-  letter-spacing: 0.02em;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--text-subtle, var(--text-muted));
+  background: color-mix(in oklab, var(--text) 6%, transparent);
   border: 1px solid var(--border-muted);
   border-radius: 4px;
-  padding: 1px 4px;
+  padding: 0 4px;
+  line-height: 14px;
+}
+
+.notification-bell-source[data-severity="urgent"] {
+  color: var(--danger);
+  border-color: color-mix(in oklab, var(--danger) 30%, transparent);
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
 }
 
 .notification-bell-dismiss {
   flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  opacity: 0.55;
+  transition: opacity var(--dur-quick, 120ms) var(--ease-swift);
+}
+.notification-bell-row:hover .notification-bell-dismiss,
+.notification-bell-row:focus-within .notification-bell-dismiss {
+  opacity: 1;
 }
 
 .notification-bell-toggles {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
+  flex-direction: column;
+  gap: 6px;
   border-top: 1px solid var(--border-muted);
   padding-top: 8px;
 }
 
+.notification-bell-toggles-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .notification-bell-toggles-label {
-  width: 100%;
   font-size: 10px;
-  letter-spacing: 0.05em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-subtle, var(--text-muted));
 }
 
+.notification-bell-toggles-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .notification-bell-toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-muted);
+  background: var(--bg-surface);
+  color: var(--text-muted);
   font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
   cursor: pointer;
   user-select: none;
+  transition:
+    background var(--dur-quick, 120ms) var(--ease-swift),
+    border-color var(--dur-quick, 120ms) var(--ease-swift),
+    color var(--dur-quick, 120ms) var(--ease-swift);
+}
+
+.notification-bell-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.notification-bell-toggle-check {
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    width var(--dur-quick, 120ms) var(--ease-swift),
+    opacity var(--dur-quick, 120ms) var(--ease-swift);
+}
+
+.notification-bell-toggle:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.notification-bell-toggle[data-checked] {
+  background: color-mix(in oklab, var(--accent) 13%, var(--bg-surface));
+  border-color: color-mix(in oklab, var(--accent) 36%, var(--border));
+  color: var(--text);
+}
+
+.notification-bell-toggle[data-checked] .notification-bell-toggle-check {
+  width: 10px;
+  opacity: 1;
+  color: var(--accent-text, var(--accent));
+}
+
+.notification-bell-toggle:has(:focus-visible) {
+  outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.notification-bell-toggle:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.notification-bell-toggle-scope {
+  font-size: 10.5px;
+  padding: 2px 7px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -12525,7 +13083,7 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+  grid-template-columns: minmax(220px, 268px) minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
 }
@@ -12599,7 +13157,11 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   color: var(--text);
   background: color-mix(in oklab, var(--accent) 8%, transparent);
 }
+.git-hub-filter[data-zero] {
+  opacity: 0.48;
+}
 .git-hub-filter[data-active] {
+  opacity: 1;
   color: var(--accent-text, var(--text));
   background: color-mix(in oklab, var(--accent) 14%, transparent);
   border-color: color-mix(in oklab, var(--accent) 35%, transparent);
@@ -12698,14 +13260,80 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   color: var(--info);
   background: color-mix(in oklab, var(--info) 14%, transparent);
 }
-.git-hub-pill[data-kind="behind"],
-.git-hub-pill[data-kind="dirty"] {
+.git-hub-pill[data-kind="behind"] {
   color: var(--warning);
   background: color-mix(in oklab, var(--warning) 14%, transparent);
+}
+.git-hub-pill[data-kind="dirty"] {
+  color: var(--text-muted);
+  background: color-mix(in oklab, var(--text) 9%, transparent);
 }
 .git-hub-pill[data-kind="conflict"] {
   color: var(--danger);
   background: color-mix(in oklab, var(--danger) 16%, transparent);
+}
+/* ─── Tool panels (Git, Databases in the side panel) ─── */
+.tool-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.tool-panel-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+/* The git hub and the database workspace pin themselves with inset: 0. */
+.tool-panel-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+}
+.git-hub-item {
+  position: relative;
+}
+/* The ticket a branch was cut for, linked. Sits over the row's second line so
+   the row itself stays one button. */
+.git-hub-ticket {
+  position: absolute;
+  right: 8px;
+  bottom: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--text-subtle);
+  background: color-mix(in oklab, var(--bg-elevated) 80%, transparent);
+  border: 1px solid var(--border);
+  text-decoration: none;
+}
+.git-hub-ticket:hover {
+  color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 40%, transparent);
+}
+/* A whole-rail sync has no single spinner to own; the icon dims and returns. */
+.git-hub-pulse {
+  animation: git-hub-pulse 1.1s var(--ease-swift, ease) infinite;
+}
+@keyframes git-hub-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .git-hub-pulse {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+body[data-motion="off"] .git-hub-pulse {
+  animation: none;
+  opacity: 0.5;
 }
 .git-hub-list-empty {
   padding: 10px 8px;
@@ -12719,6 +13347,8 @@ a.repo-git-context-chip[data-kind="pr"][data-checks="pending"] {
   color: var(--text-subtle);
 }
 .git-hub-main {
+  container-type: inline-size;
+  container-name: repo-git-page;
   position: relative;
   display: flex;
   flex-direction: column;

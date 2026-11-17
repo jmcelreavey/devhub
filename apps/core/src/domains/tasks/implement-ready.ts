@@ -1,3 +1,9 @@
+import type { QuestionItem } from "../../../../../packages/shared/task-note/sections";
+
+export function unresolvedTaskQuestions(questions: QuestionItem[]): QuestionItem[] {
+  return questions.filter((question) => !question.resolved && question.text.trim() !== "");
+}
+
 /**
  * Light ready-to-implement checklist (P3).
  *
@@ -13,6 +19,7 @@ export interface ImplementReadyItem {
   ok: boolean;
   label: string;
   detail?: string;
+  diagnostics?: Array<{ section: string; id?: string; text: string }>;
   /** In-app path to fix the gap (note, work day, prerequisite task). */
   fixHref?: string;
   fixLabel?: string;
@@ -27,6 +34,8 @@ export interface OpenPrerequisiteBlocker {
 export interface ImplementReadyInput {
   /** Task note body as markdown (null when the note does not exist). */
   noteMarkdown: string | null;
+  /** Canonical Questions for you items; prose elsewhere never overrides these. */
+  questions?: QuestionItem[];
   /** Plain text from the Jira description (null when no key / fetch failed). */
   jiraDescriptionText: string | null;
   hasJiraKey: boolean;
@@ -190,7 +199,8 @@ export function evaluateImplementReady(input: ImplementReadyInput): ImplementRea
           fixLabel: noteHref ? "Open task note" : undefined,
         };
 
-  const openQuestions = noteOpenQuestions(input.noteMarkdown);
+  const diagnostics = input.questions ? unresolvedTaskQuestions(input.questions).map((question) => ({ section: "Questions for you", id: question.id, text: question.text })) : noteOpenQuestions(input.noteMarkdown).map((text) => ({ section: "Open questions", text }));
+  const openQuestions = diagnostics.map((question) => question.text);
   const questions: ImplementReadyItem =
     openQuestions.length === 0
       ? { id: "questions", ok: true, label: "Open questions", detail: "None left unanswered" }
@@ -199,6 +209,7 @@ export function evaluateImplementReady(input: ImplementReadyInput): ImplementRea
           ok: false,
           label: "Open questions",
           detail: openQuestions.slice(0, 3).join("; ").slice(0, 200),
+          diagnostics,
           fixHref: input.notePath ? `/notes/${input.notePath}` : undefined,
           fixLabel: input.notePath ? "Answer them in the task note" : undefined,
         };
@@ -217,7 +228,7 @@ export function evaluateImplementReady(input: ImplementReadyInput): ImplementRea
       ok: false,
       label: "Repo link",
       detail: "Link exactly one repo (or pick one here when several are linked)",
-      fixHref: input.taskDate ? `/work?date=${encodeURIComponent(input.taskDate)}&tab=tasks` : "/work?tab=tasks",
+      fixHref: input.taskDate ? `/work?date=${encodeURIComponent(input.taskDate)}` : "/work",
       fixLabel: "Open task to add a repo link",
     };
   } else {
@@ -226,7 +237,7 @@ export function evaluateImplementReady(input: ImplementReadyInput): ImplementRea
       ok: false,
       label: "Repo link",
       detail: `Pick one of ${repoIds.length} linked repos before launching`,
-      fixHref: input.taskDate ? `/work?date=${encodeURIComponent(input.taskDate)}&tab=tasks` : "/work?tab=tasks",
+      fixHref: input.taskDate ? `/work?date=${encodeURIComponent(input.taskDate)}` : "/work",
       fixLabel: "Review repo links",
     };
   }
@@ -248,8 +259,8 @@ export function evaluateImplementReady(input: ImplementReadyInput): ImplementRea
             .map((b) => b.text.replace(/\s+/g, " ").trim().slice(0, 80))
             .join("; "),
           fixHref: openBlockers[0]?.date
-            ? `/work?date=${encodeURIComponent(openBlockers[0].date)}&tab=tasks`
-            : "/work?tab=tasks",
+            ? `/work?date=${encodeURIComponent(openBlockers[0].date)}`
+            : "/work",
           fixLabel:
             openBlockers.length === 1
               ? "Open prerequisite task"

@@ -50,10 +50,9 @@ export function resolveWorkPresentation(card: BoardCard, workflow: TaskWorkflow 
   const notes = reviewNotes(card, evidence);
   if (base.action && ["choose-repo", "answer", "retry", "auto-retry", "clear"].includes(base.action.kind) && !(notes && base.action.kind === "answer" && card.counts.openQuestions === 0)) return base;
   if (notes) {
-    // Reviewed and approved with no PR yet: the next step is the PR. Once it exists the row only needs the check and the PR tag;
-    // the review itself is embedded in the panel, so there is no Open review button to press.
+    // Approval can create a PR; once linked, keep the action for its current lifecycle.
     if (!card.prUrl && card.repo && card.task && reviewApproves(notes.notes)) return { status: notes.gist, needsYou: true, action: { kind: "create-pr", label: "Approve and create PR" } };
-    if (card.prUrl && reviewApproves(notes.notes)) return { status: notes.gist, needsYou: true, action: null };
+    if (card.prUrl && reviewApproves(notes.notes)) return base;
     return { status: notes.gist, needsYou: true, action: { kind: "review", label: "Open review", href: taskEvidenceHref(card.taskId) } };
   }
   const review = evidence?.reviews.at(-1);

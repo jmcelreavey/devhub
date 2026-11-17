@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import { isTaskOpen, type Task } from "@shared/tasks/types";
+import { isTaskOpen, isTaskOwnershipBlocked, type Task } from "@shared/tasks/types";
+import { BatchSelectionBar, BatchSelectBox } from "@/components/storyboard/BatchWorkbench";
 import { groupTasksByParent } from "@shared/tasks/group-by-parent";
 import {
   rewriteTaskKey,
@@ -586,7 +587,9 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
   const renderPendingRow = (task: Task, sortable?: SortableRenderState) => {
     const exiting = exitingIds.has(task.id);
     return (
-      <div className={exiting ? "task-exit" : undefined}>
+      <div className={exiting ? "task-exit flex items-center" : "flex items-center"}>
+        {!isTaskOwnershipBlocked(task) && <BatchSelectBox item={{ kind: "task", id: task.id }} label={task.text} />}
+        <div className="min-w-0 flex-1">
         <TaskItem
           task={exiting ? { ...task, done: true } : task}
           date={today}
@@ -607,6 +610,7 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
           onStatusClick={task.jiraKey ? () => refreshJiraStatus(task.jiraKey!) : undefined}
           onTimer={() => toggleTimer(task.id)}
         />
+        </div>
       </div>
     );
   };
@@ -622,15 +626,20 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
           </TaskParentGroup>
         ))}
       </div>
-    ) : (
-      <SortableList
-        items={pending}
-        getId={(task) => task.id}
-        disabled={!!q}
-        onReorder={reorderTasks}
-        renderItem={renderPendingRow}
-      />
-    );
+    ) : pending.length ? (
+      <section className="thread-group" aria-label="Open tasks">
+        <h3 className="thread-group-head">Open<span className="thread-count">{pending.length}</span>{!q && pending.length > 1 ? <small>Drag to reorder.</small> : null}</h3>
+        <div className="thread-list">
+          <SortableList
+            items={pending}
+            getId={(task) => task.id}
+            disabled={!!q}
+            onReorder={reorderTasks}
+            renderItem={renderPendingRow}
+          />
+        </div>
+      </section>
+    ) : null;
 
   if (isLoading && !data) {
     return (
@@ -667,7 +676,9 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
       )}
 
       <TaskComposer inputId={inputId} onAdded={onTaskAdded} />
+      <BatchSelectionBar items={pending.filter((task) => !isTaskOwnershipBlocked(task)).map((task) => ({ kind: "task", id: task.id }))} />
 
+      <div className="task-thread-groups">
       {renderPendingTasks()}
 
       {pending.length === 0 && exitingIds.size === 0 && completed.length > 0 && !q && (
@@ -680,17 +691,16 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
       )}
 
       {completed.length > 0 && (
-        <>
+        <section className="thread-group" aria-label="Done tasks">
           {(pending.length > 0 || !showCompleted) && (
             <button
               type="button"
-              className="flex items-center gap-1 text-xs font-medium pt-2 w-full cursor-pointer"
-              style={{ color: "var(--text-subtle)", borderTop: pending.length > 0 ? "1px solid var(--border-muted)" : undefined }}
+              className="thread-group-head"
               onClick={() => setShowCompleted((v) => !v)}
               aria-expanded={showCompleted}
             >
-              {showCompleted ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-              Done ({completed.length})
+              {showCompleted ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+              Done<span className="thread-count">{completed.length}</span>
             </button>
           )}
           {/* Always mounted; grid-rows 0fr→1fr makes expand/collapse glide. */}
@@ -702,6 +712,7 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
             }}
           >
             <div style={{ overflow: "hidden", minHeight: 0 }}>
+              <div className="thread-list">
               {completed.map((task) => (
                 <TaskItem
                   key={task.id}
@@ -715,28 +726,24 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
                   onAbandon={(reason) => abandonTask(task.id, reason)}
                 />
               ))}
+              </div>
             </div>
           </div>
-        </>
+        </section>
       )}
 
       {abandoned.length > 0 && (
-        <>
+        <section className="thread-group" aria-label="Abandoned tasks">
           <button
             type="button"
-            className="flex items-center gap-1 text-xs font-medium pt-2 w-full cursor-pointer"
-            style={{
-              color: "var(--text-subtle)",
-              borderTop: "1px solid var(--border-muted)",
-              opacity: 0.7,
-            }}
+            className="thread-group-head"
             onClick={() => setShowAbandoned((v) => !v)}
             aria-expanded={showAbandoned}
           >
-            {showAbandoned ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            Abandoned ({abandoned.length})
+            {showAbandoned ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+            Abandoned<span className="thread-count">{abandoned.length}</span>
           </button>
-          {showAbandoned && abandoned.map((task) => (
+          {showAbandoned && <div className="thread-list">{abandoned.map((task) => (
             <TaskItem
               key={task.id}
               task={task}
@@ -749,8 +756,8 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
               onAbandon={() => {}}
               onReactivate={() => reactivateTask(task.id)}
             />
-          ))}
-        </>
+          ))}</div>}
+        </section>
       )}
 
       {tasks.length === 0 && (
@@ -760,6 +767,7 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
       )}
 
       <ProfileOverlayTasks />
+      </div>
 
       {jiraModalTask && (
         <AddToJiraModal
@@ -785,7 +793,7 @@ export function TaskList({ inputId = "task-add-text", searchQuery, noteTags, exc
   );
 }
 
-function SegmentedProgressBar({
+export function SegmentedProgressBar({
   open,
   done,
   abandoned,

@@ -37,10 +37,13 @@ already obvious from the working directory. Resolve to `OWNER/REPO` and `NUMBER`
 before starting. `gh` must be authenticated (`gh auth status`).
 
 For local pre-PR mode, accept the repo path, implementation branch, intended
-remote base, and exact DevHub task `id`/`date`/`notePath`. Fetch first and verify
-the branch is anchored to the current intended base. Review the working-tree
-and committed branch diff together, including untracked implementation files;
-do not require a temporary commit or push merely to make the diff reviewable.
+remote base, and exact DevHub task `id`/`date`/`notePath`. Verify the remote
+base is current before reviewing: fetch when permitted; if the caller requires
+read-only git commands, compare the advertised remote SHA with the local
+remote-tracking ref using `git ls-remote` and `git rev-parse` instead. Review
+the working-tree and committed branch diff together, including untracked
+implementation files; do not require a temporary commit or push merely to
+make the diff reviewable.
 
 When the caller supplies a DevHub task `id`/`date`, use it exactly. Otherwise,
 if the PR has a Jira key, use `tasks_history(query: "<KEY>")` to find one
@@ -76,10 +79,24 @@ enough — do not clone. Skim past lockfiles, snapshots, and generated code in
 the diff unless the change is in them. If `gh pr diff` fails because the diff
 is too large, go to step 4 and diff locally instead.
 
-**Local pre-PR mode:** use the existing checkout and collect:
+**Local pre-PR mode:** use the existing checkout. When ref updates are allowed,
+refresh the base first:
 
 ```bash
 git fetch origin --prune
+```
+
+When the caller requires read-only git commands, check the live base without
+writing refs instead:
+
+```bash
+git ls-remote <remote> refs/heads/<branch>
+git rev-parse <remote-base>
+```
+
+Then collect the branch and working-tree changes:
+
+```bash
 git status --short --branch
 BASE=$(git merge-base HEAD <remote-base>)
 git log --oneline "$BASE"..<remote-base>   # non-empty = base moved on; see re-anchor below
@@ -91,10 +108,11 @@ git ls-files --others --exclude-standard    # untracked files git diff doesn't s
 Diff against the merge-base, not the base tip: diffing against a base that has
 moved on shows everyone else's new commits as reverted by this branch.
 Include untracked implementation files in the review and size totals. State
-that GitHub comments/reviews are unavailable until a PR exists. If a prerequisite
-PR merged after this branch started, re-anchor the work to the updated remote
-base before judging the diff; otherwise the review includes already-merged code
-and its size, walkthrough, and risk conclusions are garbage.
+that GitHub comments/reviews are unavailable until a PR exists. If the live
+remote SHA differs from the local remote-tracking ref in read-only mode, report
+the stale base and do not claim a current-base verdict. If a prerequisite PR
+merged after this branch started, the implementer must re-anchor the work
+before a current-base review; do not alter a read-only review checkout.
 
 ### 2. Pull the linked ticket
 
@@ -147,6 +165,14 @@ again. Either way, check every earlier Must Fix and Should Fix against the
 current head. Report each one under **Since Last Review** as fixed, still open,
 or no longer applies — never silently drop one, and don't strike through old
 text.
+
+**Local pre-PR re-review:** a `HEAD` SHA alone does not identify uncommitted
+work. Record the base SHA and fingerprints for the tracked diff and untracked
+files in the note so later reviewers can tell whether the tree is unchanged.
+Compare with a saved patch or snapshot when one exists; if the earlier delta
+cannot be reconstructed or the base changed, review the full current diff and
+recheck every earlier finding. State why an incremental comparison was not
+possible.
 
 ### 3a. Load the repo's conventions
 
@@ -386,8 +412,19 @@ Only when the request names a notes path (`pr-reviews/<owner>-<repo>-<number>`)
 or you are in local pre-PR mode (`pr-reviews/<repo>-<branch>`). Then read
 [saving-note.md](saving-note.md) first: it has the note layout, the Markdown the
 notes converter accepts, backlink preservation and task sync. Write only through
-`notes_write`, never by creating files. Otherwise stream the review to the
-terminal and stop.
+`notes_write`, never by creating files. After `notes_write`, read the saved note
+with `notes_read` and check its relations with `entity_links_read`. Verify the
+repo and exact task id survived conversion; a successful write is not that check.
+
+For a DevHub task backlink in `## Links`, use `**Task:** <task UUID>` with no
+trailing text and no Markdown href, and put the task date in the header (and in
+a dated `::task-ref <uuid> <YYYY-MM-DD> <title>` after Links if needed). The
+notes converter treats the rest of a `**Task:**` line as the entity id, so a
+date or descriptive text creates a bogus link, and a Markdown task link may
+turn into a `::task-ref` card and drop the visible `**Task:**` line. Confirm
+`entity_links_read` returns `task:<UUID>` before reporting completion.
+
+Otherwise stream the review to the terminal and stop.
 
 ## Rules
 
@@ -403,7 +440,10 @@ terminal and stop.
 - When the prompt says you're reviewing another agent's implementation (the
   implement flow's assigned reviewer), you are read-only: write only the review
   note. Don't edit, stage, commit, stash or switch branches, and leave fixing to
-  the implementer.
+  the implementer. The exception is a DevHub Auto or batch review whose prompt
+  tells you to fix what you find. Then fix each must-fix finding yourself in
+  that checkout, commit or leave the fixes uncommitted as the prompt says, mark
+  them fixed in the note, and leave open only what you can't fix.
 - No AI attribution footers anywhere.
 - Prefer the cheapest path that answers the question: `gh` diff first, clone only
   when the walk genuinely needs the surrounding code.

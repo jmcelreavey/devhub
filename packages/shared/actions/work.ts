@@ -1,12 +1,19 @@
 import { z } from "zod";
 import { defineAction } from "./define.ts";
+import { parseGithubPrUrl } from "../ui-lib/entity-links/parse-pr.ts";
 
-export const prAutoReviewReadInput = z.object({ scope: z.string().nullable() });
-export const prAutoReviewRead = defineAction<typeof prAutoReviewReadInput, { read: (scope: string | null) => Promise<unknown> }, unknown>({
+export const prAutoReviewReadInput = z.object({
+  scope: z.enum(["local", "candidates"]).optional().describe("local (default): queued, running, failed and ready reviews; candidates: preview the automatic review pass"),
+}).meta({ additionalProperties: false });
+export const prAutoReviewRead = defineAction<typeof prAutoReviewReadInput, { read: (scope: "local" | "candidates") => Promise<PrOpenResponse> }, PrOpenResponse>({
   input: prAutoReviewReadInput,
   http: { method: "GET", path: "/api/github/prs/auto-review" },
-  mcp: { reason: "The dashboard previews review candidates and incomplete local reviews." },
-  handler: ({ scope }, context) => context.read(scope),
+  mcp: {
+    name: "prs_review_status",
+    toolset: "work",
+    description: "Read background PR review status, including manually queued PRs outside owned repositories. Reports queued, running, failed or ready, with run IDs and note paths. Ready requires a saved review note. Pass scope:candidates to preview the automatic review pass without starting agents. Use prs_list for assigned PRs and prs_auto_review with url and confirm:true to queue one.",
+  },
+  handler: ({ scope }, context) => context.read(scope ?? "local"),
 });
 
 export const prOpenInput = z.object({
@@ -61,6 +68,7 @@ export const jiraTicketCreateInput = z.object({
   summary: z.string().trim().min(1).max(255),
   description: z.string().trim().min(1).max(5000).describe("Issue description in Markdown"),
   parentKey: z.string().regex(/^[A-Z][A-Z0-9]+-[0-9]+$/).nullable().optional(),
+  issuetypeName: z.string().min(1).max(60).optional().describe("Issue type to file, e.g. Task or Bug. Sub-task is used automatically under a non-Epic parent."),
   assignToMe: z.boolean().optional().describe("Assign to the configured Jira user (default true)"),
   sprintId: z.number().int().positive().nullable().optional(),
   confirm: z.boolean().optional().describe("Required true to create the issue after user approval"),
@@ -78,11 +86,11 @@ export type JiraCreateResult =
 
 export const jiraTicketCreate = defineAction<typeof jiraTicketCreateInput, JiraCreateContext, JiraCreateResult>({
   input: jiraTicketCreateInput,
-  http: { method: "POST", path: "/api/jira/issue", discriminator: "body matches MCP create input without issuetypeName or field transformations" },
+  http: { method: "POST", path: "/api/jira/issue", discriminator: "body matches MCP create input without dashboard-only field transformations" },
   mcp: {
     name: "jira_ticket_create",
     toolset: "work",
-    description: "Create a Jira ticket immediately through the authenticated dashboard when confirm:true. It chooses Task/Sub-task from the parent and inherits its Team. Each call creates a new issue; check Jira before retrying an uncertain result.",
+    description: "Create a Jira ticket immediately through the authenticated dashboard when confirm:true. Pass issuetypeName to file a Bug or Task; a non-Epic parent still becomes a Sub-task. It inherits the parent Team. Each call creates a new issue; check Jira before retrying an uncertain result.",
   },
   handler: async (input, context) => {
     if (!input.confirm) return { kind: "preview", input };
@@ -178,6 +186,20 @@ export const jiraAssignDashboard = defineAction<typeof jiraAssignDashboardInput,
   handler: ({ key, assignee }, context) => context.assign(key, assignee ?? "me"),
 });
 
+export const jiraAssigneesSearchInput = z.object({
+  key: z.string().regex(/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/),
+  query: z.string().trim().max(100).default(""),
+});
+export interface JiraAssigneesContext {
+  search: (key: string, query: string) => Promise<WorkWriteResponse>;
+}
+export const jiraAssigneesSearch = defineAction<typeof jiraAssigneesSearchInput, JiraAssigneesContext, WorkWriteResponse>({
+  input: jiraAssigneesSearchInput,
+  http: { method: "GET", path: "/api/jira/ticket/[key]/assignees" },
+  mcp: { reason: "jira_ticket_assign already takes a name or email and resolves it to one Jira user." },
+  handler: ({ key, query }, context) => context.search(key, query),
+});
+
 export const standupMarkdownInput = z.object({
   startDate: z.string().optional().describe("Range start YYYY-MM-DD (default: yesterday)"),
   endDate: z.string().optional().describe("Range end YYYY-MM-DD (default: today)"),
@@ -239,7 +261,7 @@ export const prList = defineAction<typeof prListInput, PrListContext, PrOpenResp
   mcp: {
     name: "prs_list",
     toolset: "work",
-    description: "List my open GitHub PRs (authored + awaiting my review) via the dashboard, including a CI checks glance (passing/failing/pending/none + counts) when available. Stash+checkout with prs_open_in_cursor; auto agent-review with prs_auto_review; toggle the poller with prs_auto_review_settings_get/set; dig into red builds with prs_pipeline_investigate. Pair with events_wait (kind=pr) / pr-state for live check waits. Requires the dashboard running and the GitHub CLI authenticated.",
+    description: "List my open GitHub PRs: authored, awaiting my review, assigned (assignee or review-requested across all repositories, including non-owned repos), and linked reviews. Includes CI checks when available. Queue a specific PR with prs_auto_review(url, confirm:true); check saved review readiness with prs_review_status. Open locally with prs_open_in_cursor; investigate CI with prs_pipeline_investigate. Requires the dashboard and authenticated gh.",
   },
   handler: (_input, context) => context.list(false),
 });
@@ -303,10 +325,11 @@ export const prPipelineInvestigate = defineAction<typeof prPipelineInvestigateIn
 export const prAutoReviewInput = z.object({
   confirm: z.boolean().optional().describe("Required true to start reviews; omit or false for dry-run candidate listing"),
   limit: z.number().int().min(1).max(2).optional().describe("Max reviews to start this call (1–2)"),
+  url: z.string().max(500).refine((url) => parseGithubPrUrl(url) !== null, "Expected a GitHub pull request URL").optional().describe("Review this specific PR, even if its repository is not owned or allowlisted"),
 }).meta({ additionalProperties: false });
 
 export interface PrAutoReviewContext {
-  review: (input: { dryRun: boolean; limit?: number }) => Promise<PrOpenResponse>;
+  review: (input: { dryRun: boolean; limit?: number; url?: string }) => Promise<PrOpenResponse>;
 }
 
 export interface PrAutoReviewResult {
@@ -320,24 +343,24 @@ export const prAutoReview = defineAction<typeof prAutoReviewInput, PrAutoReviewC
   mcp: {
     name: "prs_auto_review",
     toolset: "work",
-    description: "Auto agent-review for review-requested PRs (same prompt/note path as the UI Review with agent action). Skips drafts, skip-until-updated PRs, and PRs already reviewed for the current updatedAt. Never posts GitHub review comments — only starts OpenCode review jobs that write notes under pr-reviews/. Dry-run by default; pass confirm:true to start (capped concurrency 1–2). Requires the dashboard running and gh authenticated.",
+    description: "Start agent reviews using the same prompt and note path as Review with agent. Pass url to target one open PR, including a PR outside owned or allowlisted repos; otherwise process the review-requested queue with its normal filters. Skips drafts and previously reviewed PRs. Dry-run by default; pass confirm:true to start. Returns run IDs and note paths; this starts reviews immediately, not a durable waiting queue. Never posts GitHub reviews or comments. Requires the dashboard and authenticated gh.",
   },
-  handler: async ({ confirm, limit }, context) => {
+  handler: async ({ confirm, limit, url }, context) => {
     const dryRun = !confirm;
-    return { dryRun, response: await context.review({ dryRun, ...(limit !== undefined ? { limit } : {}) }) };
+    return { dryRun, response: await context.review({ dryRun, ...(limit !== undefined ? { limit } : {}), ...(url ? { url } : {}) }) };
   },
 });
 
 export const prAutoReviewTargetInput = z.object({
   dryRun: z.boolean().optional(),
   limit: prAutoReviewInput.shape.limit,
-  url: z.string().url().max(500).optional(),
+  url: prAutoReviewInput.shape.url,
 }).meta({ additionalProperties: false });
 
 export const prAutoReviewTarget = defineAction<typeof prAutoReviewTargetInput, { review: (input: z.output<typeof prAutoReviewTargetInput>) => Promise<PrOpenResponse> }, PrOpenResponse>({
   input: prAutoReviewTargetInput,
   http: { method: "POST", path: "/api/github/prs/auto-review", discriminator: "body has url" },
-  mcp: { reason: "The dashboard can target a specific review; MCP exposes only the general review pass." },
+  mcp: { reason: "prs_auto_review exposes the same targeted review with confirm instead of dryRun." },
   handler: (input, context) => context.review(input),
 });
 

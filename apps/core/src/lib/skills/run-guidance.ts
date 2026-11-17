@@ -1,0 +1,4 @@
+/** The agent can propose before returning; a successful run applies the proposal automatically. */
+export function withSkillReview(prompt: string, runId: string): string {
+  return `${prompt}\n\nBefore finishing, consider whether a skill you actually used caused a concrete, reusable problem or missed a necessary step. If so, read its current source and revision with skills_read, then use skills_propose_update with runId ${runId}, the full proposed content and specific evidence from this run. Keep the change small, evidence-based, and limited to guidance the skill does not already contain. Propose only editable DevHub shared skills; leave plugin/vendor skills in their source repository. A successful proposal is applied automatically and recorded in the skill-proposal audit log; do not expect a human approval gate. If nothing needs improving, or the skill already covers the lesson, make no proposal. Do not add work or start another agent just to produce one.`;
+}

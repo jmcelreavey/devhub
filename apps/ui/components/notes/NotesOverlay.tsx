@@ -152,7 +152,7 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
 
   const openNote = useCallback(
     async (notePath: string, allowMissing = false) => {
-      const cleanPath = notePath.replace(/\.json$/, "");
+      const cleanPath = notePath.replace(/\.(?:json|md)$/, "");
       // Phones use the full-page editor; the notes layout files panel handles browsing.
       if (isMobileViewport()) {
         onClose();
@@ -209,7 +209,7 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
     if (!notePathRequest) return;
     openRequest.current += 1;
     setLoadingNote(false);
-    const cleanPath = notePathRequest.path.replace(/\.json$/, "");
+    const cleanPath = notePathRequest.path.replace(/\.(?:json|md)$/, "");
     if (isMobileViewport()) {
       onClose();
       router.push(notesPageHref(cleanPath));
@@ -281,6 +281,7 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
   return (
     <SidePanel
       open={open}
+      reserveSpace
       onClose={onClose}
       storageKey="notes-panel-width"
       defaultWidth={440}
@@ -314,7 +315,7 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
               aria-label="New note"
             >
               <Plus
-                size={14} className="text-text-muted"
+                size={16} className="text-text-muted"
                 aria-hidden
               />
             </button>
@@ -326,11 +327,11 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
               className="hub-icon-btn"
             >
               <ExternalLink
-                size={14} className="text-text-muted"
+                size={16} className="text-text-muted"
                 aria-hidden
               />
             </button>
-            <CopyLocationButton path={shownPath} size={14} />
+            <CopyLocationButton path={shownPath} size={16} className="hub-icon-btn shrink-0" />
           </>
         ) : (
           <>
@@ -353,10 +354,10 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
                 onClick={() => void handleRefresh()}
                 disabled={isRefreshing}
                 aria-label="Refresh notes list"
-                className="shrink-0 rounded p-0.5 disabled:opacity-50 hover:bg-[var(--bg-elevated)]"
+                className="hub-icon-btn shrink-0 disabled:opacity-50"
               >
                 <RefreshCw
-                  size={14}
+                  size={16}
                   className={`${isRefreshing ? "animate-spin" : ""} text-text-muted`}
                   aria-hidden
                 />
@@ -365,12 +366,12 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
             <button
               type="button"
               onClick={() => setNewNoteModalOpen(true)}
-              className="shrink-0 rounded p-0.5 hover:bg-[var(--bg-elevated)]"
+              className="hub-icon-btn shrink-0"
               title="New note"
               aria-label="New note"
             >
               <Plus
-                size={14} className="text-text-muted"
+                size={16} className="text-text-muted"
                 aria-hidden
               />
             </button>
@@ -406,7 +407,7 @@ export function NotesOverlay({ open, onClose, todayNoteRequest = 0, notePathRequ
               </p>
             )}
             {results.map((r, i) => {
-              const refPath = r.path.replace(/\.json$/, "");
+              const refPath = r.path.replace(/\.(?:json|md)$/, "");
               return (
                 <div
                   key={`${r.path}-${r.line}-${i}`}

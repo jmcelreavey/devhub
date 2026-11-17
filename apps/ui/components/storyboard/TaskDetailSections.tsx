@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "@/lib/navigation";
+import { requestAgentRun } from "@/lib/agent-handoff";
+import { wantsFullPage } from "@/lib/notes/open-in-panel";
 import { useState } from "react";
 import { isTaskOwnershipBlocked } from "@shared/tasks/types.ts";
 import { useConfirm } from "@/components/shell/ConfirmDialog";
@@ -74,14 +76,18 @@ export function TaskActivity({ card, summary, data, unavailable = false }: { car
       {group.at ? <time dateTime={group.at}>{formatRelative(Date.parse(group.at))}</time> : null}
       {group.reason ? <p>{group.reason}</p> : null}
       <details><summary>{group.attempts.length > 1 ? "Show attempts" : "Show conversation"}</summary>
-        <ul className={styles.list}>{group.attempts.map((attempt) => <li key={attempt.id}><Link href={agentChatHrefForRun(attempt.id)}>{attempt.label}</Link> · {attempt.status}{attempt.tier ? ` · ${attempt.tier} tier` : ""}{attempt.model ? ` · ${attempt.model}` : ""}{attempt.cost ? ` · ${attempt.cost}` : ""}</li>)}</ul>
+        <ul className={styles.list}>{group.attempts.map((attempt) => <li key={attempt.id}><Link href={agentChatHrefForRun(attempt.id)} onClick={(event) => {
+          if (wantsFullPage(event)) return;
+          event.preventDefault();
+          requestAgentRun(attempt.id);
+        }}>{attempt.label}</Link> · {attempt.status}{attempt.tier ? ` · ${attempt.tier} tier` : ""}{attempt.model ? ` · ${attempt.model}` : ""}{attempt.cost ? ` · ${attempt.cost}` : ""}</li>)}</ul>
       </details>
     </li>)}</ol> : data ? <p>No agent conversations yet.</p> : unavailable ? <p>Agent conversations unavailable.</p> : <SkeletonRows count={2} height={40} />}
     {data?.workflow ? <WorkflowUpdates events={data.workflow.events} /> : null}
   </>;
 }
 
-export function TaskEvidence({ card, summary, data, view, profile, unavailable = false, reviewNotesShown = false, onRefresh }: { profile?: string; onRefresh?: () => void; reviewNotesShown?: boolean; card: BoardCard; summary?: OrchestrationSummary; data?: TaskWorkflowResponse; view?: TaskNoteView; unavailable?: boolean }) {
+export function TaskEvidence({ card, summary, data, view, profile, unavailable = false, onRefresh }: { profile?: string; onRefresh?: () => void; card: BoardCard; summary?: OrchestrationSummary; data?: TaskWorkflowResponse; view?: TaskNoteView; unavailable?: boolean }) {
   const review = reviewNotes(card, data?.workflow);
   const noPreview = !!card.auto?.noPreview || summary?.auto?.preview?.state === "none";
   const noPreviewReason = card.auto?.noPreview ?? summary?.auto?.preview?.reason;
@@ -107,12 +113,14 @@ export function TaskEvidence({ card, summary, data, view, profile, unavailable =
   };
   const rerunButton = (step: "qa" | "review", label: string) => (canRerun || (step === "qa" && canRunBeforePr)) ? <p><button type="button" className="btn btn-ghost" disabled={rerunning !== null || (step === "qa" && card.jev?.status === "running")} onClick={() => void rerun(step)}>{rerunning === step ? "Starting…" : label}</button></p> : null;
   return <>
-    {review && !reviewNotesShown ? <div><h3>Review notes</h3><ReviewMarkdown markdown={review.notes} /></div> : null}
     {summary?.lastError && !card.failure?.cleared ? <p className="tone-panel tone-panel--danger">{summary.lastError}</p> : null}
     {card.prUrl ? <p><strong>{card.title}</strong> · PR {card.prState ?? (card.status === "draft-pr" ? "draft" : "open")}<br /><a href={card.prUrl} target="_blank" rel="noopener noreferrer">{card.prUrl}</a></p> : <p>No pull request linked yet.</p>}
     <h3>Checks</h3><CheckEvidence check={data?.workflow.checks.at(-1)} empty={unavailable ? "Check evidence is unavailable. Refresh before relying on it." : undefined} />
-    <h3>Independent review</h3><ReviewEvidence review={data?.workflow.reviews.at(-1)} hideFindings={!!review && review.runId === data?.workflow.reviews.at(-1)?.runId} />
-    {!data?.workflow.reviews.length ? <p>{unavailable ? "Review evidence is unavailable." : "No independent review recorded yet."}</p> : null}
+    <h3>Review</h3>
+    {data?.workflow.reviews.length ? <ReviewEvidence review={data.workflow.reviews.at(-1)} hideFindings={!!review && review.runId === data.workflow.reviews.at(-1)?.runId} /> : null}
+    {/* Collapsed: the summary at the top of the panel is the short version. */}
+    {review ? <details className={styles.resolved}><summary>Full review notes</summary><ReviewMarkdown markdown={review.notes} /></details>
+      : !data?.workflow.reviews.length ? <p>{unavailable ? "Review evidence is unavailable." : "No review recorded yet."}</p> : null}
     {rerunButton("review", "Re-run review")}
     {view?.bugs.some((bug) => bug.status !== "open") ? <details className={styles.resolved}>
       <summary>Resolved findings ({view.bugs.filter((bug) => bug.status !== "open").length})</summary>

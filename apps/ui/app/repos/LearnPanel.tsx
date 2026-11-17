@@ -53,7 +53,7 @@ export function LearnPanel({
               onClick={expand}
               aria-label="Open dedicated learning screen"
             >
-              <ExternalLink size={14} />
+              <ExternalLink size={16} />
             </button>
           </HoverTip>
           <HoverTip label="Hide and keep generating in the dock">
@@ -63,7 +63,7 @@ export function LearnPanel({
               onClick={onHide}
               aria-label="Hide learning panel to dock"
             >
-              <PanelBottomClose size={14} />
+              <PanelBottomClose size={16} />
             </button>
           </HoverTip>
           <SidePanelControls closeLabel="Close learning panel" />

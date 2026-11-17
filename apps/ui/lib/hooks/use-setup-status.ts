@@ -11,7 +11,7 @@ let cachedValue: SetupGateStatus | undefined;
 
 /** Parsed once per distinct raw string so useSyncExternalStore sees a stable snapshot. */
 function readCache(): SetupGateStatus | undefined {
-  let raw: string | null = null;
+  let raw: string | null;
   try {
     raw = window.localStorage.getItem(CACHE_KEY);
   } catch {

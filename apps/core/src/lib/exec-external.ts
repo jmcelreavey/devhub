@@ -6,6 +6,7 @@ import { assessGitAvailability } from "./setup/git-availability";
 import { GitMissingError, missingGitCheck } from "./setup/git-error";
 import { gitMutationEnv, withRepoGitMutation } from "./git/mutation-queue";
 import { gitMutationRoot } from "./git/command";
+import { notifyGitMutation } from "./git/mutation-listeners";
 
 /**
  * Every external command the dashboard runs goes through here.
@@ -42,6 +43,8 @@ export interface ExecExternalOptions {
   onStdout?: (chunk: Buffer) => void;
   /** Observe bounded stderr while retaining the final result. */
   onStderr?: (chunk: Buffer) => void;
+  /** Durable owner observation; signalling still belongs to this runner. */
+  onSpawn?: (pid: number) => void;
   /** Kills the child when aborted. Rejects with an error {@link isExecAbort} recognises. */
   signal?: AbortSignal;
   /** Owned service with its own health UI; remains timed and cancellable. */
@@ -71,7 +74,14 @@ export async function execExternal(
 ): Promise<ExecExternalResult> {
   const gitCommand = isGit(file);
   const root = gitCommand ? gitMutationRoot(args, opts.cwd, { ...(opts.env ?? process.env), ...opts.gitEnvOverrides }) : null;
-  if (root) return withRepoGitMutation(root, () => execute(file, args, opts, false), opts.signal);
+  if (root) {
+    try {
+      return await withRepoGitMutation(root, () => execute(file, args, opts, false), opts.signal);
+    } finally {
+      // Failed commands count too: a pull that stops half-way still moved refs.
+      notifyGitMutation(root);
+    }
+  }
   return execute(file, args, opts, gitCommand);
 }
 
@@ -108,6 +118,7 @@ async function execute(file: string, args: readonly string[], opts: ExecExternal
       binary: opts.binary,
       onStdout: opts.onStdout,
       onStderr: opts.onStderr,
+      onSpawn: opts.onSpawn,
       signal: opts.signal,
       managedService: opts.managedService,
     };

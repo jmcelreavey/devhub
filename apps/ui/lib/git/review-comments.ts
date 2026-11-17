@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 /**
  * Line comments accumulated across files while reviewing a diff — the basket
@@ -43,7 +44,7 @@ export const reviewCommentsStore = {
   add(comment: Omit<ReviewComment, "id" | "createdAt">) {
     comments = [
       ...comments,
-      { ...comment, id: crypto.randomUUID(), createdAt: Date.now() },
+      { ...comment, id: randomUUID(), createdAt: Date.now() },
     ];
     emit();
   },

@@ -28,7 +28,7 @@ export interface ReflogEntry {
 }
 
 /**
- * Parse `git reflog --format=%x1e%H%x00%h%x00%gd%x00%gs%x00%gr`.
+ * Parse `git reflog --format=%x1e%H%x00%h%x00%gd%x00%gs%x00%cr`.
  *
  * `%gs` is the whole subject — "reset: moving to HEAD~3" — which is split on
  * the first colon so the action can be shown apart from its target. Entries

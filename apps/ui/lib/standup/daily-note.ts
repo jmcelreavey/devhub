@@ -1,12 +1,13 @@
 import type { PartialBlock } from "@blocknote/core";
 import { localCalendarDateISO } from "../../../../packages/shared/ui-lib/local/calendar-date";
 import { fetchStandup, readExcludedRepos, type StandupParams } from "@/lib/standup/params";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 function assignFreshBlockIds(blocks: PartialBlock[]): PartialBlock[] {
   function walk(b: PartialBlock): PartialBlock {
     const next: PartialBlock = {
       ...b,
-      id: crypto.randomUUID(),
+      id: randomUUID(),
     };
     if (Array.isArray(next.children) && next.children.length > 0) {
       next.children = next.children.map((c) => walk(c as PartialBlock));
@@ -16,7 +17,7 @@ function assignFreshBlockIds(blocks: PartialBlock[]): PartialBlock[] {
   return blocks.map(walk);
 }
 
-/** Relative notes path without `.json` (matches `/api/notes/...` and `/notes/...`). */
+/** Relative notes path without an extension (matches `/api/notes/...` and `/notes/...`). */
 export function standupDailyNotePath(): string {
   return `daily/${localCalendarDateISO()}-standup`;
 }

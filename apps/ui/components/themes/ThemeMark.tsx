@@ -4,7 +4,7 @@ import { ShiftDockMark } from "@/components/graphite/ShiftDockMark";
 import { getThemeEffects } from "@/lib/theme-effects";
 import { getRuntimeThemes } from "@/lib/plugins/runtime-theme-client";
 import { runtimeThemeAssetUrl } from "../../../../packages/shared/ui-lib/plugins/runtime-theme-contract";
-import { hollowBrandAssetUrl } from "@/lib/themes/brand-mark";
+import { seasonalBrandAssetUrl } from "@/lib/themes/brand-mark";
 
 const MARK_PATHS = {
   ember: "M16 4c3 7 10 10 10 17a10 10 0 0 1-20 0c0-5 3-8 5-10 0 4 1 6 3 7 3-4 3-8 2-14Z",
@@ -15,10 +15,10 @@ const MARK_PATHS = {
 
 export function ThemeMark({ preset, className = "" }: { preset: string; className?: string }) {
   const runtime = getRuntimeThemes().find(theme => theme.id === preset);
-  if (runtime?.logo && runtime.id === "hollow") return (
-    <svg viewBox="0 0 64 64" className={`theme-signature-mark hollow-runtime-mark ${className}`} data-mark="hollow" aria-hidden="true" focusable="false">
-      <image className="hollow-mark-dark" href={hollowBrandAssetUrl(runtime, "dark")} width="64" height="64" />
-      <image className="hollow-mark-light" href={hollowBrandAssetUrl(runtime, "light")} width="64" height="64" />
+  const seasonalMark = runtime ? seasonalBrandAssetUrl(runtime, "dark") : undefined;
+  if (runtime && seasonalMark) return (
+    <svg viewBox="0 0 64 64" className={`theme-signature-mark seasonal-mark ${className}`} data-mark={runtime.id} aria-hidden="true" focusable="false">
+      <image href={seasonalMark} width="64" height="64" />
     </svg>
   );
   if (runtime?.logo) return <svg viewBox="0 0 64 64" className={`theme-signature-mark ${className}`} aria-hidden="true" focusable="false"><image href={runtimeThemeAssetUrl(runtime, "logo")} width="64" height="64" /></svg>;

@@ -1,22 +1,25 @@
 "use client";
 
 import Link from "@/lib/navigation";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { TaskNoteQuestions } from "@/components/notes/task-note/TaskNoteQuestions";
+import { TaskNoteVisual } from "@/components/notes/task-note/TaskNoteVisual";
 import { submitTaskNoteOperation, taskNoteSectionsKey } from "@/components/notes/task-note/task-note-operation";
 import { FetchError } from "@/components/ui/FetchError";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { useLive } from "@/lib/hooks/use-fetch";
 import { useMinuteTick } from "@/lib/tickers";
 import { notesPageHref } from "@/lib/notes/path";
+import { requestAgentRun } from "@/lib/agent-handoff";
+import { openNoteInPanel, wantsFullPage } from "@/lib/notes/open-in-panel";
 import type { TaskProfileOverview } from "@shared/tasks/profile-types";
 import { profileKey } from "@shared/tasks/profile-scope";
 import type { BoardCard, NotesBoard } from "../../../../packages/shared/ui-lib/storyboard/notes-board-shared";
-import { type NextAction } from "../../../../packages/shared/ui-lib/storyboard/next-action";
+import { hasLiveWork, type NextAction } from "../../../../packages/shared/ui-lib/storyboard/next-action";
 import { reviewNotes } from "../../../../packages/shared/ui-lib/storyboard/work-insights";
 import { resolveWorkPresentation } from "../../../../packages/shared/ui-lib/storyboard/work-summary";
-import { sectionForTaskAction, taskEvidenceHref, type TaskDetailSection } from "../../../../packages/shared/ui-lib/storyboard/task-detail";
+import { taskEvidenceHref, type TaskDetailSection } from "../../../../packages/shared/ui-lib/storyboard/task-detail";
 import { useOrchestrations } from "@/lib/storyboard/use-orchestrations";
 import { useTaskActionPending } from "@/lib/storyboard/task-action";
 import { isCheckoutContention, tierStepForPhase } from "../../../../packages/shared/ui-lib/storyboard/auto-tiers";
@@ -35,14 +38,13 @@ import { PlanApproval } from "./PlanApproval";
 import { TaskFailure } from "./TaskFailure";
 import { TaskCost } from "./TaskCost";
 import { RepoAnswer } from "./RepoAnswer";
-import { ReviewMarkdown } from "./ReviewMarkdown";
+import { ReviewSummary } from "./ReviewSummary";
+import { useVaultNoteExists } from "@/components/EntityNoteAction";
 import { WorkActionButton } from "./WorkActionButton";
 import { useWorkAction } from "./useWorkAction";
 import { TaskActivity, TaskControls, TaskEvidence, TaskPlan } from "./TaskDetailSections";
 import { WorkDetailFrame } from "./WorkDetailFrame";
 import styles from "./TaskDetailPanel.module.css";
-
-const VaultEditorPage = lazy(() => import("@/components/vault/VaultEditorPage").then((module) => ({ default: module.VaultEditorPage })));
 
 interface TaskDetailPanelProps {
   taskId: string;
@@ -88,14 +90,18 @@ function TaskDetailBody({ card, profileId, now, workflow: cachedWorkflow, reques
   const action = presentation.action;
   // The review is shown (embedded) whenever it is what the card is about: waiting to be opened, approved for a PR, or approved with the PR already open.
   const review = action?.label === "Open review" || action?.kind === "create-pr" || (!action && presentation.needsYou) ? reviewNotes(card, workflow.data?.workflow ?? cachedWorkflow) : undefined;
-  const noCodeReview = !!review && /\+0\/-0 across 0 files|no code (?:has )?changed|note-only/i.test(review.notes);
-  const reviewPath = review?.notes.match(/\bpr-reviews\/[A-Za-z0-9._-]+/)?.[0];
+  // Auto mode's reviewer writes to a fixed note (see auto-mode.ts); a review that names its own note wins.
+  const autoReviewPath = `pr-reviews/storyboard-${card.taskId.slice(0, 8)}-r0`;
+  const autoReviewSaved = useVaultNoteExists(autoReviewPath);
+  const reviewPath = review ? review.notes.match(/\bpr-reviews\/[A-Za-z0-9._-]+/)?.[0] ?? (card.auto && autoReviewSaved ? autoReviewPath : undefined) : undefined;
   const pending = useTaskActionPending(card.taskId, profileId);
   const perform = useWorkAction(profileId);
   const [failure, setFailure] = useState("");
   const toast = useToast();
   const [saved, setSaved] = useState<{ auto: boolean; updatedAt: string }>();
-  const target = (requestedSection === "revise-plan" ? "plan" : requestedSection) ?? sectionForTaskAction(action);
+  // Keep the opening view stable while live task updates arrive.
+  const [openingSection] = useState<TaskDetailSection>(() => hasLiveWork(card) ? "activity" : "note");
+  const target = (requestedSection === "revise-plan" ? "plan" : requestedSection) ?? openingSection;
   const [choice, setChoice] = useState<{ target: TaskDetailSection; section: TaskDetailSection | null }>();
   const expanded = choice?.target === target ? choice.section : target;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -107,17 +113,20 @@ function TaskDetailBody({ card, profileId, now, workflow: cachedWorkflow, reques
   const awaitingPlanApproval = summary?.auto?.waiting?.kind === "plan-approval";
   const savedMessage = questions.length > 0 ? `Answer saved · ${questions.length} ${questions.length === 1 ? "question remains" : "questions remain"}`
     : !saved?.auto ? "Answer saved" : awaitingPlanApproval ? "Answer saved · planning is done. This task pauses after the plan, so approve it to continue." : !autoOn ? "Answer saved · auto paused" : resumed ? "Answer saved · resumed" : interrupted ? "Answer saved · resume needs attention" : "Answer saved · resuming";
-  const focusReady = target !== "answer" || !!view;
+  const focusReady = !card.notePath || !!view || !!note.error;
 
   useEffect(() => {
-    if (!focusReady) return;
+    // Live task updates must not move focus while someone is reading the panel.
+    if (!focusReady || expanded !== target) return;
     const root = rootRef.current;
     const destination = requestedSection === "revise-plan" ? root?.querySelector<HTMLElement>("[data-task-primary] textarea")
       : target === "answer" ? root?.querySelector<HTMLElement>('[data-question="open"] input')
       : target === "repo" ? root?.querySelector<HTMLElement>('[data-task-primary] select, [data-task-primary] input')
       : root?.querySelector<HTMLElement>(`[data-task-section="${target}"] > summary`);
-    (destination ?? root?.querySelector<HTMLElement>("[data-task-primary]"))?.focus();
-  }, [target, focusReady, requestedSection]);
+    const element = destination ?? root?.querySelector<HTMLElement>("[data-task-primary]");
+    if (requestedSection) element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: "start" });
+  }, [target, expanded, focusReady, requestedSection]);
 
   // Only a task on auto that is waiting on answers can send the agent a question back: that is what runs it again.
   const askBackFn = summary?.status === "needs-you" && summary.auto?.waiting?.kind === "questions" ? async (text: string) => {
@@ -155,6 +164,35 @@ function TaskDetailBody({ card, profileId, now, workflow: cachedWorkflow, reques
   const mainAction = action?.kind === "review" ? { ...action, label: action.external ? "Open PR" : "Open workflow" }
     : action?.kind === "progress" ? { ...action, label: conversationId ? "Open conversation" : "Open workflow", href: conversationId ? agentChatHrefForRun(conversationId) : workflowHref }
     : action;
+  const questionLinks = <>
+    {card.notePath ? <p className={styles.questionNoteLink}><Link href={`${notesPageHref(card.notePath)}#task-note-questions`} onClick={(event) => {
+      if (wantsFullPage(event)) return;
+      event.preventDefault();
+      openNoteInPanel(card.notePath!);
+    }}>Answer in the plan note <ExternalLink size={11} aria-hidden /></Link></p> : null}
+    {conversationId ? <p className={styles.questionNoteLink}><Link href={agentChatHrefForRun(conversationId)} onClick={(event) => {
+      if (wantsFullPage(event)) return;
+      event.preventDefault();
+      requestAgentRun(conversationId);
+    }}>Ask the agent in chat first <ExternalLink size={11} aria-hidden /></Link></p> : null}
+  </>;
+  // The step that needs the user's input leads; at most one of these shows.
+  const actionBlock: ReactNode = action?.kind === "approve-plan" ? <PlanApproval key={`${card.auto?.planRunId}-${requestedSection}`} card={card} profile={profileId} onRefresh={onRefresh} revise={requestedSection === "revise-plan"} />
+    : card.failure && action?.kind !== "answer" ? <TaskFailure key={requestedSection} card={card} profile={profileId} onRefresh={onRefresh} requestedSection={requestedSection} />
+    : action?.kind === "choose-repo" ? <><p>Pick the repo this task should run in. Your selection links it and resumes planning.</p><RepoAnswer taskId={card.taskId} taskDate={card.date} repoName={card.repo ?? summary?.repoName} onAnswered={onRefresh} /></>
+    : action?.kind === "answer" ? <>
+      {note.error ? <FetchError bare message="Couldn't refresh the task questions. Your answer will stay here." onRetry={() => void note.mutate()} /> : null}
+      {!view && !note.error ? <SkeletonRows count={2} height={40} /> : view ? <>
+        {questions.length > 1 ? <p className={styles.questionCount}>{questions.length} questions need answers</p> : null}
+        <TaskNoteQuestions questions={view.questions} onOp={answer} onAskBack={askBackFn} includeResolved={false} />
+      </> : null}
+      {view && questions.length === 0 && !saved ? <p>No open questions remain. Waiting for the task status to refresh.</p> : null}
+      {questionLinks}
+    </>
+    : null;
+  // The review summary already links to the review and PR, so "Open review" would only reopen this panel.
+  const primaryButton = !actionBlock && mainAction && !(review && action?.kind === "review") ? <WorkActionButton action={mainAction} pending={pending} onAction={(next) => void act(next)} /> : null;
+  const slackButton = card.status === "ready-for-review" || action?.kind === "review" || action?.label === "Open review" ? <button type="button" className="btn btn-ghost" onClick={() => void copyTextAndToast(buildTaskReviewMessage(card), "Slack message", toast)}>Copy Slack message</button> : null;
 
   return <div ref={rootRef}>
     <div className={styles.context}>
@@ -163,45 +201,35 @@ function TaskDetailBody({ card, profileId, now, workflow: cachedWorkflow, reques
     </div>
     <TaskContext card={card} view={view} />
     {card.jira?.length ? <TaskSourceContext taskId={card.taskId} profileId={profileId} /> : null}
-    {!review && !(card.failure?.cleared && action?.kind !== "answer" && action?.kind !== "approve-plan") ? <p className={styles.status}>{presentation.status}</p> : null}
     <section className={styles.primary} data-task-primary tabIndex={-1} aria-label="Next action">
-      {/* The review note itself is embedded below when there is one; the pasted summary only covers a review with no note. */}
-      {review && !reviewPath ? <div><h3>Review notes</h3><ReviewMarkdown markdown={review.notes} /></div> : null}
+      {!review && !(card.failure?.cleared && action?.kind !== "answer" && action?.kind !== "approve-plan") ? <p className={styles.status}>{presentation.status}</p> : null}
+      {/* The outcome and top findings only; the full review is one click away. */}
+      {review ? <ReviewSummary card={card} notes={review.notes} gist={review.gist} notePath={reviewPath} view={view} summary={summary} /> : null}
       {/* Open questions stay answerable here whatever else leads, so a failure or plan card never hides them. */}
-      {action?.kind !== "answer" && view && questions.length > 0 ? <section aria-label="Open questions"><TaskNoteQuestions questions={view.questions} onOp={answer} onAskBack={askBackFn} includeResolved={false} />{card.notePath ? <p className={styles.questionNoteLink}><Link href={`${notesPageHref(card.notePath)}#task-note-questions`}>Answer in the plan note <ExternalLink size={11} aria-hidden /></Link></p> : null}{conversationId ? <p className={styles.questionNoteLink}><Link href={agentChatHrefForRun(conversationId)}>Ask the agent in chat first <ExternalLink size={11} aria-hidden /></Link></p> : null}</section> : null}
-      {action?.kind === "approve-plan" ? <PlanApproval key={`${card.auto?.planRunId}-${requestedSection}`} card={card} profile={profileId} onRefresh={onRefresh} revise={requestedSection === "revise-plan"} /> : card.failure && action?.kind !== "answer" ? <TaskFailure key={requestedSection} card={card} profile={profileId} onRefresh={onRefresh} requestedSection={requestedSection} /> : action?.kind === "choose-repo" ? <><p>Pick the repo this task should run in. Your selection links it and resumes planning.</p><RepoAnswer taskId={card.taskId} taskDate={card.date} repoName={card.repo ?? summary?.repoName} onAnswered={onRefresh} /></>
-        : action?.kind === "answer" ? <>
-          {note.error ? <FetchError bare message="Couldn't refresh the task questions. Your answer will stay here." onRetry={() => void note.mutate()} /> : null}
-          {!view && !note.error ? <SkeletonRows count={2} height={40} /> : view ? <>
-            {questions.length > 1 ? <p className={styles.questionCount}>{questions.length} questions need answers</p> : null}
-            <TaskNoteQuestions questions={view.questions} onOp={answer} onAskBack={askBackFn} autoFocus={target === "answer"} includeResolved={false} />
-          </> : null}
-          {view && questions.length === 0 && !saved ? <p>No open questions remain. Waiting for the task status to refresh.</p> : null}
-          {card.notePath ? <p className={styles.questionNoteLink}><Link href={`${notesPageHref(card.notePath)}#task-note-questions`}>Answer in the plan note <ExternalLink size={11} aria-hidden /></Link></p> : null}
-          {conversationId ? <p className={styles.questionNoteLink}><Link href={agentChatHrefForRun(conversationId)}>Ask the agent in chat first <ExternalLink size={11} aria-hidden /></Link></p> : null}
-        </> : action?.label === "Open review" && !reviewPath ? <button type="button" className="btn btn-primary" onClick={() => {
-          setChoice({ target, section: "evidence" });
-          rootRef.current?.querySelector<HTMLElement>('[data-task-section="evidence"] > summary')?.focus();
-        }}>Open review</button>
-        : mainAction ? <WorkActionButton action={mainAction} pending={pending} onAction={(next) => void act(next)} /> : review ? null : <p>No action is waiting for you.</p>}
-      {reviewPath ? (noCodeReview
-        // A report or investigation has no diff to review: the result is the summary above, so the review stays one click away.
-        ? <details className={styles.resolved}><summary>Review of the report (no code changed)</summary><div className={styles.reviewNote}><Suspense fallback={<SkeletonRows count={4} />}><VaultEditorPage vault="notes" path={reviewPath.split("/")} embedded hideTaskQuestions /></Suspense></div></details>
-        : <div className={styles.reviewNote}><Suspense fallback={<SkeletonRows count={4} />}><VaultEditorPage vault="notes" path={reviewPath.split("/")} embedded hideTaskQuestions /></Suspense></div>) : null}
-      {card.status === "ready-for-review" || action?.kind === "review" || action?.label === "Open review" ? <button type="button" className="btn btn-ghost" onClick={() => void copyTextAndToast(buildTaskReviewMessage(card), "Slack message", toast)}>Copy Slack message</button> : null}
+      {action?.kind !== "answer" && view && questions.length > 0 ? <section aria-label="Open questions"><TaskNoteQuestions questions={view.questions} onOp={answer} onAskBack={askBackFn} includeResolved={false} />{questionLinks}</section> : null}
+      {actionBlock}
+      {primaryButton || slackButton ? <div className={styles.actions}>{primaryButton}{slackButton}</div> : null}
+      {!review && !actionBlock && !primaryButton ? <p>No action is waiting for you.</p> : null}
       {saved ? <p role="status" aria-live="polite">{savedMessage}</p> : null}
       {action?.kind === "auto-retry" ? <p>{card.auto?.waiting?.kind === "cap" ? `One more fix round for the remaining findings (${card.counts.blockerBugs} blockers).` : isCheckoutContention(card.failure?.summary) || isCheckoutContention(card.auto?.waiting?.reason) ? "Checkout contention retries the current step on the same tier." : "Retry runs this step on a higher tier, capped at Heavy."} {lastAutoRun?.tier ? `Last run: ${lastAutoRun.tier} tier.` : ""}{retryBaseline ? ` Saved baseline: ${TIER_LABEL[retryBaseline.tier]} · ${describeTierChoice(retryBaseline)}.` : ""} The orchestrator confirms the model at dispatch; no extra cost estimate is available yet.</p> : null}
       {failure ? <p role="alert" className="tone-panel tone-panel--danger">{failure}</p> : null}
     </section>
     {workflow.error ? <FetchError bare message="Couldn't refresh workflow evidence. Last-known details may be out of date." onRetry={() => void workflow.mutate()} /> : null}
     {orchestrations.error || orchestrations.data?.errors.length ? <FetchError bare message="Couldn't confirm auto progress. Last-known state is shown." onRetry={() => void orchestrations.mutate()} /> : null}
-    {note.error && action?.kind !== "answer" ? <FetchError bare message="Couldn't refresh the note sections." onRetry={() => void note.mutate()} /> : null}
+    {note.error && action?.kind !== "answer" && expanded !== "note" ? <FetchError bare message="Couldn't refresh the note sections." onRetry={() => void note.mutate()} /> : null}
     <TaskCost card={card} />
     {section("plan", "Plan and decisions", <TaskPlan card={card} view={view} onOpenNote={() => select("note")} />)}
-    {section("evidence", "Checks, review and QA evidence", !workflow.data && !workflow.error ? <SkeletonRows count={3} height={40} /> : <TaskEvidence profile={profileId} onRefresh={onRefresh} reviewNotesShown={!!review} card={card} summary={summary} data={workflow.data} view={view} unavailable={!!workflow.error} />)}
+    {section("evidence", "Checks, review and QA", !workflow.data && !workflow.error ? <SkeletonRows count={3} height={40} /> : <TaskEvidence profile={profileId} onRefresh={onRefresh} card={card} summary={summary} data={workflow.data} view={view} unavailable={!!workflow.error} />)}
     {section("activity", "Conversation and activity", <TaskActivity card={card} summary={summary} data={workflow.data} unavailable={!!workflow.error} />)}
-    {section("controls", "Links, tiers and manual controls", <TaskControls profile={profileId} card={card} summary={summary} pending={pending} onRefresh={onRefresh} />)}
-    {section("note", "Open note", card.notePath ? <Suspense fallback={<SkeletonRows count={4} />}><VaultEditorPage vault="notes" path={card.notePath.split("/")} embedded hideTaskQuestions /></Suspense> : <p>No note yet. Starting on auto creates the task’s plan; opening this panel doesn’t create or start anything.</p>)}
-    {card.notePath ? <Link className={styles.openFull} href={notesPageHref(card.notePath)}>Open in Notes <ExternalLink size={11} aria-hidden /></Link> : null}
+    {section("controls", "Links, tiers and controls", <TaskControls profile={profileId} card={card} summary={summary} pending={pending} onRefresh={onRefresh} />)}
+    {section("note", "Task note", card.notePath ? <>
+      <Link className={styles.openFull} href={notesPageHref(card.notePath)} onClick={(event) => {
+        if (wantsFullPage(event)) return;
+        event.preventDefault();
+        openNoteInPanel(card.notePath!);
+      }}>Open in Notes <ExternalLink size={11} aria-hidden /></Link>
+      {note.error ? <FetchError bare message="Couldn't refresh the task note." onRetry={() => void note.mutate()} /> : null}
+      {view ? <TaskNoteVisual view={view} sourceMode={false} onOp={answer} /> : !note.error ? <SkeletonRows count={4} /> : null}
+    </> : <p>No note yet. Starting on auto creates the task’s plan; opening this panel doesn’t create or start anything.</p>)}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { existingNoteFilePath, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 /**
  * Capability Radar — journey / lab plumbing.
  *
@@ -116,7 +117,18 @@ export function labCategory(repoName: string, signalId: string): string {
 }
 
 function labFile(category: string): string {
-  return path.join(getNotesDir(), "learnings", `${category}.json`);
+  return path.join(getNotesDir(), existingNoteFilePath(getNotesDir(), `learnings/${category}`));
+}
+
+function readLabBlocks(category: string): unknown[] | null {
+  const filename = labFile(category);
+  try {
+    const blocks = parseNoteFile(fs.readFileSync(filename, "utf8"), filename);
+    return Array.isArray(blocks) ? blocks : null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 // ---- lab record store (gitignored cache) ----
@@ -264,7 +276,7 @@ function toArtifact(rec: LabRecord, markdown: string, currentSha: string | null)
 
 /** Read a saved lab as an artifact, computing staleness against `currentSha`. */
 export function readLabView(category: string, currentSha: string | null): LabArtifact | null {
-  const blocks = safeReadJSON<unknown[] | null>(labFile(category), null);
+  const blocks = readLabBlocks(category);
   if (!blocks) return null;
   const markdown = blocksToText(blocks);
   const rec = readLabRecord(category);
@@ -466,7 +478,7 @@ export async function adoptLab(
 ): Promise<LabArtifact> {
   const { rollup, repo, category } = resolveTarget(snapshot, opts.signalId, opts.repoName);
 
-  const blocks = safeReadJSON<unknown[] | null>(labFile(category), null);
+  const blocks = readLabBlocks(category);
   if (!blocks) {
     throw new Error(`No lab note at learnings/${category} - the capability-lab skill must write it (notes_write) first.`);
   }

@@ -11,12 +11,13 @@ export { hasUnbalancedShellQuotes, isDestructiveTerminalCommand, newTerminalProp
 
 import type { HostApprovalRequest } from "@contracts/plugin-runtime";
 import type { TerminalSessionKind } from "../../../../packages/shared/ui-lib/terminal/meta";
+import type { TerminalOpenOrigin } from "./dock-state";
 import { INJECT_EXIT_TAG } from "@/lib/terminal/blocks";
 
 export const TERMINAL_PROPOSE_EVENT = "devhub:terminal-propose";
 export const TERMINAL_FOCUS_EVENT = "devhub:terminal-focus";
 
-export interface TerminalProposeDetail {
+export interface TerminalProposeDetail extends TerminalOpenOrigin {
   /** Unique id (client or server proposal store). */
   id: string;
   command: string;
@@ -46,7 +47,7 @@ export interface TerminalProposeDetail {
   requiresConfirmation?: boolean;
 }
 
-export interface TerminalFocusDetail {
+export interface TerminalFocusDetail extends TerminalOpenOrigin {
   cwd?: string;
   label?: string;
   kind?: TerminalSessionKind;

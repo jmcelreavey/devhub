@@ -4,7 +4,7 @@ import { createOsc133Stream, parseOsc133 } from "./blocks";
 import { quietInjectCommand } from "./inject";
 
 const markersFrom = (line: string) => {
-  let out = "";
+  let out: string;
   try {
     out = execFileSync("sh", ["-c", line], { encoding: "utf8" });
   } catch (error) {

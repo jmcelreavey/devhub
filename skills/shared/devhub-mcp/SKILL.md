@@ -34,7 +34,7 @@ errors. Tool **descriptions** are the source of truth for args; this skill carri
 `notes_create_pr` scaffolds `pr-reviews/<repo>-<n>` with PR + repo `## Links` EntityRefs; `notes_write` on `pr-reviews/` upserts the same links.
 `notes_write_asset` writes image bytes (jpg, png, gif, webp); reference them as
 `![caption](garden/project/assets/photo-1.jpg)`. Toggles: `::toggle <title>` … `::end-toggle`.
-`notes_devhub_open` opens an existing note in a new workspace tab when DevHub is running (desktop app or browser dashboard); it fails cleanly instead of pretending when no client is connected. `ui_open` does the same for any internal page (/, /work, /repos/<name>, …).
+`notes_devhub_open` opens an existing note in a new workspace tab when DevHub is running (desktop app or browser dashboard); it fails cleanly instead of pretending when no client is connected. `ui_open` does the same for any internal page (/, /work, /repos/<name>, …). When the user says "this", "here" or "these notes", call `ui_context_get` first — it returns the current view, selected item, selected text and a compact digest of the visible page. `ui_screenshot` captures the active window on demand; do not use it as the default way to read context.
 
 **Docs** — `docs_*` over the full `docs/` Markdown tree (list/search cover everything,
 unlike the filtered notes slice).
@@ -133,6 +133,7 @@ the latest audit as markdown; run new audits from Repos → **DX Audit**.
   failures — use it for end-of-day recaps and standups instead of reconstructing from memory.
   The dashboard's **Agents** page (`/agents`) shows the same history plus agent
   runs, and the standup gains an "Agent activity" section from it.
+- **UI context** — when the user says "this", "here" or "these notes", call `ui_context_get` for the current view, selected item, open note, selected text and a compact visible-page digest. `ui_screenshot` captures the active DevHub window on demand (never continuously) and returns an image.
 - **Events** — `events_wait` blocks until something happens instead of you polling: `kind: "pr"`
   (`repo`, `number`, `until: checks_done | review | merged_or_closed | any_change`), `script_run` /
   `agent_run` (`runId`), `datadog_alert` / `recall_event` (optional title `match`). Max 300s; call

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import Link from "@/lib/navigation";
 import { useClientMounted } from "@/lib/hooks/use-client-mounted";
 import {
@@ -18,36 +18,53 @@ export function SkillUpstreamBanner(props: {
   aiTools: AiToolsMeta | null;
   lastCommit: string | null;
   refreshing?: boolean;
+  onChange?: () => Promise<void>;
 }) {
   const { aiTools, lastCommit, refreshing } = props;
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   if (!aiTools) return null;
+
+  async function toggle() {
+    if (!aiTools) return;
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/skills/upstream", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !aiTools.syncEnabled }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Couldn’t change the upstream source.");
+      setMessage(result.enabled ? "Enabled. Sync skills to restore upstream copies to your tools." : `${result.archived} unchanged copies archived.${result.preserved.length ? ` ${result.preserved.length} edited or separately managed copies kept.` : ""}`);
+      await props.onChange?.();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Couldn’t change the upstream source."); }
+    finally { setSaving(false); }
+  }
+
+  const control = props.onChange ? <div className="mb-2 flex flex-wrap items-center gap-2 text-xs"><span className="font-medium">ai-tools upstream</span><span className="badge badge-muted">{aiTools.syncEnabled ? "Enabled" : "Disabled"}</span><button type="button" className="btn btn-ghost text-xs" disabled={saving || refreshing} onClick={() => void toggle()}>{saving ? "Saving…" : aiTools.syncEnabled ? "Disable upstream skills" : "Enable upstream skills"}</button>{message ? <span role="status" className="text-text-muted">{message}</span> : null}{error ? <span role="alert" className="text-danger">{error}</span> : null}</div> : null;
 
   if (!aiTools.syncEnabled) {
     return (
-      <p className="text-xs mb-2" style={{ color: "var(--text-muted)", lineHeight: 1.5 }}>
-        ai-tools upstream disabled (<code>AI_TOOLS_SYNC=0</code>). Only DevHub skills sync.
-      </p>
+      <div>{control}<p className="text-xs mb-2 text-text-muted">Upstream skills are parked. Shared skills, vendor skills and enabled plugins still sync. Enable and sync to restore upstream copies.</p></div>
     );
   }
 
   if (!aiTools.available) {
     if (!aiTools.configured) {
       return (
-        <p className="text-xs mb-2" style={{ color: "var(--text-subtle)", lineHeight: 1.5 }}>
+        <div>{control}<p className="text-xs mb-2" style={{ color: "var(--text-subtle)", lineHeight: 1.5 }}>
           Optional: link an ai-tools checkout by setting <code>AI_TOOLS_ROOT</code>. DevHub works without it.
-        </p>
+        </p></div>
       );
     }
     return (
-      <p className="text-xs mb-2" style={{ color: "var(--text-muted)", lineHeight: 1.5 }}>
+      <div>{control}<p className="text-xs mb-2" style={{ color: "var(--text-muted)", lineHeight: 1.5 }}>
         ai-tools not found at <code>{aiTools.root}</code> - clone the repo or set{" "}
         <code>AI_TOOLS_ROOT</code>. Only DevHub skills will sync until then.
-      </p>
+      </p></div>
     );
   }
 
   return (
-    <p className="text-xs mb-2" style={{ color: "var(--text-subtle)", lineHeight: 1.5 }}>
+    <div>{control}<p className="text-xs mb-2" style={{ color: "var(--text-subtle)", lineHeight: 1.5 }}>
       Upstream: <code>{aiTools.path ?? aiTools.root}</code>
       {refreshing ? (
         <> · fetching latest skills…</>
@@ -57,7 +74,7 @@ export function SkillUpstreamBanner(props: {
           · <code>{lastCommit}</code>
         </>
       ) : null}
-    </p>
+    </p><p className="mb-3 text-xs text-text-subtle">Disabling archives unchanged upstream copies from local tools. Edited copies are kept.</p></div>
   );
 }
 

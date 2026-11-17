@@ -42,7 +42,10 @@ async function runVite() {
   });
   try { await server.listen(); } catch (error) { await server.close(); throw error; }
   server.printUrls();
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void server.close().finally(() => process.exit(0)); });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => { void server.close().finally(() => process.exit(0)); });
+  // Detached from the supervisor, so leave with it rather than holding the port as an orphan.
+  const supervisor = Number(process.env.DEVHUB_DEV_SUPERVISOR_PID);
+  if (supervisor > 1) setInterval(() => { try { process.kill(supervisor, 0); } catch (error) { if (error.code === "ESRCH") void server.close().finally(() => process.exit(0)); } }, 2000).unref();
 }
 
 // Windows has no POSIX process groups. taskkill /T terminates the child tree,
@@ -77,6 +80,7 @@ async function supervise(production) {
     ...process.env,
     PORT: String(port), TERMINAL_PORT: String(terminalPort), DEVHUB_MCP_HTTP_PORT: String(mcpPort),
     DEVHUB_INTERNAL_CORE_PORT: String(corePort), DEVHUB_PUBLIC_PORT: String(port), DEVHUB_SUPERVISED: "1", NODE_ENV: production ? "production" : "development",
+    DEVHUB_DEV_SUPERVISOR_PID: String(process.pid),
     DEVHUB_BASE_URL: process.env.DEVHUB_BASE_URL || `http://127.0.0.1:${port}`,
     GOOGLE_OAUTH_REDIRECT_URI: process.env.GOOGLE_OAUTH_REDIRECT_URI || `http://localhost:${port}/api/calendar/auth/callback`,
     TSX_TSCONFIG_PATH: path.join(ui, "tsconfig.json"),
@@ -95,7 +99,9 @@ async function supervise(production) {
       timer.unref();
     }
   }
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => stop(signal));
+  // SIGHUP is a closed terminal. Children are detached, so without this they outlive the supervisor.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => stop(signal === "SIGHUP" ? "SIGTERM" : signal));
+  process.once("exit", () => { for (const child of children.values()) terminateTree(child, "SIGTERM"); });
   function launch(name, command, args, childEnv, restart) {
     const child = spawn(command, args, { cwd: ui, env: childEnv, stdio: "inherit", detached: !windows, windowsHide: true });
     children.set(name, child);
@@ -106,6 +112,13 @@ async function supervise(production) {
     child.once("close", (code, signal) => {
       children.delete(name);
       if (stopping || !restart) return;
+      // Exit 98 is a port another process holds. A few retries cover an old peer still shutting down; after that
+      // retrying for ever only fills the log, so say what to do and leave the rest of the app running.
+      restart.portBusy = code === 98 ? (restart.portBusy ?? 0) + 1 : 0;
+      if (restart.portBusy >= 5) {
+        console.error(`[dev] ${name} not started: its port is held by another process (often a second checkout or an older DevHub). Stop that process or set a free ${name === "terminal" ? "TERMINAL_PORT" : "port"}, then restart. Everything else keeps running.`);
+        return;
+      }
       const delay = Date.now() - started >= 30000 ? 1000 : restart.delay;
       restart.delay = Math.min(delay * 2, 30000);
       console.error(`[dev] ${name} exited (${signal || code}); restarting in ${delay}ms`);

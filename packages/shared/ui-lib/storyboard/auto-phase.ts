@@ -10,7 +10,7 @@ export function stepForPhase(phase: AutoPhase): ExecutionStep {
 }
 
 /** The note status (board column) a phase puts the card in. */
-export function columnForPhase(phase: AutoPhase, createPr = true): TaskNoteStatus {
+export function columnForPhase(phase: AutoPhase, _createPr = true): TaskNoteStatus {
   switch (phase) {
     case "plan":
       return "planning";
@@ -20,7 +20,7 @@ export function columnForPhase(phase: AutoPhase, createPr = true): TaskNoteStatu
       return "in-progress";
     case "verify":
     case "fix":
-      return createPr ? "draft-pr" : "in-progress";
+      return "in-progress";
     case "ready":
       return "ready-for-review";
   }

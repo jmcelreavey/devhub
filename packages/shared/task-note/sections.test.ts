@@ -443,3 +443,15 @@ describe("bug resolutions", () => {
     expect(reopened.resolution).toContain("Kept the WebView mounted");
   });
 });
+
+describe("unstyled decision bullets keep body text", () => {
+  it("splits a short title from jammed ## Plan / ## Acceptance markdown", () => {
+    const blocks = textToBlocks(
+      "# Ticket\n\n## Decisions\n\n- Investigation scope and acceptance.## Plan Inspect fetched main. ## Acceptance Distinguish source from deployed state.",
+    );
+    const decision = readTaskNote(blocks).decisions[0];
+    expect(decision?.title).toBe("Investigation scope and acceptance.");
+    expect(inlinePlainText(decision?.body ?? [])).toMatch(/## Plan Inspect fetched main/);
+    expect(inlinePlainText(decision?.body ?? [])).toMatch(/## Acceptance Distinguish source/);
+  });
+});

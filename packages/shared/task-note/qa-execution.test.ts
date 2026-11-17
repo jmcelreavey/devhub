@@ -28,7 +28,7 @@ const declaration = '## Verification\n```devhub-qa\n{"goals":[{"description":"Re
 const previewUrl = "http://localhost:4173/";
 let dir: string;
 
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-qa-test-")); });
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-qa-test-")); vi.stubEnv("NOTES_DIR", dir); vi.stubEnv("DEVHUB_AGENT_RUNS_DIR", path.join(dir, "agent-runs")); vi.stubEnv("DEVHUB_STORAGE_SQLITE", "0"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 function savedScenario(actions?: QaAction[]) {
@@ -120,7 +120,7 @@ describe("QA diagnostics security", () => {
     const taskId = `task-${secret}`;
     await mutateOrchestration(taskId, null, () => newOrchestration({ taskId, taskDate: "2026-10-26" }), dir);
     saveScenario(savedScenario(), dir);
-    const prepared = prepareQaRun({ taskId, scenarioId: "saved-scenario", requestId: randomUUID(), baseline: true }, dir);
+    const prepared = await prepareQaRun({ taskId, scenarioId: "saved-scenario", requestId: randomUUID(), baseline: true }, dir);
     fs.writeFileSync(path.join(orchestrationsDir(dir), `${taskId}.json`), "{");
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
@@ -139,7 +139,7 @@ describe("QA diagnostics security", () => {
     const notesDir = path.join(dir, "notes-" + secret);
     await mutateOrchestration(task.id, null, () => newOrchestration({ taskId: task.id, taskDate: "2026-10-26" }), notesDir);
     saveScenario(savedScenario(), notesDir);
-    const prepared = prepareQaRun({ taskId: task.id, scenarioId: "saved-scenario", requestId: randomUUID(), baseline: true }, notesDir);
+    const prepared = await prepareQaRun({ taskId: task.id, scenarioId: "saved-scenario", requestId: randomUUID(), baseline: true }, notesDir);
     fs.writeFileSync(path.join(orchestrationsDir(notesDir), task.id + ".json"), "{");
     const runDir = path.join(notesDir, ".config", "qa", "runs", prepared.run.id);
     fs.renameSync(runDir, runDir + "-retained");
@@ -160,7 +160,7 @@ describe("QA diagnostics security", () => {
     const secret = "sensitive-lease-content";
     await mutateOrchestration(task.id, null, () => newOrchestration({ taskId: task.id, taskDate: "2026-10-26" }), dir);
     saveScenario(savedScenario(), dir);
-    const prepared = prepareQaRun({ taskId: task.id, scenarioId: "saved-scenario", requestId: randomUUID(), baseline: true }, dir);
+    const prepared = await prepareQaRun({ taskId: task.id, scenarioId: "saved-scenario", requestId: randomUUID(), baseline: true }, dir);
     fs.writeFileSync(path.join(orchestrationsDir(dir), task.id + ".json"), "{");
     fs.writeFileSync(path.join(dir, ".config", "qa", "active.lock"), '{"secret":"' + secret + '",}');
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -311,7 +311,7 @@ describe("automatic task QA security", () => {
     expect(buildTaskQaScenario({ task, noteMarkdown, targetUrl: previewUrl }, [manual])).toMatchObject({ reason: expect.stringContaining("interactive actions") });
     expect(listScenarios(dir)).toEqual([manual]);
     expect(listRuns(dir)).toEqual([]);
-    const manualRun = prepareQaRun({ scenarioId: manual.id, requestId: randomUUID() }, dir);
+    const manualRun = await prepareQaRun({ scenarioId: manual.id, requestId: randomUUID() }, dir);
     expect(manualRun.execute).toBeDefined();
     cancelQaRun(manualRun.run.id);
     await manualRun.execute!();
@@ -326,10 +326,10 @@ describe("automatic task QA security", () => {
     expect(mixed.actions).toHaveLength(2);
   });
 
-  it.each([true, false])("refuses task URLs without managed provenance (baseline=%s)", (baseline) => {
+  it.each([true, false])("refuses task URLs without managed provenance (baseline=%s)", async (baseline) => {
     const input = { task, noteMarkdown: `${declaration}\n\n## Preview\n${previewUrl}`, sourceRunId: "run", baseline };
-    expect(prepareTaskQaRun(input, dir)).toMatchObject({ skipped: true, reason: expect.stringContaining("DevHub-managed") });
-    expect(prepareTaskQaRun({ ...input, targetUrl: "https://untrusted.example/" }, dir)).toMatchObject({ skipped: true, reason: expect.stringContaining("DevHub-managed") });
+    expect(await prepareTaskQaRun(input, dir)).toMatchObject({ skipped: true, reason: expect.stringContaining("DevHub-managed") });
+    expect(await prepareTaskQaRun({ ...input, targetUrl: "https://untrusted.example/" }, dir)).toMatchObject({ skipped: true, reason: expect.stringContaining("DevHub-managed") });
     expect(listRuns(dir)).toEqual([]);
   });
 
@@ -342,12 +342,12 @@ describe("automatic task QA security", () => {
     const { input } = await managedPreview();
     try {
       await mutateOrchestration(task.id, null, () => newOrchestration({ taskId: task.id, taskDate: "2026-10-26" }), dir);
-      const prepared = prepareTaskQaRun({ task, noteMarkdown: declaration, sourceRunId: "before-change" }, dir);
+      const prepared = await prepareTaskQaRun({ task, noteMarkdown: declaration, sourceRunId: "before-change" }, dir);
       if (prepared.skipped || !prepared.execute) throw new Error("The opted-in fixture did not prepare QA.");
       const file = path.join(dir, "upstarts", "qa-test-repo", "preview.json");
       if (contents === null) fs.unlinkSync(file);
       else fs.writeFileSync(file, contents);
-      expect(prepareTaskQaRun({ task, noteMarkdown: declaration, sourceRunId: "after-change" }, dir)).toMatchObject({ skipped: true });
+      expect(await prepareTaskQaRun({ task, noteMarkdown: declaration, sourceRunId: "after-change" }, dir)).toMatchObject({ skipped: true });
       await prepared.execute();
       expect(listRuns(dir)[0]).toMatchObject({ state: "finished", receipt: { status: "blocked", stopReason: expect.stringContaining("QA_PREVIEW_UNAVAILABLE") } });
       expect(await ensurePreview(input)).toMatchObject({ state: "none", url: null });
@@ -361,15 +361,15 @@ describe("automatic task QA security", () => {
     let stopped = false;
     try {
       await mutateOrchestration(task.id, null, () => newOrchestration({ taskId: task.id, taskDate: "2026-10-26" }), dir);
-      expect(prepareTaskQaRun({ task: { ...task, id: "another-task" }, targetUrl: previewUrl, noteMarkdown: declaration, sourceRunId: "run" }, dir)).toMatchObject({ skipped: true });
+      expect(await prepareTaskQaRun({ task: { ...task, id: "another-task" }, targetUrl: previewUrl, noteMarkdown: declaration, sourceRunId: "run" }, dir)).toMatchObject({ skipped: true });
       const record = newOrchestration({ taskId: task.id, taskDate: "2026-10-26" });
       record.repo = { name: "qa-test-repo", cwd: dir };
       const fullTask: Task = { ...task, done: false, startDate: "2026-10-26", createdAt: "", rank: "a" };
       const deps: OrchestratorDeps = { dispatch: async () => { throw new Error("not used"); }, resolveRepos: async () => [], findTask: async () => null };
       expect(await autoDeps(deps, dir).resolvePreview({ record, task: fullTask, markdown: "Preview: https://untrusted.example/", cwd: dir })).toMatchObject({ state: "started", url });
       saveScenario(savedScenario([{ id: "remove", description: "Remove", kind: "click", selector: "#remove" }]), dir);
-      expect(prepareTaskQaRun({ task, noteMarkdown: "## Verification\nQA scenario: saved-scenario", sourceRunId: "interactive" }, dir)).toMatchObject({ skipped: true, reason: expect.stringContaining("interactive actions") });
-      const prepared = prepareTaskQaRun({ task, targetUrl: "https://untrusted.example/", noteMarkdown: declaration, sourceRunId: "run" }, dir);
+      expect(await prepareTaskQaRun({ task, noteMarkdown: "## Verification\nQA scenario: saved-scenario", sourceRunId: "interactive" }, dir)).toMatchObject({ skipped: true, reason: expect.stringContaining("interactive actions") });
+      const prepared = await prepareTaskQaRun({ task, targetUrl: "https://untrusted.example/", noteMarkdown: declaration, sourceRunId: "run" }, dir);
       if (prepared.skipped) throw new Error(prepared.reason);
       expect(listRuns(dir)[0].taskAssertions).toMatchObject({ goals: [{ expected: "Ready" }] });
       expect(buildTaskQaScenario({ task, targetUrl: url, noteMarkdown: declaration.replace('"Ready"', '"Changed"') })).toMatchObject({ taskAssertions: { goals: [{ expected: "Changed" }] } });
@@ -454,6 +454,23 @@ describe("assertion-only QA runner", () => {
 });
 
 describe("QA security and evidence boundaries", () => {
+  it("summarises persisted validation failures while preserving their diagnostics", () => {
+    const raw = JSON.stringify([{ origin: "string", code: "invalid_format", format: "regex", pattern: "/^fix: [^\\r\\n]+$/", path: ["publicationDraft", "commitMessage"], message: "Invalid string: must match pattern" }]);
+    const record = newOrchestration({ taskId: task.id, taskDate: "2026-10-26" });
+    record.auto = newAutoState("http://localhost");
+    record.auto.waiting = { kind: "failure", reason: raw, at: new Date().toISOString() };
+    record.lastError = raw;
+    const summary = summariseOrchestration(record);
+    expect(summary.lastError).toBeTruthy();
+    expect(summary.lastError).not.toContain("invalid_format");
+    expect(summary.auto?.waiting?.reason).toBe(summary.lastError);
+    expect(record.lastError).toBe(raw);
+    expect(record.auto.waiting.reason).toBe(raw);
+    for (const reason of ["Check the repository path, then retry.", "[invalid JSON", '[{"path": ["commitMessage"]}]']) {
+      expect(summariseOrchestration({ ...record, lastError: reason }).lastError).toBe(reason);
+    }
+  });
+
   it("does not expose legacy preview output through the task summary", () => {
     const secret = "synthetic-preview-secret";
     const reason = `The preview command exited (code 2). Last output: ${secret}`;

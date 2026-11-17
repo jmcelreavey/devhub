@@ -1,11 +1,11 @@
 "use client";
 
-import { FolderOpen, ListTodo, PanelsTopLeft, PenTool } from "lucide-react";
+import { Database, FolderOpen, GitBranch, ListTodo, PanelsTopLeft, PenTool } from "lucide-react";
 import { useShortcutLabel } from "@/lib/hooks/use-modifier-key";
 import { QuickActionsMenu } from "@/components/shell/QuickActionsMenu";
 
 /**
- * The three workspace panels, folded into one button when the top bar runs
+ * The workspace panels, folded into one button when the top bar runs
  * out of room. Setup is not here — it lives with appearance and profile.
  */
 export function TopBarMoreMenu() {
@@ -37,6 +37,8 @@ export function TopBarMoreMenu() {
           event: "devhub:diagrams-toggle",
           shortcut: label("D", true),
         },
+        { id: "git", label: "Git", icon: <GitBranch size={14} />, event: "devhub:git-toggle" },
+        { id: "db", label: "Databases", icon: <Database size={14} />, event: "devhub:db-toggle" },
       ]}
     />
   );

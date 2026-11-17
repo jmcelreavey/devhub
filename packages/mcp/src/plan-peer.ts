@@ -50,7 +50,7 @@ export function createTaskPlanServer(ctx: Context, scope: PlanScope): McpServer 
   const server = new McpServer({ name: "devhub-task-plan", version: "1.0.0" });
   const context = async () => {
     const value = await ctx.dashboard.get<PlanContext>(`/api/tasks/implement/plan?taskId=${encodeURIComponent(scope.taskId)}&date=${scope.date}`);
-    if (value.id !== scope.taskId || value.done || value.abandonedAt || !/^task-notes\/[\w-]+(?:\.json)?$/.test(value.notePath)) throw new Error("This task's planning scope changed. Reopen the plan in DevHub.");
+    if (value.id !== scope.taskId || value.done || value.abandonedAt || !/^task-notes\/[\w-]+(?:\.(?:json|md))?$/.test(value.notePath)) throw new Error("This task's planning scope changed. Reopen the plan in DevHub.");
     return value;
   };
   server.registerTool("task_plan_context", {

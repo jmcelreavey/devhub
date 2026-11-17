@@ -1,10 +1,7 @@
 /** Which AI provider setup should preselect. No subprocesses. */
 
 export const SETUP_AI_PROVIDERS = [
-  "cursor-cli",
-  "chatgpt-cli",
-  "antigravity-cli",
-  "opencode",
+  "paseo",
   "api",
 ] as const;
 

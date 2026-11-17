@@ -9,6 +9,8 @@ import { readAgentRun,toAgentRunSummary,type AgentRun,type AgentRunSummary } fro
 import { defaultPaseoProvider, listPaseoProviders } from "../../lib/paseo/providers";
 import { resolveLocalGithubRepos } from "../../lib/repos/resolution";
 import { selectTaskImplementationRepo } from "../../../../../packages/shared/ui-lib/tasks/implement-repo";
+import { collectLinkedPrs } from "../../../../../packages/shared/ui-lib/github/pr-review-state";
+import { parseGithubPrUrl } from "../../../../../packages/shared/ui-lib/entity-links/parse-pr";
 import { reconcileTaskAgentRunSidecar } from "./reconcile-task-agent-sidecar";
 import { getTasks, ensureTasksMigrated } from "./storage";
 import {
@@ -43,6 +45,9 @@ export interface ResumeTaskAgentInput {
   /** Explicit recovery keeps the failed run’s role and original instructions. */
   retryRunId?: string;
   guidance?: string;
+  resolvePrUrl?: string;
+  resolveMergeConflicts?: boolean;
+  fixPipeline?: boolean;
   taskId: string;
   date: string;
   origin: string;
@@ -106,6 +111,7 @@ async function linkRun(taskId: string, run: AgentRun, prior: TaskAgentRunRecord 
  * `willResumeFollowUpSession` says so — otherwise a new run quotes the handoff.
  */
 export async function resumeTaskAgent(input: ResumeTaskAgentInput): Promise<ResumeTaskAgentResult> {
+  if (input.fixPipeline && !input.resolvePrUrl) throw new TaskAgentResumeError("Fix pipeline needs a linked GitHub PR URL.", 400);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
     throw new TaskAgentResumeError("date must be YYYY-MM-DD", 400);
   }
@@ -122,8 +128,19 @@ export async function resumeTaskAgent(input: ResumeTaskAgentInput): Promise<Resu
       409,
     );
   }
+  const requestedPr = input.resolvePrUrl ? parseGithubPrUrl(input.resolvePrUrl) : null;
+  if (input.resolvePrUrl && !requestedPr) throw new TaskAgentResumeError("Resolve needs a GitHub PR URL.", 400);
+  const linkedPr = requestedPr && collectLinkedPrs({ links: task.links, prUrl: latest?.prUrl }).find((pr) => pr.repo.toLowerCase() === requestedPr.repo.toLowerCase() && pr.number === requestedPr.number);
+  if (requestedPr && !linkedPr) throw new TaskAgentResumeError("This PR is not linked to the task. Refresh before resolving feedback.", 400);
+  const runPr = latest?.prUrl ? parseGithubPrUrl(latest.prUrl) : null;
+  if (requestedPr && runPr && (runPr.repo.toLowerCase() !== requestedPr.repo.toLowerCase() || runPr.number !== requestedPr.number)) {
+    throw new TaskAgentResumeError("The latest agent run belongs to a different PR. Check the task before resolving feedback.", 409);
+  }
   const prior = latest ? readAgentRun(latest.runId) : null;
   if (input.retryRunId && (latest?.runId !== input.retryRunId || !prior)) throw new TaskAgentResumeError("The failed run changed or its instructions are unavailable. Refresh before retrying.", 409);
+  const resolvingMergeConflicts = Boolean(input.resolveMergeConflicts || (input.retryRunId && prior?.spec.activity?.action === "resolve-pr-conflicts"));
+  const fixingPipeline = Boolean(input.fixPipeline || (input.retryRunId && prior?.spec.activity?.action === "fix-pr-pipeline"));
+  const resolvingPr = Boolean(linkedPr || resolvingMergeConflicts || fixingPipeline || (input.retryRunId && prior?.spec.activity?.action === "resolve-pr-feedback"));
   const priorSessionId = prior?.status.sessionId ?? latest?.sessionId ?? null;
   const provider = await pickInstalledProvider(input.provider ?? latest?.provider ?? prior?.spec.provider);
   const result = (mode: ResumeTaskAgentResult["mode"], run: AgentRun): ResumeTaskAgentResult => ({
@@ -133,7 +150,9 @@ export async function resumeTaskAgent(input: ResumeTaskAgentInput): Promise<Resu
     handoffChars: view.handoff.length,
   });
 
+  // Resolve gets a new chat because the prior QA or failed Resolve thread may still have a native writer.
   const followUp =
+    !resolvingPr &&
     (!input.cwd || input.cwd === prior?.spec.cwd) &&
     prior !== null &&
     canResumeTaskAgentRun(latest?.status, priorSessionId) &&
@@ -158,19 +177,23 @@ export async function resumeTaskAgent(input: ResumeTaskAgentInput): Promise<Resu
     repoName: input.repoName ?? cwd.repoName,
     jiraKey: task.jiraKey,
     activityTrail: activityTrail || undefined,
+    ...(linkedPr ? { resolvePrUrl: linkedPr.href } : {}),
+    resolveMergeConflicts: resolvingMergeConflicts,
+    fixPipeline: fixingPipeline,
     ...(latest?.attention ? { attention: { ...latest.attention, prUrl: latest.prUrl } } : {}),
   });
   const prompt = input.feedbackBrief ? buildFeedbackPrompt({ taskId: input.taskId, brief: input.feedbackBrief, branch: input.worktree?.branch, statusInstruction: TASK_STATUS_UPDATE_INSTRUCTION }) : `${input.retryRunId && prior ? `${TASK_STATUS_UPDATE_INSTRUCTION}\n\n${prior.spec.prompt}` : resumePrompt}${input.guidance ? `\n\nUser guidance for this retry:\n${input.guidance}` : ""}`;
+  const worktree = input.worktree ?? (resolvingPr ? prior?.spec.worktree : undefined);
   const common = {
     provider,
     prompt,
     cwd: cwd.cwd,
-    title: `Resume ${input.taskId.slice(0, 8)}`,
+    title: `${resolvingMergeConflicts ? "Resolve conflicts" : fixingPipeline ? "Fix pipeline" : resolvingPr ? "Resolve PR" : "Resume"} ${input.taskId.slice(0, 8)}`,
     depth: 0,
     worktree: false,
-    ...(input.worktree ? { inherit: { worktree: input.worktree, baseSha: prior?.spec.baseSha } } : {}),
+    ...(worktree ? { inherit: { worktree, baseSha: prior?.spec.baseSha } } : {}),
     parentRunId: latest?.runId,
-    activity: { source: "interactive" as const, action: input.retryRunId ? latest?.role ?? "implement" : "resume", taskId: input.taskId, taskDate: input.date },
+    activity: { source: "interactive" as const, action: resolvingMergeConflicts ? "resolve-pr-conflicts" : fixingPipeline ? "fix-pr-pipeline" : resolvingPr ? "resolve-pr-feedback" : input.retryRunId ? latest?.role ?? "implement" : "resume", taskId: input.taskId, taskDate: input.date },
   };
 
   if (followUp) {
@@ -183,7 +206,7 @@ export async function resumeTaskAgent(input: ResumeTaskAgentInput): Promise<Resu
         inherit: { baseSha: prior.spec.baseSha, worktree: prior.spec.worktree },
       });
       await linkRun(input.taskId, next, latest);
-      return result("followup", next);
+      return result(next.status?.conversationId === priorSessionId ? "followup" : "new", next);
     } catch (err) {
       if (err instanceof AgentDispatchError) throw new TaskAgentResumeError(err.message, err.status);
       throw err;

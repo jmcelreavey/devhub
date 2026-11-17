@@ -1,6 +1,7 @@
 import { GRAPHITE_EFFECT_DEFAULTS } from "./graphite-theme";
 import { HOLLOW_EFFECTS_KEY, HOLLOW_EFFECTS_EVENT } from "./hollow-theme";
 import { getRuntimeThemes } from "./plugins/runtime-theme-client";
+import { getSeasonalAmbiancePack } from "./themes/seasonal-ambiance";
 import type { PublicRuntimeTheme } from "../../../packages/shared/ui-lib/plugins/runtime-theme-contract";
 import type { EffectGroup, ThemeEffectDeclaration, ThemeEffectsDeclaration, ThemeEffectPreferences } from "@shared/themes/effects-types";
 
@@ -22,7 +23,7 @@ const graphiteEffects = [
   effect("celebrations", "Finishing touches", "A short dock salute for completed tasks and merged PRs.", "Feedback"),
   effect("emptyStates", "Empty-state arrival", "An idle dock settles into an empty panel.", "Feedback", "static"),
   effect("charts", "Chart arrival", "Bars and meters arrive without changing their values.", "Feedback", "static"),
-  effect("cursor", "Cursor follower", "A soft lime ring; steps aside for editors and terminals.", "Pointer"),
+  effect("cursor", "Lime pointer", "A precise pointer with a soft lime ring. Keeps editors and terminals native.", "Pointer"),
 ].map(declaration => ({ ...declaration, default: GRAPHITE_EFFECT_DEFAULTS[declaration.id as keyof typeof GRAPHITE_EFFECT_DEFAULTS] }));
 
 function signatureEffects(ambient: string, description: string, loader: string, interaction: string, cursor: string) {
@@ -31,7 +32,7 @@ function signatureEffects(ambient: string, description: string, loader: string, 
     effect("loader", loader, "A theme mark breathes while content arrives; still when idle.", "Feedback", "static"),
     effect("interaction", interaction, "A brief, theme-shaped response to hover and press.", "Feedback", "static"),
     effect("celebrations", "Completion mark", "A signature salute for completed tasks and merged PRs.", "Feedback"),
-    effect("cursor", cursor, "A matching mouse follower; never replaces the native pointer.", "Pointer"),
+    effect("cursor", cursor, "A matching pointer and trailing ring. Keeps text and resize cursors, editors and terminals native.", "Pointer"),
   ];
 }
 
@@ -48,7 +49,7 @@ export const THEME_EFFECTS = CORE_THEME_EFFECTS;
 export function getThemeEffects(runtime: PublicRuntimeTheme[] = getRuntimeThemes()): Readonly<Record<string, ThemeEffectsDeclaration>> {
   return {
     ...Object.fromEntries(runtime.flatMap(theme => theme.effects ? [[theme.id, {
-      ...theme.effects,
+      ...(getSeasonalAmbiancePack(theme)?.effects ?? theme.effects),
       storageKey: theme.id === "hollow" ? HOLLOW_EFFECTS_KEY : `devhub:theme-effects:${theme.id}`,
       event: theme.id === "hollow" ? HOLLOW_EFFECTS_EVENT : "devhub:theme-effects",
     }]] : [])),

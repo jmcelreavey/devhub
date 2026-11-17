@@ -27,7 +27,6 @@ Keyboard,
 Layers,
 Maximize2,
 Minimize2,
-PanelLeftClose,
 PanelLeftOpen,
 RefreshCw,
 Undo2,
@@ -45,18 +44,22 @@ import { GitHookFailureDialog } from "./GitHookFailureDialog";
 import { GitIndexLockDialog } from "./GitIndexLockDialog";
 import { GitRail } from "./GitRail";
 import { HistoryPanel } from "./HistoryPanel";
+import { RangeCompareModal } from "./RangeCompareModal";
 import { ReflogPanel } from "./ReflogPanel";
 import { ShortcutsOverlay } from "./ShortcutsOverlay";
 import { StashPanel } from "./StashPanel";
 import { WorktreesPanel } from "./WorktreesPanel";
 import {
 fetchGitJson,
+fetchRepoStatus,
 gitFailureMessage,
 postGitAction,
 readFullscreenPref,
 repoApi,
+statusRefsFingerprint,
 writeFullscreenPref,
 type BranchesPayload,
+type GitMutationScope,
 type RepoGitTabId,
 type StatusPayload,
 } from "./shared";
@@ -85,69 +88,7 @@ const TOOL_TABS: ReadonlySet<RepoGitTabId> = new Set(["blame", "worktrees", "ref
 /** Module-level so the stored-choice validator keeps a stable identity. */
 const TAB_IDS: readonly RepoGitTabId[] = TABS.map(([id]) => id);
 
-interface RepoGitWorkspaceProps {
-  repoName: string;
-  repoPath: string;
-  dirtyCount: number;
-  unpushedCount: number;
-  onMutate: () => void;
-  /** Controlled open state — when set, parent owns the modal visibility. */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  /** Hide the inline badge / Open Git trigger (e.g. top-bar entry). */
-  hideTrigger?: boolean;
-  /**
-   * `page` = full-route workspace (no dialog). `dialog` (default) is a
-   * viewport-sized overlay so Open Git keeps the whole screen.
-   */
-  variant?: "dialog" | "page";
-  /** Tab selected when the modal opens (controlled or uncontrolled). */
-  initialTab?: RepoGitTabId;
-  /** Select this working-tree path on the Changes tab (hub file click). */
-  focusPath?: string | null;
-  onFocusPathConsumed?: () => void;
-  /** History opens focused on unpushed commits (e.g. ?unpushed=1 on the page). */
-  initialFocusUnpushed?: boolean;
-  incomingSelectionId?: string | null;
-}
-
-export function RepoGitWorkspace({
-  repoName,
-  repoPath,
-  dirtyCount,
-  unpushedCount,
-  onMutate,
-  open: openControlled,
-  onOpenChange,
-  hideTrigger = false,
-  variant = "dialog",
-  initialTab,
-  focusPath = null,
-  onFocusPathConsumed,
-  initialFocusUnpushed = false,
-  incomingSelectionId = null,
-}: RepoGitWorkspaceProps) {
-  const page = variant === "page";
-  const isMobile = useIsMobile();
-  const [openUncontrolled, setOpenUncontrolled] = useState(false);
-  const controlled = openControlled !== undefined;
-  const open = page ? true : controlled ? openControlled : openUncontrolled;
-  // Reopening lands on the tab you left, unless the caller asked for a specific
-  // one (e.g. the conflicts banner).
-  const [tab, setTab] = useStoredChoice<RepoGitTabId>("devhub:repo-git:tab", "history", TAB_IDS);
-  /** When true, History opens focused on unpushed commits (from badge click). */
-  const [historyFocusUnpushed, setHistoryFocusUnpushed] = useState(initialFocusUnpushed);
-  /** Commit to select when Blame hands off to History. */
-  const [historyFocusCommit, setHistoryFocusCommit] = useState<string | null>(null);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  /** Live visible dirty count from ChangesPanel; falls back to parent scan. */
-  const [liveVisibleDirty, setLiveVisibleDirty] = useState<number | null>(null);
-  /**
-   * Working-tree + branch summary for the History WIP row, the tab badges, and
-   * the left rail. Fetched while the modal is open, refreshed by the same
-   * onMutate fan-out the panels use.
-   */
-  const [summary, setSummary] = useState<{
+interface WorkspaceSummary {
     staged: number;
     unstaged: number;
     conflicts: number;
@@ -177,7 +118,87 @@ export function RepoGitWorkspace({
       trackedLocalName: string | null;
     }[];
     tags: string[];
-  } | null>(null);
+}
+
+/** Last summary per repo: header, badges and rail paint at once on a revisit. */
+const summaryCache = new Map<string, WorkspaceSummary>();
+
+interface RepoGitWorkspaceProps {
+  repoName: string;
+  repoPath: string;
+  dirtyCount: number;
+  unpushedCount: number;
+  onMutate: () => void;
+  /** Controlled open state — when set, parent owns the modal visibility. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Hide the inline badge / Open Git trigger (e.g. top-bar entry). */
+  hideTrigger?: boolean;
+  /**
+   * `page` = full-route workspace (no dialog). `dialog` (default) is a
+   * viewport-sized overlay so Open Git keeps the whole screen.
+   */
+  variant?: "dialog" | "page";
+  /** Tab selected when the modal opens (controlled or uncontrolled). */
+  initialTab?: RepoGitTabId;
+  /** Select this working-tree path on the Changes tab (hub file click). */
+  focusPath?: string | null;
+  onFocusPathConsumed?: () => void;
+  /** History opens focused on unpushed commits (e.g. ?unpushed=1 on the page). */
+  initialFocusUnpushed?: boolean;
+  incomingSelectionId?: string | null;
+  /** Open a base...head comparison (a pull request's diff); `id` changes per request. */
+  compareRequest?: { id: number; base?: string; head?: string; pr?: number; title?: string } | null;
+}
+
+export function RepoGitWorkspace({
+  repoName,
+  repoPath,
+  dirtyCount,
+  unpushedCount,
+  onMutate,
+  open: openControlled,
+  onOpenChange,
+  hideTrigger = false,
+  variant = "dialog",
+  initialTab,
+  focusPath = null,
+  onFocusPathConsumed,
+  initialFocusUnpushed = false,
+  incomingSelectionId = null,
+  compareRequest = null,
+}: RepoGitWorkspaceProps) {
+  const [compare, setCompare] = useState<{ base?: string; head?: string; pr?: number; title?: string } | null>(null);
+  const seenCompare = useRef(0);
+  useEffect(() => {
+    if (!compareRequest || seenCompare.current === compareRequest.id) return;
+    seenCompare.current = compareRequest.id;
+    setCompare({ base: compareRequest.base, head: compareRequest.head, pr: compareRequest.pr, title: compareRequest.title });
+  }, [compareRequest]);
+  const page = variant === "page";
+  const isMobile = useIsMobile();
+  const [openUncontrolled, setOpenUncontrolled] = useState(false);
+  const controlled = openControlled !== undefined;
+  const open = page ? true : controlled ? openControlled : openUncontrolled;
+  // Reopening lands on the tab you left, unless the caller asked for a specific
+  // one (e.g. the conflicts banner).
+  const [tab, setTab] = useStoredChoice<RepoGitTabId>("devhub:repo-git:tab", "history", TAB_IDS);
+  /** When true, History opens focused on unpushed commits (from badge click). */
+  const [historyFocusUnpushed, setHistoryFocusUnpushed] = useState(initialFocusUnpushed);
+  /** Commit to select when Blame hands off to History. */
+  const [historyFocusCommit, setHistoryFocusCommit] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** Live visible dirty count from ChangesPanel; falls back to parent scan. */
+  const [liveVisibleDirty, setLiveVisibleDirty] = useState<number | null>(null);
+  /**
+   * Working-tree + branch summary for the History WIP row, the tab badges, and
+   * the left rail. Fetched while the modal is open, refreshed by the same
+   * onMutate fan-out the panels use.
+   */
+  const [summary, setSummary] = useState<WorkspaceSummary | null>(() => summaryCache.get(repoName) ?? null);
+  useEffect(() => {
+    if (summary) summaryCache.set(repoName, summary);
+  }, [summary, repoName]);
   const [hookFailure, setHookFailure] = useState<GitHookFailurePayload | null>(null);
   const [indexLock, setIndexLock] = useState<string | null>(null);
   /** Workspace-level push so tab switches never cancel a long pre-push hook. */
@@ -247,12 +268,51 @@ export function RepoGitWorkspace({
     [controlled, onOpenChange],
   );
 
+  /** Fingerprint of the refs the summary was last built from; see the watcher below. */
+  const refsSeen = useRef<string | null>(null);
+
+  /**
+   * Status is one fast git call and already carries the branch and its
+   * ahead/behind, so it updates the header and badges on its own. Before, a
+   * branch switch waited on the full branches payload to move a counter.
+   */
+  const applyStatus = useCallback((status: StatusPayload) => {
+    setSummary((prev) =>
+      prev
+        ? {
+            ...prev,
+            staged: status.staged.length,
+            unstaged: status.unstaged.length,
+            conflicts: status.conflictCount,
+            currentBranch: status.currentBranch,
+            upstream: status.upstream !== undefined ? status.upstream : prev.upstream,
+            ahead: status.ahead ?? prev.ahead,
+            behind: status.behind ?? prev.behind,
+          }
+        : prev,
+    );
+  }, []);
+
+  /** Index-only refresh: file counts, no branches and no graph. */
+  const refreshStatus = useCallback(async (): Promise<StatusPayload | null> => {
+    try {
+      const status = await fetchRepoStatus(repoName);
+      applyStatus(status);
+      return status;
+    } catch {
+      return null;
+    }
+  }, [repoName, applyStatus]);
+
   const refreshSummary = useCallback(async () => {
     try {
-      const [status, branches] = await Promise.all([
-        fetchGitJson<StatusPayload>(repoApi(repoName, "/git/status")),
-        fetchGitJson<BranchesPayload>(repoApi(repoName, "/branches")).catch(() => null),
-      ]);
+      const statusRequest = fetchRepoStatus(repoName);
+      const branchesRequest = fetchGitJson<BranchesPayload>(repoApi(repoName, "/branches")).catch(() => null);
+      void statusRequest.then((early) => {
+        refsSeen.current = statusRefsFingerprint(early);
+        applyStatus(early);
+      }, () => {});
+      const [status, branches] = await Promise.all([statusRequest, branchesRequest]);
       setSummary({
         staged: status.staged.length,
         unstaged: status.unstaged.length,
@@ -287,7 +347,7 @@ export function RepoGitWorkspace({
     } catch {
       // Summary is decorative — panels surface real errors themselves.
     }
-  }, [repoName]);
+  }, [repoName, applyStatus]);
 
   useEffect(() => {
     if (!open) return;
@@ -305,21 +365,27 @@ export function RepoGitWorkspace({
    * unreachable remote is normal, not an error worth a toast.
    */
   const [fetchStale, setFetchStale] = useState(false);
+  const afterFetchRef = useRef<() => void>(() => {});
   const runFetch = useCallback(async () => {
     try {
       const result = await postGitAction(
         repoApi(repoName, "/branches"),
-        { action: "fetch" },
+        // ifStale: a clone fetched in the last few minutes (the launch-time
+        // background fetch, or a previous open) answers at once.
+        { action: "fetch", ifStale: true },
         { signal: AbortSignal.timeout(90_000), stream: true },
       );
       // An offline remote is normal, but the arrows are lying while it lasts —
       // say so instead of showing a quiet zero.
       setFetchStale(!result.ok);
-      if (result.ok) void refreshSummary();
+      // The repo list reads the same counts; without this it kept showing the
+      // pre-fetch "behind" beside the fresh one in the header.
+      // A skipped fetch changed nothing, so there is nothing to reload.
+      if (result.ok && !(result.json as { skipped?: boolean }).skipped) afterFetchRef.current();
     } catch {
       setFetchStale(true);
     }
-  }, [repoName, refreshSummary]);
+  }, [repoName]);
 
   const fetchOnOpenRef = useRef<string | null>(null);
   useEffect(() => {
@@ -345,16 +411,29 @@ export function RepoGitWorkspace({
    * it to reload — before, the graph kept showing the old HEAD.
    */
   const [mutationToken, setMutationToken] = useState(0);
+  /** Bumped whenever the working tree or index may have changed; file lists reload on it. */
+  const [statusToken, setStatusToken] = useState(0);
   /** Panels' mutate fan-out also refreshes the workspace summary (WIP row, badges, rail). */
-  const handleMutate = useCallback(() => {
+  const handleMutate = useCallback((scope?: GitMutationScope) => {
+    setStatusToken((n) => n + 1);
+    if (scope === "index") {
+      // Staging moves files between two lists. No ref changed, so branches,
+      // the graph and the repo list have nothing new to show.
+      void refreshStatus();
+      return;
+    }
     onMutate();
     void refreshSummary();
     setUndoEntry(peekUndo(repoName));
     setMutationToken((n) => n + 1);
-  }, [onMutate, refreshSummary, repoName]);
+  }, [onMutate, refreshStatus, refreshSummary, repoName]);
+  useEffect(() => {
+    afterFetchRef.current = () => handleMutate();
+  }, [handleMutate]);
 
-  // A fetch/push/checkout from a terminal (or another tab) surfaces here too:
-  // the events stream says "this repo's git changed", so reload summary + graph.
+  // A fetch/push/checkout from a terminal (or another tab) surfaces here too.
+  // The watcher fires on every saved file, though, so it only buys a status
+  // call; branches and the graph reload when a ref actually moved.
   useEffect(() => {
     if (!open) return;
     let timer: number | undefined;
@@ -368,12 +447,19 @@ export function RepoGitWorkspace({
         if (timer) return;
         timer = window.setTimeout(() => {
           timer = undefined;
-          void refreshSummary();
-          setMutationToken((n) => n + 1);
+          void refreshStatus().then((status) => {
+            if (!status) return;
+            setStatusToken((n) => n + 1);
+            const fingerprint = statusRefsFingerprint(status);
+            if (refsSeen.current === fingerprint) return;
+            refsSeen.current = fingerprint;
+            void refreshSummary();
+            setMutationToken((n) => n + 1);
+          });
         }, 400);
       },
     });
-  }, [open, repoName, refreshSummary]);
+  }, [open, repoName, refreshStatus, refreshSummary]);
   /**
    * History is the heavy tab (log, lanes, avatars, scroll position, selection).
    * Once visited it stays mounted and is hidden rather than torn down, so
@@ -762,6 +848,15 @@ export function RepoGitWorkspace({
                         <ArrowLeft size={12} aria-hidden /> Repo home
                       </Link>
                     ) : <span className="font-mono">{repoName}</span>}
+                    {summary?.currentBranch ? (
+                      <span
+                        className="repo-git-header-branch"
+                        title={`Checked out branch: ${summary.currentBranch}`}
+                      >
+                        <GitBranch size={11} aria-hidden />
+                        <span className="font-mono">{summary.currentBranch}</span>
+                      </span>
+                    ) : null}
                     <span className="repo-git-modal-path" title={repoPath}>
                       {repoPath}
                     </span>
@@ -978,18 +1073,10 @@ export function RepoGitWorkspace({
                         onHookFailure={showHookFailure}
                         onIndexLock={showIndexLock}
                         onOpenTab={setTab}
+                        onCollapse={() => setRailOpen(false)}
                         pushing={pushing}
                         onPush={() => void pushRepo()}
                       />
-                      <button
-                        type="button"
-                        className="repo-git-rail-collapse"
-                        onClick={() => setRailOpen(false)}
-                        title="Hide sidebar — branches, stashes and tags stay available via tabs"
-                        aria-expanded={railOpen}
-                      >
-                        <PanelLeftClose size={12} aria-hidden />
-                      </button>
                     </div>
                     <div
                       className="repo-git-rail-handle"
@@ -1040,6 +1127,8 @@ export function RepoGitWorkspace({
                       focusCommit={historyFocusCommit}
                       onFocusCommitConsumed={() => setHistoryFocusCommit(null)}
                       refreshToken={mutationToken}
+                      statusToken={statusToken}
+                      inWorkspace
                     />
                   </div>
                 )}
@@ -1054,6 +1143,7 @@ export function RepoGitWorkspace({
                       onHookFailure={showHookFailure}
                       onIndexLock={showIndexLock}
                       onVisibleDirtyChange={setLiveVisibleDirty}
+                      refreshToken={statusToken}
                       stacked={page && isMobile}
                       pushing={pushing}
                       onPush={pushRepo}
@@ -1195,6 +1285,18 @@ export function RepoGitWorkspace({
         </div>
       )}
       {modal}
+      {compare ? (
+        <RangeCompareModal
+          repoName={repoName}
+          open
+          onClose={() => setCompare(null)}
+          currentBranch={summary?.currentBranch}
+          base={compare.base}
+          head={compare.head}
+          pr={compare.pr}
+          title={compare.title}
+        />
+      ) : null}
       <ShortcutsOverlay
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}

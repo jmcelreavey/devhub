@@ -20,7 +20,7 @@ import { RepoLearnTutor } from "@/components/repos/RepoLearnTutor";
 import { RepoRadarSection } from "./RepoRadarSection";
 import { LabMarkdown } from "@/components/capability/LabMarkdown";
 import { REPO_LEARN_NOT_CONFIGURED_MSG, repoLearnApiPath } from "../../../../packages/shared/ui-lib/repos/learn-constants";
-import { openTerminal, opencodeCliCommand } from "@/lib/terminal-launch";
+import { openAgentHandoff } from "@/lib/agent-handoff";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { useLive } from "@/lib/hooks/use-fetch";
 import { useToast } from "@/lib/hooks/use-toast";
@@ -137,13 +137,14 @@ export function LearnContent({
     }
   }
 
-  function handoffToOpenCode() {
+  function handoffToAgent() {
     if (!context) return;
-    void copyText("opencode", context.openCodePrompt);
-    openTerminal({
+    openAgentHandoff({
       cwd: repo.path,
-      label: `OpenCode · ${repo.name}`,
-      command: opencodeCliCommand(),
+      title: `Learn · ${repo.name}`,
+      repoName: repo.name,
+      prompt: context.openCodePrompt,
+      worktree: false,
     });
   }
 
@@ -219,7 +220,12 @@ export function LearnContent({
               </button>
             </div>
             {aiError && (
-              <p className="mt-2 text-xs text-danger">{data?.message}</p>
+              <div className="mt-2 space-y-2 text-xs">
+                <p role="alert" className="text-danger">{data?.message}</p>
+                <Link href="/setup" className="text-accent underline underline-offset-2">
+                  Change AI provider
+                </Link>
+              </div>
             )}
             {artifacts?.briefMarkdown ? (
               <div className="mt-3 rounded p-3" style={{ background: "var(--bg-elevated)" }}>
@@ -243,9 +249,8 @@ export function LearnContent({
                 />
                 <PanelAction
                   icon={<TerminalSquare size={12} />}
-                  copied={copied === "opencode"}
-                  label="OpenCode handoff"
-                  onClick={handoffToOpenCode}
+                  label="Ask agent"
+                  onClick={handoffToAgent}
                 />
               </div>
             )}
@@ -396,7 +401,7 @@ function PanelAction({
 }: {
   icon: ReactNode;
   label: string;
-  copied: boolean;
+  copied?: boolean;
   onClick: () => void;
   disabled?: boolean;
 }) {

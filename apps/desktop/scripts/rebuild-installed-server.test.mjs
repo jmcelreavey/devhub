@@ -13,6 +13,7 @@ import {
   bundleRootFor,
   rebuildInstalledServer,
   replaceDirContents,
+  replaceDirectories,
   resolveServicesTarget,
   stageCoreDashboard,
 } from "./rebuild-installed-server.mjs";
@@ -59,6 +60,74 @@ test("replaceDirContents swaps children and keeps the destination directory", ()
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test("replaceDirectories keeps a successful swap when leftover cleanup hits ENOTEMPTY", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-rebuild-leftover-"));
+  const from = path.join(root, "from");
+  const to = path.join(root, "to");
+  fs.mkdirSync(from, { recursive: true });
+  fs.writeFileSync(path.join(from, "fresh.txt"), "new");
+  fs.mkdirSync(to, { recursive: true });
+  fs.writeFileSync(path.join(to, "stale.txt"), "old");
+  const attempted = [];
+  const leftovers = replaceDirectories([{ from, to }], {
+    remove(temporary) {
+      attempted.push(temporary);
+      throw Object.assign(new Error("Directory not empty"), { code: "ENOTEMPTY" });
+    },
+  });
+  assert.equal(fs.readFileSync(path.join(to, "fresh.txt"), "utf8"), "new");
+  assert.equal(fs.existsSync(path.join(to, "stale.txt")), false);
+  assert.equal(leftovers.length, 1);
+  assert.equal(leftovers[0].error.code, "ENOTEMPTY");
+  assert.deepEqual(attempted, [leftovers[0].temporary]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("rebuildInstalledServer reseals before leftover cleanup and does not abort on ENOTEMPTY", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-rebuild-reseal-"));
+  const serverTarget = path.join(root, "DevHub.app", "Contents", "Resources", "server");
+  const servicesTarget = path.join(root, "DevHub.app", "Contents", "Resources", "services");
+  fs.mkdirSync(serverTarget, { recursive: true });
+  fs.mkdirSync(servicesTarget, { recursive: true });
+  fs.writeFileSync(path.join(serverTarget, "core-server.mjs"), "stale-server");
+  fs.writeFileSync(path.join(servicesTarget, "supervisor.mjs"), "stale-supervisor");
+
+  const stagedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-rebuild-reseal-staged-"));
+  const stagedServer = path.join(stagedRoot, "server");
+  const stagedServices = path.join(stagedRoot, "services");
+  fs.mkdirSync(path.join(stagedServer, "ui", "dist"), { recursive: true });
+  fs.mkdirSync(stagedServices, { recursive: true });
+  fs.writeFileSync(path.join(stagedServer, "core-server.mjs"), "fresh-server");
+  fs.writeFileSync(path.join(stagedServer, "ui", "dist", "index.html"), "ui");
+  fs.writeFileSync(path.join(stagedServices, "supervisor.mjs"), "fresh-supervisor");
+
+  const events = [];
+  await rebuildInstalledServer({
+    serverTarget,
+    servicesTarget,
+    stagedServer,
+    stagedServices,
+    async stage() {},
+    reseal(bundle) {
+      events.push("reseal");
+      assert.equal(bundle, path.join(root, "DevHub.app"));
+    },
+    removeTemporary(temporary) {
+      events.push(`rm:${path.basename(temporary)}`);
+      throw Object.assign(new Error("Directory not empty"), { code: "ENOTEMPTY" });
+    },
+  });
+
+  assert.equal(fs.readFileSync(path.join(serverTarget, "core-server.mjs"), "utf8"), "fresh-server");
+  assert.ok(events.includes("reseal"));
+  const resealAt = events.indexOf("reseal");
+  assert.ok(events.slice(0, resealAt).some((event) => event.startsWith("rm:")), "cleanup is attempted during the swap");
+  assert.ok(events.slice(resealAt + 1).some((event) => event.startsWith("rm:")), "cleanup is retried after reseal");
+
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(stagedRoot, { recursive: true, force: true });
+});
+
 test("rebuildInstalledServer copies staged services with the core server", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-rebuild-install-"));
   const serverTarget = path.join(root, "Resources", "server");
@@ -93,9 +162,7 @@ test("rebuildInstalledServer copies staged services with the core server", async
 
   assert.equal(ready, true, "services may only stop once the replacement is ready");
   assert.equal(fs.readFileSync(path.join(serverTarget, "core-server.mjs"), "utf8"), "fresh-server");
-  const retained = fs.readdirSync(path.dirname(serverTarget)).find((name) => name.startsWith(".server-rebuild-"));
-  assert.ok(retained);
-  assert.equal(fs.readFileSync(path.join(path.dirname(serverTarget), retained, "backup", "core-server.mjs"), "utf8"), "stale-server");
+  assert.deepEqual(fs.readdirSync(path.dirname(serverTarget)).sort(), ["server", "services"]);
   assert.equal(
     fs.readFileSync(path.join(servicesTarget, "supervisor.mjs"), "utf8"),
     "fresh-supervisor",

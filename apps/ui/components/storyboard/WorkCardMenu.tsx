@@ -3,7 +3,7 @@
 import { mutate } from "swr";
 import { FileText } from "lucide-react";
 import { isTaskOwnershipBlocked } from "@shared/tasks/types.ts";
-import { TASK_NOTE_STATUSES, type TaskNoteStatus } from "@shared/task-note/meta.ts";
+import { VISIBLE_TASK_NOTE_STATUSES, type TaskNoteStatus } from "@shared/task-note/meta.ts";
 import { CardMenu, type CardMenuActions } from "@/app/storyboard/CardMenu";
 import { setCardStatus } from "@/app/storyboard/board-actions";
 import type { ContextMenuPosition } from "@/components/shell/ContextMenu";
@@ -33,5 +33,5 @@ export function WorkCardMenu({ card, open, position, onClose, config }: { config
   };
   const task = card.task ?? { id: card.taskId, text: card.title, done: card.taskDone, startDate: card.date, createdAt: card.updatedAt, rank: card.rank ?? "a0" };
   if (isTaskOwnershipBlocked(task)) return <ContextMenu open={open} position={position} onClose={onClose} groups={[{ id: "read-only", items: [{ id: "open", label: "Open note", icon: <FileText size={12} aria-hidden />, onSelect: () => detail?.openTask(card.taskId, "note") }] }]} label="Handed-off task" />;
-  return <CardMenu card={card} task={task} open={open} position={position} onClose={onClose} columns={config?.columns ?? TASK_NOTE_STATUSES} place={config?.place ?? { index: 0, count: 1 }} actions={config?.actions ?? actions} />;
+  return <CardMenu card={card} task={task} open={open} position={position} onClose={onClose} columns={config?.columns ?? VISIBLE_TASK_NOTE_STATUSES} place={config?.place ?? { index: 0, count: 1 }} actions={config?.actions ?? actions} />;
 }

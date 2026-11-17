@@ -21,7 +21,7 @@ export function pillText(link: TaskNoteLink): string {
  * A comparable form of where a link goes. GitHub PR pages (`/pull/12`, `/pull/12/files`,
  * `#discussion_r…`) are one destination; otherwise the host is case-insensitive, the
  * fragment and trailing slashes do not matter, and query order does not matter.
- * Paths stay case-sensitive. Relative hrefs (`/work?tab=tasks`) are compared as written
+ * Paths stay case-sensitive. Relative hrefs (`/work`) are compared as written
  * minus the same noise. No href: undefined.
  */
 export function destinationKey(href: string | undefined): string | undefined {

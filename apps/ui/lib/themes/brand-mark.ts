@@ -1,4 +1,5 @@
 import { runtimeThemeAssetUrl, type PublicRuntimeTheme } from "../../../../packages/shared/ui-lib/plugins/runtime-theme-contract";
+import { seasonalBrandAssetUrl } from "./seasonal-ambiance";
 
 /** Default DevHub Shift Dock mark — bump `v` when the asset changes so caches drop the old one. */
 const DEFAULT_BRAND_IMAGE = "/brand-mark-dark.svg?v=6";
@@ -51,3 +52,5 @@ export function applyLogoChoice(stored: string | null): void {
   const usePlugin = HAS_PLUGIN_BRAND && stored === LOGO_PLUGIN_SENTINEL;
   document.documentElement.setAttribute("data-logo", usePlugin ? "plugin" : "devhub");
 }
+
+export { seasonalBrandAssetUrl };

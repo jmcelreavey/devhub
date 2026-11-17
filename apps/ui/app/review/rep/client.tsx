@@ -254,18 +254,21 @@ export default function RepView({ embedded = false }: { embedded?: boolean } = {
     <div className={embedded ? undefined : "page-wrapper"}>
       <div
         className="page-header"
-        style={{ alignItems: "flex-end", marginBottom: "var(--space-8)", gap: "var(--space-4)" }}
+        style={{ alignItems: "flex-end", marginBottom: embedded ? "var(--space-4)" : "var(--space-8)", gap: "var(--space-4)" }}
       >
         <div>
-          <Link
-            href="/review"
-            className="text-xs text-text-subtle inline-flex items-center gap-1 hover:text-text transition-colors"
-          >
-            <ArrowLeft size={11} aria-hidden /> Weekly review
-          </Link>
-          <Heading className="page-title" style={{ fontFamily: "var(--font-display)" }}>
-            Daily rep
-          </Heading>
+          {/* In Work the tabs already name this page and link Weekly review next to it. */}
+          {!embedded ? <>
+            <Link
+              href="/review"
+              className="text-xs text-text-subtle inline-flex items-center gap-1 hover:text-text transition-colors"
+            >
+              <ArrowLeft size={11} aria-hidden /> Weekly review
+            </Link>
+            <Heading className="page-title" style={{ fontFamily: "var(--font-display)" }}>
+              Daily rep
+            </Heading>
+          </> : null}
           {stats && stats.streak > 0 && (
             <div className="text-xs mt-1 text-text-subtle">{stats.streak}-day streak</div>
           )}

@@ -1,3 +1,4 @@
+import { activeTaskProfile } from "../../domains/tasks/profile-request";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,8 +7,11 @@ import { readModelTiers, type ModelTierSettings } from "./model-tiers";
 import { AgentDispatchError, dispatchAgentRun, validateAgentCwd } from "../agent-runs/dispatch";
 import { isActiveAgentRunState } from "../agent-runs/run-files";
 import { cancelAgentRun, listCapacityRuns, readAgentRun } from "../agent-runs/store";
+import { enterTaskBranch, inspectTaskCheckout, leaveTaskBranch, taskBranchName, taskCheckoutBorrowBlock } from "../agent-runs/task-branch";
 import { execExternal } from "../exec-external";
-import { runGitRepoAsync } from "../git/repo-local";
+import { worktreeFingerprint } from "../workflows/fingerprint";
+import { gitFetchOriginBranch, resolveDefaultRemoteBranch, runGitRepoAsync } from "../git/repo-local";
+import { withRepoGitMutation } from "../git/mutation-queue";
 import { removeWorktreeAt } from "../repos/worktree-cleanup";
 import { parseWorktreeList } from "../../../../../packages/shared/ui-lib/repos/worktree-parsers";
 import { cancelManagedRun } from "../paseo/lifecycle";
@@ -15,11 +19,12 @@ import { getNotesDir } from "../notes/dir";
 import { jevFailingGoals, qaBugCount, qaFailureCategory, qaMadeModelDecision } from "../../../../../packages/shared/ui-lib/qa/jev-summary";
 import { artifactPath, listRuns, listScenarios } from "../qa/store";
 import { activeQaJobCount, buildTaskQaScenario, cancelQaRun, attachVerification, prepareTaskQaRun, qaErrorDetails, qaRunsWithRecovery, taskQaRequestId, type TaskQaInput, type TaskQaPreparation } from "../qa/service";
+import { activeHeavyJobCount } from "./heavy-jobs";
 import { resolveLocalGithubRepos, type ResolvedLocalRepo } from "../repos/resolution";
 import { buildAutoPlanPrompt } from "../../domains/tasks/auto-prompts";
 import { readTaskNoteMarkdown, resolveTaskNotePath } from "../../domains/tasks/implement-ready-gather";
 import { selectTaskImplementationRepo } from "../../../../../packages/shared/ui-lib/tasks/implement-repo";
-import { ensureTasksMigrated, getTasks, updateTask } from "../../domains/tasks/storage";
+import { ensureTasksMigrated, getTasks, setTaskCompletion, updateTask } from "../../domains/tasks/storage";
 import { updateTaskNoteSections } from "../../domains/tasks/task-note-sections";
 import { getStorage } from "../storage-server";
 import { readTaskNoteWithMigration } from "../../../../../packages/shared/task-note/sections.ts";
@@ -27,16 +32,18 @@ import { resolveReopenTask } from "../../domains/tasks/reopen-task";
 import { stopTaskAgentRun } from "./stop-task-work";
 import { getTaskAgentRuns, isActiveTaskAgentRunStatus } from "../../domains/tasks/task-agent-runs";
 import type { Task } from "../../../../../packages/shared/tasks/types";
-import { summariseOrchestration, type OrchestrationSummary } from "../../../../../packages/shared/ui-lib/storyboard/orchestration";
+import { canRestartFinishedAuto, type OrchestrationSummary } from "../../../../../packages/shared/ui-lib/storyboard/orchestration";
+import { batchChildSummary } from "../orchestration-batches/summary";
 import { currentOrchestrationAuthorisation, deleteOrchestration, listOrchestrations, mutateOrchestration, newOrchestration, readOrchestration, withOrchestrationMutationLock, withOrchestrationWorkLock } from "./orchestration-store";
 import type { OrchestrateAskBackInput, OrchestrateRerunInput, OrchestrateResetInput, OrchestratePlanDecisionInput, OrchestrateAnswerRepoInput, OrchestrateModeInput, OrchestrateRetryInput, OrchestrateStartInput, OrchestrateUiInput } from "./schema";
 import { columnForPhase, safeNoteStatus, decideAutoPlan, advanceAuto, newAutoState, retryAuto, retryTierAttempt, askBackAuto, rerunVerification, setUiOverride, HEAVY_JOB_LIMIT, type AutoDeps } from "./auto-mode";
 import { detectUiChange, planPaths } from "./ui-detect";
 import { LARGE_DIFF, parseNumstat, pickAutoTier, type DiffStats } from "../../../../../packages/shared/ui-lib/storyboard/auto-tiers";
 import { StoryboardError } from "./errors";
+import { updateWorkflow } from "../workflows/store";
 import { ensurePreview, leaseManagedPreviewForTask, listPreviews, stopPreview } from "./preview";
 import type { AutoState, OrchestrationCheckoutChoice, OrchestrationQuestion, OrchestrationRecord } from "../../../../../packages/shared/ui-lib/storyboard/types";
-import { autoLaunchCheckout, autoLaunchPrompt, autoTierDispatch, type AutoLaunchOptions } from "../../../../../packages/shared/ui-lib/storyboard/launch-options";
+import { applyLaunchCheckout, autoLaunchPrompt, autoTierDispatch, type AutoLaunchOptions } from "../../../../../packages/shared/ui-lib/storyboard/launch-options";
 
 /**
  * Orchestrator: Start on auto writes the orchestration record and dispatches
@@ -77,14 +84,17 @@ export interface OrchestratorDeps {
 export interface CheckoutSignals {
   dirty: boolean;
   activeRuns: number;
+  /** Why the shared checkout can't be borrowed (foreign edits, not on main), or null if it can. */
+  borrowBlocked?: string | null;
 }
 
-async function defaultInspectCheckout(cwd: string, ownRunIds: readonly string[]): Promise<CheckoutSignals> {
+async function defaultInspectCheckout(cwd: string, ownRunIds: readonly string[], taskBranch?: string): Promise<CheckoutSignals> {
   let dirty = false;
+  let borrowBlocked: string | null = null;
   try {
-    // Tracked changes only: untracked scratch files don't make a plan run unsafe.
-    const { stdout } = await execExternal("git", ["status", "--porcelain", "--untracked-files=no"], { cwd, timeoutMs: 5000, label: "git:status" });
-    dirty = stdout.trim().length > 0;
+    const inspected = await inspectTaskCheckout(cwd);
+    dirty = inspected.foreign.length > 0;
+    borrowBlocked = taskCheckoutBorrowBlock(inspected, taskBranch);
   } catch (error) {
     // Not a git checkout (or git stalled): a worktree can't be made either, so the checkout it is.
     console.warn("[storyboard-orchestrate] git status failed; treating the checkout as clean", error instanceof Error ? error.message : error);
@@ -92,7 +102,7 @@ async function defaultInspectCheckout(cwd: string, ownRunIds: readonly string[])
   const wanted = path.resolve(cwd);
   // This task's own runs don't count: after Manual, the cancelled run can still be winding down.
   const activeRuns = listCapacityRuns().filter((run) => !ownRunIds.includes(run.spec.id) && run.spec.cwd && path.resolve(run.spec.cwd) === wanted).length;
-  return { dirty, activeRuns };
+  return { dirty, activeRuns, borrowBlocked };
 }
 
 /** Never lets a note-read failure block dispatch: worst case, size falls back to the title. */
@@ -183,16 +193,45 @@ export function taskRiskReason(task: Pick<Task, "text">, noteBody?: string | nul
 }
 
 /**
- * Checkout by default (same as the Plan dialog). A worktree when the checkout
- * is dirty, another run is already working in it, or the task looks large/risky.
+ * Shared checkout by default: the repo's own checkout with one writer at a time (auto mode queues while another
+ * run works here, since its files are unknown). Work that ends in a PR takes the checkout on its own branch from
+ * latest main and hands it back on main (agent-runs/task-branch.ts). If that checkout is already dirty or not on
+ * main, an isolated worktree is used instead of waiting. Uncommitted changes are someone's work in progress and
+ * are never cleaned, stashed or reset.
  */
 export function chooseCheckoutMode(signals: CheckoutSignals, risk: string | null): { mode: "checkout" | "worktree"; reason: string } {
-  const reasons: string[] = [];
-  if (signals.dirty) reasons.push("checkout has uncommitted changes");
-  if (signals.activeRuns > 0) reasons.push(`${signals.activeRuns} other run${signals.activeRuns === 1 ? "" : "s"} active on this repo`);
-  if (risk) reasons.push(risk);
-  if (reasons.length) return { mode: "worktree", reason: reasons.join("; ") };
-  return { mode: "checkout", reason: "clean checkout, no other active run, small task" };
+  if (signals.borrowBlocked) {
+    const notes = [`isolated worktree because the main checkout isn't available (${signals.borrowBlocked})`];
+    if (risk) notes.push(risk);
+    return { mode: "worktree", reason: notes.join("; ") };
+  }
+  const notes: string[] = [];
+  if (signals.dirty) notes.push("uncommitted changes are left as they are");
+  if (signals.activeRuns > 0) notes.push(`Build waits for ${signals.activeRuns} other run${signals.activeRuns === 1 ? "" : "s"} here`);
+  if (risk) notes.push(risk);
+  return { mode: "checkout", reason: ["shared checkout", ...notes].join("; ") };
+}
+
+/** Other agent runs writing in this exact checkout. Worktree runs have their own cwd and don't count. */
+
+export function checkoutWriters(cwd: string, ownRunIds: readonly string[]): number {
+  const wanted = path.resolve(cwd);
+  return listCapacityRuns().filter((run) => !ownRunIds.includes(run.spec.id) && !run.spec.worktree && run.spec.cwd && path.resolve(run.spec.cwd) === wanted).length;
+}
+
+/**
+ * Bring the shared checkout to latest main without touching anyone's work: fast-forward only, and only when it
+ * is already on the default branch. Never stashes, resets, rebases or switches; a refusal leaves it as it is.
+ */
+export async function refreshSharedCheckout(cwd: string): Promise<string> {
+  const remoteRef = await resolveDefaultRemoteBranch(cwd);
+  if (!remoteRef) return "no remote default branch, used as it is";
+  const branch = remoteRef.replace(/^origin\//, "");
+  const head = (await runGitRepoAsync(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
+  if (head !== branch) return `on ${head || "a detached HEAD"}, not ${branch}; left there`;
+  try { await gitFetchOriginBranch(cwd, branch); } catch { return `couldn't fetch ${branch}; used as it is`; }
+  const merged = await runGitRepoAsync(cwd, ["merge", "--ff-only", "--no-overwrite-ignore", remoteRef]);
+  return merged.status === 0 ? `on latest ${branch}` : `${branch} couldn't fast-forward (local commits or edits in the way); used as it is`;
 }
 
 const defaultDeps: OrchestratorDeps = {
@@ -275,6 +314,7 @@ async function startOrchestrationOnce(
   notesDir: string,
   authorised?: () => boolean,
 ): Promise<StartResult> {
+  if (input.pushToMain && input.createPr) throw new StoryboardError("Pick one: open a PR or push straight to main.", 400);
   const task = await deps.findTask(input.taskId, input.taskDate);
   if (!task) throw new StoryboardError("That task could not be found on that day.", 404);
   if (authorised && !authorised()) throw new StoryboardError("The task profile or service authorisation changed.", 409);
@@ -282,6 +322,7 @@ async function startOrchestrationOnce(
   if (isTaskOwnershipBlocked(task)) throw new StoryboardError("This task's ownership is pending or handed off and is read-only.", 409);
   // Start on auto for a task parked on Manual is the same ask as flipping it back to Auto. Doing nothing left the button looking dead.
   const parked = readOrchestration(input.taskId, notesDir);
+  const skipPlan = input.skipPlan ?? ((input.pauseAfterPlan ?? parked?.auto?.pauseAfterPlan) === false);
   if (parked?.auto && parked.status === "paused-manual") {
     if (authorised) throw new StoryboardError("That task was switched to Manual.", 409);
     const resumed = await setOrchestrationMode({ action: "mode", taskId: input.taskId, mode: "auto", idempotencyKey: input.idempotencyKey }, context, deps, notesDir);
@@ -293,19 +334,32 @@ async function startOrchestrationOnce(
 
   // Phase A: claim the start under the lock. A second click (or another tab) sees the claim and does nothing.
   let claimed = false;
+  let startedNewCycle = false;
   const first = await mutateOrchestration(input.taskId, input.idempotencyKey, (current) => {
     if (authorised && !authorised()) throw new StoryboardError("The task profile or service authorisation changed.", 409);
-    if (current && !canRetryStart(current)) return null;
+    if (current && !canRetryStart(current) && !canRestartFinishedAuto(current.status)) return null;
+    const restarting = !!current && canRestartFinishedAuto(current.status);
     const record = current ?? newOrchestration({ taskId: task.id, taskDate: input.taskDate }, now);
-    record.auto = record.auto ?? newAutoState(context.origin, input.pauseAfterPlan, input.createPr);
+    if (restarting) {
+      const previousRuns = record.auto?.runs ?? [];
+      record.auto = { ...newAutoState(context.origin, input.pauseAfterPlan ?? record.auto?.pauseAfterPlan, input.createPr ?? record.auto?.createPr ?? false), runs: previousRuns };
+      record.terminal = null;
+      startedNewCycle = true;
+    } else {
+      record.auto = record.auto ?? newAutoState(context.origin, input.pauseAfterPlan, input.createPr);
+    }
     if (input.pauseAfterPlan !== undefined) record.auto.pauseAfterPlan = input.pauseAfterPlan;
     if (input.createPr !== undefined) record.auto.createPr = input.createPr;
-    if (input.stepOverrides !== undefined || input.instructions !== undefined || input.worktree !== undefined || input.skipPlan !== undefined) {
+    // A new cycle never inherits a direct push: it is a per-launch choice.
+    if (input.pushToMain !== undefined || startedNewCycle) record.auto.pushToMain = input.pushToMain === true;
+    if (record.auto.pushToMain) record.auto.createPr = false;
+    if (input.outputFormat !== undefined || input.stepOverrides !== undefined || input.instructions !== undefined || input.worktree !== undefined || input.skipPlan !== undefined || skipPlan || startedNewCycle) {
       record.launchOptions = { ...record.launchOptions,
+        ...(input.outputFormat !== undefined || startedNewCycle ? { outputFormat: input.outputFormat ?? "notes" } : {}),
         ...(input.stepOverrides !== undefined ? { stepOverrides: input.stepOverrides } : {}),
         ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
         ...(input.worktree !== undefined ? { worktree: input.worktree } : {}),
-        ...(input.skipPlan ? { skipPlan: true } : {}),
+        skipPlan,
       };
     }
     if (input.tiers !== undefined) record.tiers = input.tiers;
@@ -318,8 +372,8 @@ async function startOrchestrationOnce(
     }
     claimed = true;
     record.status = "starting";
-    record.executionStep = input.skipPlan ? "implement" : "plan";
-    if (input.skipPlan && record.auto) { record.auto.phase = "baseline"; record.auto.attempt = 0; }
+    record.executionStep = skipPlan ? "implement" : "plan";
+    if (skipPlan && record.auto) { record.auto.phase = "baseline"; record.auto.attempt = 0; }
     record.repo = { ...(checkout.repoName ? { name: checkout.repoName } : {}), cwd: checkout.cwd };
     record.tiers = record.tiers ?? readModelTiers(notesDir);
     delete record.lastError;
@@ -331,14 +385,14 @@ async function startOrchestrationOnce(
 
   // A replay of the same request after a lost response re-sends the same dispatch;
   // the request ID makes dispatch return the run it already started.
-  if (input.skipPlan && first.record.auto?.phase !== "plan") {
+  if (skipPlan && first.record.auto?.phase !== "plan") {
     if (claimed) {
       const executes = await advanceAuto(input.taskId, autoDeps(deps, notesDir), notesDir);
       for (const execute of executes) void execute().catch(() => console.error("[storyboard-auto] QA execution failed", { taskId: input.taskId }));
     }
     return { orchestration: readOrchestration(input.taskId, notesDir) ?? first.record, created: first.created, replayed: first.replayed, runId: null, dispatchError: null };
   }
-  const shouldDispatch = first.record.status === "starting" && first.record.runIds.length === 0 && (claimed || first.replayed);
+  const shouldDispatch = first.record.status === "starting" && (claimed || first.replayed) && (first.record.runIds.length === 0 || startedNewCycle);
   if (!shouldDispatch) {
     return { orchestration: first.record, created: first.created, replayed: first.replayed, runId: null, dispatchError: null };
   }
@@ -350,7 +404,7 @@ async function startOrchestrationOnce(
   // Phase B: record the outcome. A failed dispatch pauses; Start on auto again retries.
   const second = await recordDispatch(input.taskId, runId, choice, (current) => {
     // A concurrent replay of this start already settled it (often with a run); don't strand that run behind "paused".
-    if (current.status !== "starting" || current.runIds.length > 0) return null;
+    if (current.status !== "starting" || (current.runIds.length > 0 && !startedNewCycle)) return null;
     current.status = "paused";
     current.lastError = dispatchError ?? "The plan run did not start.";
     return current;
@@ -365,9 +419,9 @@ async function dispatchPlanRun(
   launchOptions?: AutoLaunchOptions, createPr?: boolean,
 ): Promise<{ runId: string | null; dispatchError: string | null; choice: OrchestrationCheckoutChoice }> {
   const planChoice = autoTierDispatch(tiers, "plan", undefined, launchOptions);
-  const signals = await (deps.inspectCheckout ?? defaultInspectCheckout)(cwd, ownRunIds);
+  const signals = await (deps.inspectCheckout ?? defaultInspectCheckout)(cwd, ownRunIds, taskBranchName(task));
   const noteBody = (deps.readPlanNote ?? defaultReadPlanNote)(task, taskDate);
-  const choice = autoLaunchCheckout({ ...chooseCheckoutMode(signals, taskRiskReason(task, noteBody)), decidedAt: new Date().toISOString() }, launchOptions);
+  const choice = applyLaunchCheckout({ ...chooseCheckoutMode({ ...signals, borrowBlocked: signals.borrowBlocked ?? null }, taskRiskReason(task, noteBody)), decidedAt: new Date().toISOString() }, launchOptions);
   const isolated = choice.mode === "worktree";
   let runId: string | null = null;
   let dispatchError: string | null = null;
@@ -379,11 +433,10 @@ async function dispatchPlanRun(
       ...(planChoice?.model ? { model: planChoice.model } : {}),
       ...(planChoice.effort ? { effort: planChoice.effort } : {}),
       // A worktree run must not be pointed back at the checkout it was isolated from.
-      prompt: autoLaunchPrompt(buildAutoPlanPrompt({ createPr, pauseAfterPlan, origin: context.origin, taskId: task.id, date: taskDate, ...(isolated ? { isolated } : { cwd }), repoName, jiraKey: task.jiraKey }), launchOptions),
+      prompt: autoLaunchPrompt(buildAutoPlanPrompt({ createPr, pauseAfterPlan, origin: context.origin, taskId: task.id, date: taskDate, ...(isolated ? { isolated } : { cwd }), repoName, jiraKey: task.jiraKey }), launchOptions, { origin: context.origin, taskId: task.id, date: taskDate, profile: activeTaskProfile() }),
       cwd,
       title: `Plan ${task.text}`,
       worktree: isolated,
-      prepareCheckout: launchOptions?.worktree === false && createPr !== false,
       depth: 0,
       activity: { source: "interactive", action: "plan", taskId: task.id, taskDate, ...(repoName ? { repoName } : {}) },
     }, { defer: true });
@@ -652,7 +705,7 @@ function latestRunStatus(record: OrchestrationRecord, notesDir: string) {
 }
 
 export function orchestrationSummary(record: OrchestrationRecord, notesDir = getNotesDir()): OrchestrationSummary {
-  return summariseOrchestration(record, latestRunStatus(record, notesDir));
+  return batchChildSummary(record, latestRunStatus(record, notesDir), notesDir);
 }
 
 export interface OrchestrationReconcileResult {
@@ -700,7 +753,9 @@ async function reconcileOrchestrationOnce(taskId: string, deps: OrchestratorDeps
     return { orchestration: initial };
   }
   if (initial.auto) {
-    const executes = await advanceAuto(taskId, autoDeps(deps, notesDir), notesDir);
+    const baseDeps = autoDeps(deps, notesDir);
+    const childDeps = initial.batchId ? await (await import("../orchestration-batches/child-adapter")).batchChildDeps(initial, baseDeps, notesDir) : baseDeps;
+    const executes = await advanceAuto(taskId, childDeps, notesDir);
     const orchestration = readOrchestration(taskId, notesDir) ?? initial;
     if (!executes.length) return { orchestration };
     return { orchestration, execute: async () => { for (const execute of executes) await execute(); } };
@@ -734,7 +789,7 @@ async function reconcileOrchestrationOnce(taskId: string, deps: OrchestratorDeps
     return { orchestration: await setQaOutcome(taskId, "paused", reason, notesDir) };
   }
   const qaJobs = (deps.activeQaJobs ?? activeQaJobCount)();
-  const heavyJobs = (deps.activeHeavyJobs ?? (() => listCapacityRuns().length + activeQaJobCount()))();
+  const heavyJobs = (deps.activeHeavyJobs ?? activeHeavyJobCount)();
   if (heavyJobs >= 2) return { orchestration: await setQaOutcome(taskId, "starting", QA_QUEUED_CAPACITY, notesDir) };
   if (qaJobs >= 1) return { orchestration: await setQaOutcome(taskId, "starting", QA_QUEUED_WORKSPACE, notesDir) };
 
@@ -763,12 +818,12 @@ async function reconcileOrchestrationOnce(taskId: string, deps: OrchestratorDeps
       return { orchestration: await setQaOutcome(taskId, "paused", "QA skipped: the task is read-only.", notesDir) };
     }
     const latestNote = (deps.readPlanNote ?? defaultReadPlanNote)(latestTask, claim.record.taskDate);
-    prepared = (deps.prepareTaskQa ?? prepareTaskQaRun)({
+    prepared = await (deps.prepareTaskQa ?? prepareTaskQaRun)({
       task: latestTask, noteMarkdown: latestNote, targetUrl: preview.url, sourceRunId: sourceRun.runId,
     }, notesDir);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    if (/QA run is already active|QA runner already owns this workspace/i.test(message)) {
+    if (/QA run is already active|QA runner already owns this workspace|shared heavy-job pool|Batch worker\/check capacity/i.test(message)) {
       return { orchestration: await setQaOutcome(taskId, "starting", QA_QUEUED_WORKSPACE, notesDir) };
     }
     stopPreview(taskId);
@@ -838,6 +893,96 @@ async function changedFiles(work: NonNullable<AutoState["work"]>): Promise<strin
   }
 }
 
+/**
+ * Changes the PR step couldn't publish. Tracked edits always count. Untracked files count only while nothing is
+ * committed since the base, so a stray screenshot next to committed work doesn't hold up the PR.
+ */
+async function uncommittedFiles(work: NonNullable<AutoState["work"]>): Promise<string[] | null> {
+  const cwd = work.worktree?.path ?? work.cwd;
+  try {
+    const [status, head] = await Promise.all([
+      execExternal("git", ["status", "--porcelain=v1", "--untracked-files=all"], { cwd, timeoutMs: 5000, label: "git:status-uncommitted" }),
+      execExternal("git", ["rev-parse", "HEAD"], { cwd, timeoutMs: 5000, label: "git:head" }),
+    ]);
+    const entries = status.stdout.split("\n").filter((line) => line.length > 3);
+    const tracked = entries.filter((line) => !line.startsWith("??")).map((line) => line.slice(3));
+    if (tracked.length) return tracked;
+    const nothingCommitted = Boolean(work.baseSha) && head.stdout.trim() === work.baseSha;
+    return nothingCommitted ? entries.map((line) => line.slice(3)) : [];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A moved default branch is rebased locally, then handed back for fresh verification before any push.
+ * Hold the repository lease throughout so other dashboard Git operations cannot interleave with recovery.
+ */
+export async function publishWorkToDefaultBranch(work: NonNullable<AutoState["work"]>, task: Pick<Task, "text">): ReturnType<NonNullable<AutoDeps["publishToDefault"]>> {
+  const cwd = work.worktree?.path ?? work.cwd;
+  return withRepoGitMutation(cwd, async () => {
+    const git = (args: string[]) => runGitRepoAsync(cwd, args);
+    const failed = (step: string, result: { stderr: string; stdout: string }) => `${step}: ${(result.stderr || result.stdout).trim().slice(0, 600) || "git failed"}`;
+    const gitDir = await git(["rev-parse", "--absolute-git-dir"]);
+    if (gitDir.status !== 0) return failed("Couldn't read the checkout", gitDir);
+    const operation = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].find((name) => fs.existsSync(path.join(gitDir.stdout.trim(), name)));
+    if (operation) return "Another Git operation is in progress. Finish it before publishing; nothing was changed.";
+    const files = await changedFiles(work);
+    if (files === null) return "Couldn't read what this task changed, so nothing was pushed.";
+    const remoteRef = await resolveDefaultRemoteBranch(cwd);
+    if (!remoteRef) return "This repo has no remote default branch to push to.";
+    const branch = remoteRef.replace(/^origin\//, "");
+
+    if (files.length) {
+      const added = await git(["add", "-A", "--", ...files]);
+      if (added.status !== 0) return failed("Couldn't stage the task's files", added);
+    }
+    const staged = await git(["diff", "--cached", "--quiet"]);
+    if (staged.status === 1) {
+      const subject = task.text.replace(/\s+/g, " ").trim();
+      const committed = await git(["commit", "-m", `feat: ${subject.charAt(0).toLowerCase()}${subject.slice(1)}`.slice(0, 120)]);
+      if (committed.status !== 0) return failed("Couldn't commit the task's files", committed);
+    } else if (staged.status !== 0) return failed("Couldn't read the staged changes", staged);
+    const clean = await git(["status", "--porcelain"]);
+    if (clean.status !== 0) return failed("Couldn't check the working tree", clean);
+    if (clean.stdout.trim()) return "The checkout changed during publication. Local work is preserved; nothing was pushed.";
+
+    let previousPush: Awaited<ReturnType<typeof git>> | undefined;
+    let previousTip: string | undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { await gitFetchOriginBranch(cwd, branch); }
+      catch (error) { return `Couldn't fetch ${branch}: ${error instanceof Error ? error.message : String(error)}`; }
+      const remoteHead = await git(["rev-parse", "--verify", remoteRef]);
+      if (remoteHead.status !== 0) return failed(`Couldn't read ${remoteRef}`, remoteHead);
+      const tip = remoteHead.stdout.trim();
+      if (previousPush && tip === previousTip) return failed(`Couldn't push to ${branch}`, previousPush);
+      const ancestor = await git(["merge-base", "--is-ancestor", tip, "HEAD"]);
+      if (ancestor.status !== 0 && ancestor.status !== 1) return failed(`Couldn't compare with ${remoteRef}`, ancestor);
+      if (ancestor.status === 1) {
+        if (!work.baseSha) return `${branch} moved, but this task has no recorded base for a safe rebase. Local work is preserved; nothing was pushed.`;
+        const base = await git(["merge-base", "--is-ancestor", work.baseSha, tip]);
+        if (base.status !== 0) return `The remote history changed or the task base is unavailable. Local work is preserved; nothing was pushed.`;
+        const rebased = await git(["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "-c", "rerere.enabled=false", "rebase", "--no-fork-point", tip]);
+        if (rebased.status !== 0) {
+          const aborted = await git(["rebase", "--abort"]);
+          if (aborted.status !== 0 && ["rebase-merge", "rebase-apply"].some((name) => fs.existsSync(path.join(gitDir.stdout.trim(), name)))) return failed("Rebase failed and couldn't be aborted; resolve it in the checkout", aborted);
+          return failed("Couldn't rebase onto the updated default branch (possible conflicts). The local commit is preserved; nothing was pushed", rebased);
+        }
+        return { rebasedOnto: tip };
+      }
+      // A crash after rebase but before saving the new base must still invalidate the old checks.
+      const head = await git(["rev-parse", "HEAD"]);
+      if (head.status !== 0) return failed("Couldn't read the task commit", head);
+      if (work.baseSha && work.baseSha !== tip && head.stdout.trim() !== tip) return { rebasedOnto: tip };
+      const pushed = await git(["push", "origin", `HEAD:refs/heads/${branch}`]);
+      if (pushed.status === 0) return null;
+      previousPush = pushed;
+      previousTip = tip;
+    }
+    return failed(`Couldn't push to ${branch}`, previousPush!);
+  });
+}
+
 function readNoteView(task: Task, taskDate: string): ReturnType<AutoDeps["noteView"]> {
   const notePath = resolveTaskNotePath(task, taskDate);
   try {
@@ -852,7 +997,7 @@ function readNoteView(task: Task, taskDate: string): ReturnType<AutoDeps["noteVi
 
 /** The real implementations behind auto mode, with any test overrides from `deps`. */
 export function autoDeps(deps: OrchestratorDeps, notesDir: string): AutoDeps {
-  const heavy = deps.activeHeavyJobs ?? (() => listCapacityRuns().length + activeQaJobCount());
+  const heavy = deps.activeHeavyJobs ?? activeHeavyJobCount;
   return {
     dispatch: (input, options) => {
       const canStart = currentOrchestrationAuthorisation();
@@ -877,12 +1022,29 @@ export function autoDeps(deps: OrchestratorDeps, notesDir: string): AutoDeps {
     },
     activeHeavyJobs: heavy,
     activeQaJobs: deps.activeQaJobs ?? activeQaJobCount,
-    setNoteStatus: async (task, taskDate, status) => { await updateTaskNoteSections({ taskId: task.id, date: taskDate }, { op: "set_status", status }); },
-    chooseCheckout: async (task, taskDate, cwd, ownRunIds) => {
-      const signals = await (deps.inspectCheckout ?? defaultInspectCheckout)(cwd, ownRunIds);
-      const noteBody = (deps.readPlanNote ?? defaultReadPlanNote)(task, taskDate);
-      return { ...chooseCheckoutMode(signals, taskRiskReason(task, noteBody)), decidedAt: new Date().toISOString() };
+    setNoteStatus: async (task, taskDate, status) => {
+      await updateTaskNoteSections({ taskId: task.id, date: taskDate }, { op: "set_status", status });
+      if (status !== "done") return;
+      await updateWorkflow(task.id, undefined, (state) => {
+        if (state.status === "complete") return;
+        state.status = "complete";
+        return "Task completed without a PR";
+      }, notesDir);
+      if (!await setTaskCompletion(task.id, true, taskDate)) throw new Error("The task no longer exists.");
     },
+    chooseCheckout: async (task, taskDate, cwd, ownRunIds) => {
+      const signals = await (deps.inspectCheckout ?? defaultInspectCheckout)(cwd, ownRunIds, taskBranchName(task));
+      const noteBody = (deps.readPlanNote ?? defaultReadPlanNote)(task, taskDate);
+      const borrowBlocked = signals.borrowBlocked ?? null;
+      return { ...chooseCheckoutMode({ ...signals, borrowBlocked }, taskRiskReason(task, noteBody)), decidedAt: new Date().toISOString() };
+    },
+    checkoutWriters,
+    refreshCheckout: refreshSharedCheckout,
+    enterBranch: async (record, task) => {
+      if (!record.repo?.cwd) throw new Error("No checkout to run in.");
+      return enterTaskBranch(record.repo.cwd, taskBranchName(task));
+    },
+    leaveBranch: async (record, task) => record.repo?.cwd ? leaveTaskBranch(record.repo.cwd, taskBranchName(task)) : null,
     cancelRun: (runId) => cancelQuietly(runId, deps),
     detectUi: async ({ markdown, work }) => detectUiChange({ changedFiles: work ? await changedFiles(work) : null, planPaths: planPaths(markdown) }),
     pickTier: async ({ record, phase, work }) => {
@@ -897,9 +1059,19 @@ export function autoDeps(deps: OrchestratorDeps, notesDir: string): AutoDeps {
     cleanupWork: async (taskId) => {
       const { cleanupFinishedAutoWork } = await import("./cleanup-work");
       try { await cleanupFinishedAutoWork(taskId, notesDir); }
-      catch (error) { console.warn("[storyboard-cleanup] kept checkout; scheduled cleanup will retry", error); }
+      catch (error) { console.warn("[storyboard-cleanup] kept the worktree (flagged on the task); the startup sweep and worktree_cleanup retry", error); }
+    },
+    transitionJira: async (key, stage) => {
+      const { applyJiraStageTransition } = await import("../jira/stage-transition");
+      await applyJiraStageTransition(key, stage);
     },
     workChanged: async (work) => { const files = await changedFiles(work); return files ? files.length > 0 : null; },
+    uncommittedFiles,
+    workFingerprint: async (work) => {
+      try { return await worktreeFingerprint(work.worktree?.path ?? work.cwd); } catch { return null; }
+    },
+    runConversation: (runId) => readAgentRun(runId)?.status.conversationId,
+    publishToDefault: (work, task) => publishWorkToDefaultBranch(work, task),
     restoreWork: async (work) => {
       const treePath = work.worktree?.path ?? work.cwd;
       if (fs.existsSync(treePath)) return "present";
@@ -1093,7 +1265,7 @@ async function runPrePrQa(input: OrchestrateRerunInput, deps: OrchestratorDeps, 
         if (!await stillCurrent()) throw new StoryboardError("The task or its checkout changed before QA started.", 409);
         const latestTask = await deps.findTask(input.taskId, record.taskDate);
         if (!latestTask) throw new StoryboardError("That task is not in the active profile.", 404);
-        prepared = runtime.prepareTaskQa({ task: latestTask, noteMarkdown: runtime.noteView(latestTask, record.taskDate).markdown, targetUrl: target.url!, sourceRunId, shouldContinue: stillCurrent }, notesDir);
+        prepared = await runtime.prepareTaskQa({ task: latestTask, noteMarkdown: runtime.noteView(latestTask, record.taskDate).markdown, targetUrl: target.url!, sourceRunId, shouldContinue: stillCurrent }, notesDir);
         if (prepared.skipped) throw new StoryboardError(prepared.reason, 409);
         if (!prepared.execute) return { orchestration: getOrchestration(input.taskId, notesDir) };
         const mutation = await mutateOrchestration(input.taskId, null, (current) => {
@@ -1109,7 +1281,7 @@ async function runPrePrQa(input: OrchestrateRerunInput, deps: OrchestratorDeps, 
     } catch (error) {
       if (prepared && !prepared.skipped && prepared.execute) {
         cancelQaRun(prepared.run.id);
-        try { await prepared.execute(); } catch (cleanupError) { cleanup(); throw new AggregateError([error, cleanupError], "QA could not start or clean up its reservation."); }
+        try { await prepared.execute(); } catch (cleanupError) { cleanup(); throw new AggregateError([error, cleanupError], "QA could not start or clean up its reservation.", { cause: cleanupError }); }
       }
       cleanup();
       throw error;
@@ -1128,6 +1300,10 @@ export async function rerunOrchestrationStep(input: OrchestrateRerunInput, deps:
     const requestId = taskQaRequestId(input.taskId, prePrQaSource(record, input.idempotencyKey));
     if (listRuns(notesDir).some((run) => run.taskId === input.taskId && run.requestId === requestId)) return { orchestration: record };
     if (record.auto.phase === "draft-pr") return runPrePrQa(input, deps, notesDir);
+  }
+  // A closed-out batch member has no claim left to run under; reopening it only strands the task on "On auto".
+  if (record.batchId && (await import("../orchestration-batches/child-adapter")).batchClosedOutChild(record)) {
+    throw new StoryboardError("The batch that ran this task has finished, so its review and QA can't re-run. Start a new run to verify it again.", 409);
   }
   await rerunVerification(input.taskId, input.step, input.idempotencyKey, notesDir);
   return reconcileOrchestration(input.taskId, deps, notesDir);

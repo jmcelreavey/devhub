@@ -67,6 +67,7 @@ import { shareGitShowPatch } from "./shareGitPatch";
 import {
 CHECKOUT_AUTOSTASH,
 fetchGitJson,
+type GitMutationScope,
 gitFailureMessage,
 postGitAction,
 repoApi,
@@ -154,6 +155,9 @@ interface LogPayload {
   aheadOfMain?: string[];
 }
 
+/** Last log and branches per repo and query, so a revisit paints before the network answers. */
+const historyCache = new Map<string, { log: LogPayload; branches: BranchesPayload | null }>();
+
 export function HistoryPanel({
   repoName,
   repoPath,
@@ -171,10 +175,12 @@ export function HistoryPanel({
   collapsed = false,
   defaultScope = "all",
   refreshToken = 0,
+  statusToken = 0,
+  inWorkspace = false,
 }: {
   repoName: string;
   repoPath: string;
-  onMutate: () => void;
+  onMutate: (scope?: GitMutationScope) => void;
   /** Shared with the other tabs so a sync conflict lands in the same place. */
   onConflict?: (c: StashConflictPayload) => Promise<void>;
   onHookFailure?: (f: GitHookFailurePayload) => void;
@@ -198,6 +204,10 @@ export function HistoryPanel({
   defaultScope?: "all" | "current";
   /** Changes when something outside this panel mutated the repo — reload quietly. */
   refreshToken?: number;
+  /** Bumped when the working tree may have changed; forwarded to the WIP file lists. */
+  statusToken?: number;
+  /** Rendered inside RepoGitWorkspace where header already owns Fetch/Pull/Push. */
+  inWorkspace?: boolean;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -325,7 +335,6 @@ export function HistoryPanel({
     setGraphCols({ ...graphCols, [key]: !(graphCols[key] ?? true) });
   }
   const stackHistory = useMediaQuery("(max-width: 900px)");
-  const stackDetail = useMediaQuery("(max-width: 720px)");
 
   /**
    * The repo's whole contributor list, not the authors of the loaded page.
@@ -392,11 +401,7 @@ export function HistoryPanel({
         setUnpushedHashes(next);
         return;
       }
-      const [logJson, branchJson] = await Promise.all([
-        fetchGitJson<LogPayload>(repoApi(repoName, logQuery())),
-        fetchGitJson<BranchesPayload>(repoApi(repoName, "/branches")).catch(() => null),
-      ]);
-      if (generation !== historyGeneration.current) return;
+      const apply = (logJson: LogPayload, branchJson: BranchesPayload | null) => {
       setCommits(logJson.commits ?? []);
       setHasMore(Boolean(logJson.hasMore));
       setNextTips(logJson.nextTips ?? []);
@@ -431,6 +436,24 @@ export function HistoryPanel({
         setRemoteNames((branchJson.remotes ?? []).map((r) => r.name));
         setLocalBranchNames(new Set((branchJson.branches ?? []).map((b) => b.name)));
       }
+      };
+      // Show the graph this repo had last time straight away; the fresh log
+      // replaces it when it lands. Switching repos used to mean a skeleton.
+      const cacheKey = `${repoName}:${logQuery()}`;
+      const remembered = historyCache.get(cacheKey);
+      if (remembered) {
+        apply(remembered.log, remembered.branches);
+        setLoading(false);
+      }
+      const [logJson, branchJson] = await Promise.all([
+        fetchGitJson<LogPayload>(repoApi(repoName, logQuery())),
+        fetchGitJson<BranchesPayload>(repoApi(repoName, "/branches")).catch(() => null),
+      ]);
+      if (generation !== historyGeneration.current) return;
+      historyCache.delete(cacheKey);
+      historyCache.set(cacheKey, { log: logJson, branches: branchJson });
+      if (historyCache.size > 24) historyCache.delete(historyCache.keys().next().value!);
+      apply(logJson, branchJson);
     } catch (err) {
       if (generation === historyGeneration.current) {
         toast.error(err instanceof Error ? err.message : "History failed");
@@ -1282,33 +1305,48 @@ export function HistoryPanel({
     detailForSelection?.isHead !== true &&
     detailForSelection?.isAncestorOfHead === false;
 
+  const showRelationStrip = Boolean(
+    relation?.mainBranch &&
+      (!inWorkspace ||
+        !relation.onMain ||
+        Boolean(openPr) ||
+        Boolean(relation.currentBranch.match(/([A-Z][A-Z0-9]{1,9}-\d+)/)) ||
+        (relation.aheadUpstream > 0 && relation.behindUpstream > 0)),
+  );
+
   return (
     <div className="repo-git-history">
       <div className="repo-git-changes-toolbar">
-        <button type="button" className="btn btn-ghost" onClick={() => void refresh()}>
-          <RefreshCw size={11} className={loading ? "animate-spin" : undefined} /> Refresh
-        </button>
-        <button type="button" className="btn btn-ghost" disabled={acting !== null} onClick={() => void undo()}>
-          {acting === "undo" ? <RefreshCw size={11} className="animate-spin" /> : <RotateCcw size={11} />}
-          Undo last commit
-        </button>
-        {relation && !relation.onMain ? (
-          <RangeCompareButton onClick={() => setComparing(true)} />
-        ) : null}
-        {unpushedHashes.size > 0 && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            data-active={unpushedOnly || undefined}
-            aria-pressed={unpushedOnly}
-            onClick={() => setUnpushedOnly((v) => !v)}
-            title={unpushedOnly ? "Show all commits" : "Show only unpushed commits"}
+        <label className="repo-git-filter repo-git-filter-search">
+          <Search size={12} aria-hidden />
+          <span className="sr-only">Search commits</span>
+          <input
+            ref={searchInputRef}
+            className="input repo-git-filter-input"
+            type="search"
+            placeholder="Search all history or paste a hash…  ( / )"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            aria-label="Search commits"
+          />
+        </label>
+        <label className="repo-git-filter">
+          <span className="sr-only">Author</span>
+          <select
+            className="input repo-git-filter-select"
+            value={authorKey}
+            onChange={(e) => setAuthorKey(e.target.value)}
+            aria-label="Filter by author"
           >
-            <Upload size={11} />
-            {unpushedOnly ? "Unpushed only" : "Unpushed"}
-          </button>
-        )}
-        <div className="repo-git-spacer" />
+            <option value="">All authors</option>
+            {people.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.displayName}
+                {p.emails.length > 1 ? ` (${p.emails.length} addresses)` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
         {/*
           Scope toggle. The walk covers every ref by default, which is what makes
           side branches visible at all; a repo with hundreds of refs can want the
@@ -1376,36 +1414,29 @@ export function HistoryPanel({
             </div>
           )}
         </div>
-        <label className="repo-git-filter">
-          <span className="sr-only">Author</span>
-          <select
-            className="input repo-git-filter-select"
-            value={authorKey}
-            onChange={(e) => setAuthorKey(e.target.value)}
-            aria-label="Filter by author"
+        {unpushedHashes.size > 0 && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-active={unpushedOnly || undefined}
+            aria-pressed={unpushedOnly}
+            onClick={() => setUnpushedOnly((v) => !v)}
+            title={unpushedOnly ? "Show all commits" : "Show only unpushed commits"}
           >
-            <option value="">All authors</option>
-            {people.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.displayName}
-                {p.emails.length > 1 ? ` (${p.emails.length} addresses)` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="repo-git-filter repo-git-filter-search">
-          <Search size={12} aria-hidden />
-          <span className="sr-only">Search commits</span>
-          <input
-            ref={searchInputRef}
-            className="input repo-git-filter-input"
-            type="search"
-            placeholder="Search all history or paste a hash…  ( / )"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Search commits"
-          />
-        </label>
+            <Upload size={11} />
+            {unpushedOnly ? "Unpushed only" : "Unpushed"}
+          </button>
+        )}
+        {relation && !relation.onMain ? (
+          <RangeCompareButton onClick={() => setComparing(true)} />
+        ) : null}
+        <button type="button" className="btn btn-ghost" disabled={acting !== null} onClick={() => void undo()}>
+          {acting === "undo" ? <RefreshCw size={11} className="animate-spin" /> : <RotateCcw size={11} />}
+          Undo last commit
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={() => void refresh()}>
+          <RefreshCw size={11} className={loading ? "animate-spin" : undefined} /> Refresh
+        </button>
       </div>
       {hasFilters && (
         <div className="repo-git-filter-meta">
@@ -1435,7 +1466,7 @@ export function HistoryPanel({
           </button>
         </div>
       )}
-      {relation?.mainBranch ? (
+      {showRelationStrip && relation ? (
         <BranchRelationStrip
           relation={relation}
           repoName={repoName}
@@ -1443,6 +1474,7 @@ export function HistoryPanel({
           pushing={pushing}
           unpushedCount={unpushedHashes.size}
           openPr={openPr}
+          inWorkspace={inWorkspace}
           onFetch={() => void incoming("fetch")}
           onPull={() => void incoming("pull")}
           onPullRebase={() => void incoming("pull-rebase")}
@@ -1530,16 +1562,19 @@ export function HistoryPanel({
                 <ChangesPanel
                   repoName={repoName}
                   repoPath={repoPath}
-                  onMutate={() => {
-                    onMutate();
-                    // A commit made here has to appear in the graph beside it.
-                    void refresh();
+                  onMutate={(scope) => {
+                    onMutate(scope);
+                    // A commit made here has to appear in the graph beside it;
+                    // staging does not change the graph.
+                    if (scope !== "index") void refresh();
                   }}
+                  refreshToken={statusToken}
                   onConflict={onConflict}
                   onHookFailure={onHookFailure}
                   pushing={pushing}
                   onPush={async () => onPush?.()}
                   stacked
+                  embedded
                 />
               </div>
             ) : !selected ? (
@@ -1641,7 +1676,7 @@ export function HistoryPanel({
                     <CommitAvatar
                       author={detailIdentity?.displayName || detailForSelection.author}
                       email={detailForSelection.authorEmail}
-                      size={56}
+                      size={32}
                       enlargeable
                       resolvedUrl={detailIdentity?.avatarUrl ?? undefined}
                       title={
@@ -1658,7 +1693,7 @@ export function HistoryPanel({
                   onPrimaryFrChange={setFilesFr}
                   minPrimaryFr={0.18}
                   maxPrimaryFr={0.55}
-                  stacked={stackDetail}
+                  stacked
                   handleLabel="Resize file list and diff"
                   primary={
                     <div className="repo-git-commit-files">
@@ -1860,6 +1895,7 @@ function BranchRelationStrip({
   pushing,
   unpushedCount,
   openPr,
+  inWorkspace = false,
   onFetch,
   onPull,
   onPullRebase,
@@ -1875,6 +1911,8 @@ function BranchRelationStrip({
   unpushedCount: number;
   /** Open PR for this branch (lazy, best-effort). Null = no gh or no PR. */
   openPr?: { number: number; title: string; url: string; checks: string } | null;
+  /** When inside RepoGitWorkspace, header already renders Fetch/Pull/Push. */
+  inWorkspace?: boolean;
   onFetch: () => void;
   onPull: () => void;
   onPullRebase: () => void;
@@ -2077,51 +2115,55 @@ function BranchRelationStrip({
             fetched {fetchAgeLabel}
           </span>
         )}
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={acting !== null}
-          onClick={onFetch}
-          title="git fetch --all --prune — updates remote refs, leaves the working tree alone"
-        >
-          {acting === "fetch" ? (
-            <RefreshCw size={11} className="animate-spin" aria-hidden />
-          ) : (
-            <Download size={11} aria-hidden />
-          )}
-          Fetch
-        </button>
+        {!inWorkspace && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={acting !== null}
+            onClick={onFetch}
+            title="git fetch --all --prune — updates remote refs, leaves the working tree alone"
+          >
+            {acting === "fetch" ? (
+              <RefreshCw size={11} className="animate-spin" aria-hidden />
+            ) : (
+              <Download size={11} aria-hidden />
+            )}
+            Fetch
+          </button>
+        )}
         {relation.upstream ? (
           <>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              data-active={relation.behindUpstream > 0 && relation.aheadUpstream === 0 || undefined}
-              disabled={
-                acting !== null ||
-                relation.behindUpstream === 0 ||
-                (relation.aheadUpstream > 0 && relation.behindUpstream > 0)
-              }
-              onClick={onPull}
-              title={
-                relation.aheadUpstream > 0 && relation.behindUpstream > 0
-                  ? `Diverged from ${relation.upstream} — fast-forward pull will fail. Use rebase or merge.`
-                  : relation.behindUpstream > 0
-                    ? `git pull --ff-only — bring in ${relation.behindUpstream} commit${
-                        relation.behindUpstream === 1 ? "" : "s"
-                      } from ${relation.upstream}`
-                    : `Up to date with ${relation.upstream}`
-              }
-            >
-              {acting === "pull" ? (
-                <RefreshCw size={11} className="animate-spin" aria-hidden />
-              ) : (
-                <CornerDownLeft size={11} aria-hidden />
-              )}
-              {relation.behindUpstream > 0 && relation.aheadUpstream === 0
-                ? `Pull ${relation.behindUpstream}`
-                : "Pull"}
-            </button>
+            {!inWorkspace && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                data-active={relation.behindUpstream > 0 && relation.aheadUpstream === 0 || undefined}
+                disabled={
+                  acting !== null ||
+                  relation.behindUpstream === 0 ||
+                  (relation.aheadUpstream > 0 && relation.behindUpstream > 0)
+                }
+                onClick={onPull}
+                title={
+                  relation.aheadUpstream > 0 && relation.behindUpstream > 0
+                    ? `Diverged from ${relation.upstream} — fast-forward pull will fail. Use rebase or merge.`
+                    : relation.behindUpstream > 0
+                      ? `git pull --ff-only — bring in ${relation.behindUpstream} commit${
+                          relation.behindUpstream === 1 ? "" : "s"
+                        } from ${relation.upstream}`
+                      : `Up to date with ${relation.upstream}`
+                }
+              >
+                {acting === "pull" ? (
+                  <RefreshCw size={11} className="animate-spin" aria-hidden />
+                ) : (
+                  <CornerDownLeft size={11} aria-hidden />
+                )}
+                {relation.behindUpstream > 0 && relation.aheadUpstream === 0
+                  ? `Pull ${relation.behindUpstream}`
+                  : "Pull"}
+              </button>
+            )}
             {relation.aheadUpstream > 0 && relation.behindUpstream > 0 ? (
               <>
                 <button
@@ -2160,7 +2202,8 @@ function BranchRelationStrip({
         ) : null}
         {/* Push and Sync used to be reachable only from the Branches tab, so the
             screen showing "11 ahead of main" offered no way to act on it. */}
-        {onPush &&
+        {!inWorkspace &&
+        onPush &&
         !(relation.aheadUpstream > 0 && relation.behindUpstream > 0) &&
         (unpushedCount > 0 || relation.aheadUpstream > 0 || pushing) ? (
           <button

@@ -1,0 +1,136 @@
+{
+  "generator": "SpriteForge",
+  "provider": "xai",
+  "model": "grok-imagine-image-2.0",
+  "costUsd": 0.12,
+  "sceneAsset": "love-letters-scene-6e52cb",
+  "markAsset": "love-letters-mark-f91bcb",
+  "animatedAsset": "love-letters-scene-ambient-2267e6",
+  "sceneRequest": {
+    "kind": "scenery",
+    "prompt": "One charming miniature antique writing desk as an isolated Valentine vignette. A small curved walnut desk, a large cream envelope sealed with a cranberry heart-shaped wax seal, a feather quill in a tiny ink pot, one blush rose in a short vase, and a short ivory candle in a brass holder at the right. The candle has a visible dark unlit wick and NO flame, so its flame can be animated separately. Soft rose, burgundy, warm paper and aged brass, handcrafted romantic storybook detail, no writing on the paper, no readable text, no chair or surrounding room. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Intended for a 160 pixel desktop sidebar scene. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "three_quarter",
+    "size": [
+      160,
+      160
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "Love Letters scene",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#23151b",
+      "#492c38",
+      "#754556",
+      "#a46175",
+      "#d297a5",
+      "#efd2d6",
+      "#fbf0eb",
+      "#fff9f1",
+      "#653343",
+      "#a54860",
+      "#d97383",
+      "#6b563b",
+      "#a98452",
+      "#d6bb85",
+      "#58735b",
+      "#9ab18d"
+    ]
+  },
+  "markRequest": {
+    "kind": "prop",
+    "prompt": "A single warm cream envelope with a large cranberry heart-shaped wax seal and a tiny blush rose tucked into its upper corner. A distinctive Valentine's app emblem with bold chunky forms, no writing or letters. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Must remain readable at 32 pixels: very few large simple shapes. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "side",
+    "size": [
+      96,
+      96
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "Love Letters mark",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#23151b",
+      "#492c38",
+      "#754556",
+      "#a46175",
+      "#d297a5",
+      "#efd2d6",
+      "#fbf0eb",
+      "#fff9f1",
+      "#653343",
+      "#a54860",
+      "#d97383",
+      "#6b563b",
+      "#a98452",
+      "#d6bb85",
+      "#58735b",
+      "#9ab18d"
+    ]
+  },
+  "animationRequest": {
+    "base_id": "love-letters-scene-6e52cb",
+    "name": "Love Letters scene ambient",
+    "mode": "procedural",
+    "provider": "xai",
+    "frames": 24,
+    "hold_ticks": 8,
+    "effects": [
+      {
+        "type": "fire",
+        "emitter": [
+          135,
+          42
+        ],
+        "width": 3,
+        "height": 6
+      }
+    ],
+    "palette": [
+      "#23151B",
+      "#492C38",
+      "#754556",
+      "#A46175",
+      "#D297A5",
+      "#EFD2D6",
+      "#FBF0EB",
+      "#FFF9F1",
+      "#653343",
+      "#A54860",
+      "#D97383",
+      "#6B563B",
+      "#A98452",
+      "#D6BB85",
+      "#58735B",
+      "#9AB18D",
+      "#834A2D",
+      "#E4CAA4",
+      "#5F3824",
+      "#966139"
+    ]
+  },
+  "frameSize": [
+    192,
+    192
+  ],
+  "frameCount": 24,
+  "durationMs": 3192,
+  "loopScore": 100,
+  "stripRepeatsFirstFrame": true,
+  "export": {
+    "baseOffset": [
+      16,
+      16
+    ],
+    "pointerSize": [
+      32,
+      32
+    ],
+    "pointerHotspot": [
+      16,
+      16
+    ]
+  }
+}

@@ -19,7 +19,9 @@ function isManaged(name: string): boolean {
   }
 }
 
-async function enabledNow(name: string): Promise<boolean> {
+export function pluginOriginSyncable(origin: string): boolean {
+  if (!origin.startsWith("plugin:")) return true;
+  const name = origin.slice("plugin:".length);
   // A general sync has no reviewed target plan. Managed copies are changed
   // only through Plugins; otherwise it would overwrite edits and add targets
   // absent from the installation receipt.
@@ -52,7 +54,7 @@ export function pluginOriginGuard(): (origin: string) => Promise<boolean> {
     if (!origin.startsWith("plugin:")) return Promise.resolve(true);
     let verdict = verdicts.get(origin);
     if (!verdict) {
-      verdict = enabledNow(origin.slice("plugin:".length));
+      verdict = Promise.resolve(pluginOriginSyncable(origin));
       verdicts.set(origin, verdict);
     }
     return verdict;

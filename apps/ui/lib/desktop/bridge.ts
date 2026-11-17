@@ -1,5 +1,7 @@
 "use client";
 
+import type { DesktopIconKind } from "./app-icon";
+
 /**
  * The one place the dashboard talks to the Tauri shell.
  *
@@ -149,7 +151,8 @@ export async function notifyPermission(): Promise<NotifyPermission> {
       const granted = await api.core.invoke<boolean | null>("plugin:notification|is_permission_granted");
       // null means "not asked yet" — the plugin's own way of saying default.
       return granted === null ? "default" : granted ? "granted" : "denied";
-    } catch {
+    } catch (error) {
+      console.warn("[notifications] Native permission check failed", error);
       return "unsupported";
     }
   }
@@ -164,7 +167,8 @@ export async function requestNotifyPermission(): Promise<NotifyPermission> {
     try {
       const result = await api.core.invoke<string>("plugin:notification|request_permission");
       return result === "granted" ? "granted" : "denied";
-    } catch {
+    } catch (error) {
+      console.warn("[notifications] Native permission request failed", error);
       return "unsupported";
     }
   }
@@ -182,16 +186,16 @@ export async function notify(title: string, body?: string): Promise<void> {
   if (api) {
     try {
       await api.core.invoke("plugin:notification|notify", { options: { title, body } });
-    } catch {
-      /* notification failures are never fatal */
+    } catch (error) {
+      console.warn("[notifications] Native notification delivery failed", error);
     }
     return;
   }
   if (typeof Notification === "undefined") return;
   try {
     new Notification(title, { body });
-  } catch {
-    /* notification failures are never fatal */
+  } catch (error) {
+    console.warn("[notifications] Browser notification delivery failed", error);
   }
 }
 
@@ -248,9 +252,9 @@ export async function openLogs(): Promise<void> {
   }
 }
 
-/** Swap the running window / Dock icon. No-op in a browser. */
+/** Swap the running window, Dock and tray icons. No-op in a browser. */
 export async function setDesktopIcon(
-  kind: "default" | "plugin" | "halloween",
+  kind: DesktopIconKind,
   png?: Uint8Array,
 ): Promise<void> {
   const api = tauri();

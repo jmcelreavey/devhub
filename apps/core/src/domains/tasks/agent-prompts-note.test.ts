@@ -1,4 +1,4 @@
-import { buildAutoImplementPrompt, buildAutoDraftPrPrompt, buildAutoFixPrompt } from "./auto-prompts";
+import { buildAutoImplementPrompt, buildAutoDraftPrPrompt, buildAutoFixPrompt, buildAutoNativeQaPrompt } from "./auto-prompts";
 import { describe, expect, it } from "vitest";
 import { buildCreatePrPrompt } from "./create-pr-prompt";
 import { buildImplementReviewPrompt } from "./implement-review-prompt";
@@ -25,6 +25,8 @@ describe("task agent prompts keep the note current", () => {
     expect(prompt).toContain("set_status_update");
     expect(prompt).toContain("summary, whatChanged, currentState, nextStep");
     expect(prompt).toContain("plan ready, implementation done, review done, failure, PR opened");
+    expect(prompt).toContain("whether any work is needed");
+    expect(prompt).toContain("explain like I'm 5");
     expect(prompt).toContain("localFile");
   });
 
@@ -64,5 +66,40 @@ describe("task agent prompts keep the note current", () => {
     const prompt = prompts.find(([name]) => name === "create PR")![1];
     expect(prompt).toMatch(/set_status ready-for-review/);
     expect(prompt).toMatch(/no `--draft` unless/);
+  });
+
+  it.each(prompts.filter(([name]) => ["auto implement", "auto fix", "implement"].includes(name)))(
+    "%s verifies with focused checks and leaves device work to QA",
+    (_, prompt) => {
+      expect(prompt).toContain("Verify with focused checks only");
+      expect(prompt).toContain("--findRelatedTests");
+      expect(prompt).toContain("Never ask the host to prepare .devhub/native-checks.json");
+      expect(prompt).toContain("A missing native-checks.json is not a verification gap");
+      expect(prompt).toContain("the QA phase owns");
+      expect(prompt).toContain("Do not run the repo's full CI suite");
+      expect(prompt).not.toContain("xcrun simctl boot");
+      expect(prompt).not.toContain('kind: "upstart"');
+    },
+  );
+
+  it("native QA prompt owns devices and must mention simulator boot", () => {
+    const prompt = buildAutoNativeQaPrompt(base);
+    expect(prompt).toContain("You are the QA phase");
+    expect(prompt).toContain("terminal_propose_run");
+    expect(prompt).toContain('kind: "upstart"');
+    expect(prompt).toContain("xcrun simctl boot");
+    expect(prompt).toContain("Do not edit product code");
+    expect(prompt).toContain("at most three");
+    expect(prompt).toContain("20 minutes");
+    expect(prompt).toContain("Use a debug or dev build");
+  });
+
+  it("review reuses implementer evidence and defers device checks to QA", () => {
+    const prompt = prompts.find(([name]) => name === "review")![1];
+    expect(prompt).toContain("reuse the implementer's recorded checks and screenshots");
+    expect(prompt).toContain("a missing device run is never a finding on its own");
+    expect(prompt).toContain("deferred to QA");
+    expect(prompt).not.toContain("terminal_propose_run");
+    expect(prompt).not.toContain("xcrun simctl boot");
   });
 });

@@ -10,7 +10,7 @@ export const GET = withErrorHandler(async (req: Request) => {
   if (!auth.ok) return auth.response;
   return httpAction(storyboardReviewNotes, {
     input: () => ({}),
-    context: () => ({ read: () => ({ notes: getReviewNoteIndex().map(({ path, title, repo, prNumbers }) => ({ path, title, repo, prNumbers })) }) }),
+    context: () => ({ read: () => ({ notes: getReviewNoteIndex().map(({ path, title, repo, prNumbers, verdict }) => ({ path, title, repo, prNumbers, verdict })) }) }),
     response: (body) => Response.json(body),
   })(req);
 }, "storyboard.pr-review-notes.get");

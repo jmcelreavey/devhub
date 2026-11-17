@@ -1,6 +1,7 @@
 "use client";
 
-import { agentsHref } from "@/lib/agent-handoff";
+import { agentsHref, requestAgentConversation } from "@/lib/agent-handoff";
+import { wantsFullPage } from "@/lib/notes/open-in-panel";
 import { useLive } from "@/lib/hooks/use-fetch";
 import Link from "@/lib/navigation";
 import { useState } from "react";
@@ -50,7 +51,11 @@ export function AgentCapacityPanel({ onFreed }: { onFreed?: () => void }) {
           {run.clearable && run.error && <p className="mt-1 text-xs text-text-muted">{run.error}</p>}
         </div>
         <div className="flex shrink-0 gap-2">
-          {run.conversationId && <Link href={agentsHref(run.conversationId, run.id)} className="btn btn-ghost">Open</Link>}
+          {run.conversationId && <Link href={agentsHref(run.conversationId, run.id)} className="btn btn-ghost" onClick={(event) => {
+            if (wantsFullPage(event)) return;
+            event.preventDefault();
+            requestAgentConversation(run.conversationId!);
+          }}>Open</Link>}
           {run.clearable && <button type="button" className="btn btn-ghost" disabled={clearing === run.id} onClick={() => void clear(run)}>{clearing === run.id ? "Clearing…" : "Clear"}</button>}
         </div>
       </li>)}

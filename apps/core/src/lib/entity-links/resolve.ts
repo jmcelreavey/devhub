@@ -16,10 +16,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { existingNoteFilePath, isNoteFile, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import { getNotesDir } from "../content/dirs";
 import { blocksToText } from "../../../../../packages/shared/ui-lib/markdown-convert";
 import {
   defaultHrefForRef,
+  canonicalizeEntityRef,
   entityKey,
   mergeEntityRefs,
   parseEntityLinksFromMarkdown,
@@ -31,6 +33,7 @@ import { createTaskNoteResolver } from "../../domains/tasks/task-notes";
 import { currentTaskNode, loadTaskIndex, taskLineageIds, type TaskIndex } from "../../domains/tasks/task-index";
 import { prNotePath } from "../../../../../packages/shared/ui-lib/pr-note";
 import { todayISO } from "../../../../../packages/shared/utils.ts";
+import { getResolvedJiraEnv } from "../jira/env";
 
 export interface EntityLinksResult {
   entity: EntityRef;
@@ -60,7 +63,7 @@ function freshenTaskRef(idx: TaskIndex, ref: EntityRef): EntityRef {
     ...ref,
     id: node.task.id,
     label: node.task.text || ref.label,
-    // Beats defaultHrefForRef's generic /work?tab=tasks — a chip that lands on
+    // Beats defaultHrefForRef's generic /work — a chip that lands on
     // the wrong day is barely better than a dead one.
     href: `/work?date=${node.date}`,
   };
@@ -78,7 +81,7 @@ function noteHref(notePath: string): string {
  */
 function noteFilePath(relPath: string): string | null {
   const root = path.resolve(getNotesDir());
-  const full = path.resolve(root, `${relPath}.json`);
+  const full = path.resolve(root, existingNoteFilePath(root, relPath));
   return full === root || full.startsWith(root + path.sep) ? full : null;
 }
 
@@ -91,7 +94,7 @@ function readNoteMarkdown(relPath: string): string | null {
   const full = noteFilePath(relPath);
   if (!full || !fs.existsSync(full)) return null;
   try {
-    const raw = JSON.parse(fs.readFileSync(full, "utf8")) as unknown;
+    const raw = parseNoteFile(fs.readFileSync(full, "utf8"), full);
     // Note files are the block array itself, not a `{content: [...]}` wrapper.
     const blocks = Array.isArray(raw) ? raw : (raw as { content?: unknown })?.content;
     if (!Array.isArray(blocks)) return null;
@@ -119,7 +122,9 @@ function findLinkingTasks(idx: TaskIndex, kind: EntityKind, ids: ReadonlySet<str
     if (task.movedAt || currentTaskNode(idx, task.id)?.task.id !== task.id) continue;
     const jiraMatch =
       jiraKeys != null && typeof task.jiraKey === "string" && jiraKeys.has(task.jiraKey.toUpperCase());
-    const linkMatch = task.links?.some((l) => l.kind === kind && ids.has(l.id));
+    const linkMatch = task.links?.some((link) => link.kind === kind && (
+      ids.has(link.id) || (kind === "pr" && ids.has(canonicalizeEntityRef({ ...link, id: link.href ?? link.id })?.id ?? ""))
+    ));
     if (!jiraMatch && !linkMatch) continue;
     out.push({ kind: "task", id: task.id, label: task.text, href: `/work?date=${date}` });
   }
@@ -136,8 +141,8 @@ function listAreaNotes(area: string): string[] {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full, `${prefix}${entry.name}/`);
-      } else if (entry.name.endsWith(".json")) {
-        out.push(`${prefix}${entry.name.replace(/\.json$/, "")}`);
+      } else if (entry.isFile() && isNoteFile(entry.name)) {
+        out.push(`${prefix}${entry.name.replace(/\.(?:json|md)$/, "")}`);
       }
     }
   };
@@ -191,6 +196,7 @@ function resolveWithIndex(
   let suppressJiraKey: string | undefined;
   // For tasks the reverse scan matches the whole rollover chain, not one uuid.
   const lineage = kind === "task" ? taskLineageIds(idx, id) : new Set([id]);
+  if (kind === "pr") lineage.add(canonicalizeEntityRef(entity)?.id ?? id);
 
   if (kind === "task") {
     const found = currentTaskNode(idx, id);
@@ -252,7 +258,17 @@ function resolveWithIndex(
   // Any task that links to (or has jiraKey ==) this entity — the reverse of
   // the "task" branch's own task.links read above. Tasks included: a task
   // linked to another task should say so from both ends.
-  related.push(...findLinkingTasks(idx, kind, lineage));
+  const linkingTasks = findLinkingTasks(idx, kind, lineage);
+  related.push(...linkingTasks);
+  if (kind === "pr") {
+    const domain = linkingTasks.length ? getResolvedJiraEnv()?.domain : undefined;
+    for (const ref of linkingTasks) {
+      const task = currentTaskNode(idx, ref.id)?.task;
+      related.push(...(task?.links ?? []).filter(link => link.kind === "jira"));
+      if (task?.jiraKey) related.push({ kind: "jira", id: task.jiraKey, label: task.jiraKey,
+        ...(domain ? { href: `https://${domain}/browse/${encodeURIComponent(task.jiraKey)}` } : {}) });
+    }
+  }
 
   // Deduplicate notes/related excluding the queried entity itself — for a task
   // that means every id in its lineage, or yesterday's copy shows as related.

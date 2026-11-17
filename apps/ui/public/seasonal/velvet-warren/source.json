@@ -1,0 +1,134 @@
+{
+  "generator": "SpriteForge",
+  "provider": "xai",
+  "model": "grok-imagine-image-2.0",
+  "costUsd": 0.12,
+  "sceneAsset": "the-velvet-warren-scene-2a3198",
+  "markAsset": "the-velvet-warren-mark-f29f85",
+  "animatedAsset": "the-velvet-warren-scene-ambient-c9a01c",
+  "sceneRequest": {
+    "kind": "scenery",
+    "prompt": "One tiny Easter rabbit burrow in a rounded mossy grassy mound, with a lavender round door, a little amber porthole window and a short pebble path. Three hand-painted pastel eggs nestled beside the entrance, two small daffodils and a delicate leafy shoot above the mound. One small cream rabbit sitting quietly beside the door. Entire vignette on a small irregular grassy base. Soft lilac, sage, pale butter yellow and warm cream. A refined storybook spring diorama, clear readable shapes. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Intended for a 160 pixel desktop sidebar scene. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "three_quarter",
+    "size": [
+      160,
+      160
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "The Velvet Warren scene",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#21172b",
+      "#45304f",
+      "#755d87",
+      "#a78fbb",
+      "#d6c1e7",
+      "#f4ecf6",
+      "#fff9ed",
+      "#354b39",
+      "#617c50",
+      "#a9c37b",
+      "#d4d99f",
+      "#e9ba83",
+      "#e399ae",
+      "#ab5875",
+      "#765b3d",
+      "#b79a72"
+    ]
+  },
+  "markRequest": {
+    "kind": "prop",
+    "prompt": "A single cream Easter egg with a broad lavender ribbon around it, opening at the top to reveal two simple fresh sage leaves and a tiny butter-yellow blossom. A distinctive spring app emblem, chunky silhouette and few large shapes. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Must remain readable at 32 pixels: very few large simple shapes. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "side",
+    "size": [
+      96,
+      96
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "The Velvet Warren mark",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#21172b",
+      "#45304f",
+      "#755d87",
+      "#a78fbb",
+      "#d6c1e7",
+      "#f4ecf6",
+      "#fff9ed",
+      "#354b39",
+      "#617c50",
+      "#a9c37b",
+      "#d4d99f",
+      "#e9ba83",
+      "#e399ae",
+      "#ab5875",
+      "#765b3d",
+      "#b79a72"
+    ]
+  },
+  "animationRequest": {
+    "base_id": "the-velvet-warren-scene-2a3198",
+    "name": "The Velvet Warren scene ambient",
+    "mode": "procedural",
+    "provider": "xai",
+    "frames": 24,
+    "hold_ticks": 8,
+    "effects": [
+      {
+        "type": "sway",
+        "amplitude": 1.5,
+        "rigid": 0.8,
+        "curve": 1.3
+      }
+    ],
+    "palette": [
+      "#21172B",
+      "#45304F",
+      "#755D87",
+      "#A78FBB",
+      "#D6C1E7",
+      "#F4ECF6",
+      "#FFF9ED",
+      "#354B39",
+      "#617C50",
+      "#A9C37B",
+      "#D4D99F",
+      "#E9BA83",
+      "#E399AE",
+      "#AB5875",
+      "#765B3D",
+      "#B79A72",
+      "#919E6E",
+      "#E7D4AC",
+      "#573D2F",
+      "#C8B18B",
+      "#987F69"
+    ]
+  },
+  "frameSize": [
+    192,
+    192
+  ],
+  "frameCount": 24,
+  "durationMs": 3192,
+  "loopScore": 85,
+  "stripRepeatsFirstFrame": true,
+  "export": {
+    "baseOffset": [
+      16,
+      16
+    ],
+    "pointerSize": [
+      32,
+      32
+    ],
+    "pointerHotspot": [
+      16,
+      16
+    ]
+  }
+}

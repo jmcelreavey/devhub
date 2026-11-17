@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { defineAction } from "./define.ts";
+import { searchDateRangeInput } from "../search-date-range.ts";
 
 interface SearchContext<Input> { execute: (input: Input) => unknown }
 
-export const searchInput = z.object({
+export const searchInput = searchDateRangeInput.safeExtend({
         query: z.string().describe("Search text"),
         vault: z.enum(["notes", "docs"]).optional().describe("Which vault to search (default: notes)"),
         prefix: z.string().refine((prefix) => !prefix.includes("..") && !prefix.startsWith("/"), "Invalid prefix").optional().describe("Restrict to paths under this prefix"),

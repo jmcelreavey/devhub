@@ -6,14 +6,18 @@ import { RepoAnswer } from "@/components/storyboard/RepoAnswer";
 import { autoProgress } from "../../../../packages/shared/ui-lib/storyboard/auto-phase";
 import { checkoutLabel, ORCHESTRATION_STATUS_LABEL, isOrchestrating, orchestrationChip, STEP_LABEL, type OrchestrationSummary } from "../../../../packages/shared/ui-lib/storyboard/orchestration";
 import { useOrchestrations } from "@/lib/storyboard/use-orchestrations";
+import type { BatchView } from "@shared/ui-lib/storyboard/batches";
+import type { BoardCard } from "@shared/ui-lib/storyboard/notes-board-shared";
+import type { TaskWorkflow } from "@shared/ui-lib/workflows/types";
+import { batchForCard, threadState } from "@/lib/storyboard/thread-state";
 import styles from "./storyboard.module.css";
 
 /**
  * Live Orchestrator state in the Storyboard header. Scoped to the task in the
- * URL when there is one, otherwise a count of tasks on auto. Start lives on the
+ * URL when there is one, otherwise counts of the cards on screen. Start lives on the
  * task's menu in Tasks — the one click that opts a task in.
  */
-export function OrchestratorStatus({ ticket, progress, knownTaskIds }: { ticket: string; progress?: string; /** Tasks on this board. Records belong to every profile, so the count only includes the ones you can see. */ knownTaskIds?: ReadonlySet<string> }) {
+export function OrchestratorStatus({ ticket, progress, cards, workflows, now, batches }: { ticket: string; progress?: string; /** The cards the board is showing after its filters: the counts cover exactly these. */ cards: readonly BoardCard[]; workflows?: ReadonlyMap<string, TaskWorkflow>; now: number; batches?: readonly BatchView[] }) {
   const { data, error } = useOrchestrations();
   if (error || data?.errors.length) {
     return <span className={styles.orchestrator} data-state="unavailable" role="status"
@@ -38,7 +42,7 @@ export function OrchestratorStatus({ ticket, progress, knownTaskIds }: { ticket:
         <AutoModeSwitch summary={summary} />
         <span className={styles.orchestratorStep}>Step: {STEP_LABEL[summary.executionStep]}</span>
         {summary.checkout && <span className={styles.orchestratorStep} data-checkout={summary.checkout.mode} title={summary.checkout.reason}>{checkoutLabel(summary.checkout)}</span>}
-        {retry && <Link className="btn btn-ghost" href="/work?tab=tasks">Open Tasks</Link>}
+        {retry && <Link className="btn btn-ghost" href="/work">Open Tasks</Link>}
         {summary.prUrl && <a className="btn btn-ghost" href={summary.prUrl} target="_blank" rel="noreferrer">Open PR</a>}
         {needsRepo && <span className={styles.orchestratorNotice}>Pick the repo this task should run in. It gets linked to the task and planning resumes.</span>}
         {needsRepo && <RepoAnswer taskId={summary.taskId} taskDate={summary.taskDate} repoName={summary.repoName} />}
@@ -49,14 +53,25 @@ export function OrchestratorStatus({ ticket, progress, knownTaskIds }: { ticket:
     );
   }
   if (ticket) return <span className={styles.orchestrator} data-state="idle">Auto · not started</span>;
-  // Only tasks auto mode is actually driving or waiting on the user for. Manual, finished and failed-to-start records are history, not "tasks on auto".
-  const active = data.orchestrations.filter((item) => item.auto && ["starting", "running", "needs-you"].includes(item.status) && (!knownTaskIds || knownTaskIds.has(item.taskId)));
-  const waiting = active.filter((item) => item.status === "needs-you").length;
-  const running = active.filter((item) => orchestrationChip(item)?.kind === "running").length;
+  // Same classifier as the Threads groups over the same visible cards, so "N need you" is the "Waiting for you" list.
+  // Counting orchestration records instead included done tasks with stale needs-you records and cards hidden by filters.
+  const states = cards.map((card) => ({ taskId: card.taskId, state: threadState(card, batchForCard(card, batches), workflows?.get(card.taskId), now) }));
+  const needsYou = states.filter((item) => item.state === "needs-you").map((item) => item.taskId);
+  const running = states.filter((item) => item.state === "running").length;
+  const queued = states.filter((item) => item.state === "queued").length;
+  const label = `Auto · ${[running ? `${running} running` : "", queued ? `${queued} queued` : "", needsYou.length ? `${needsYou.length} need${needsYou.length === 1 ? "s" : ""} you` : ""].filter(Boolean).join(" · ") || "idle"}`;
+  if (needsYou.length) {
+    const showFirst = () => {
+      const card = document.getElementById(`card-${needsYou[0]}`);
+      card?.scrollIntoView({ block: "center", behavior: "smooth" });
+      card?.querySelector<HTMLElement>("a, button")?.focus({ preventScroll: true });
+    };
+    return <button type="button" className={styles.orchestrator} data-state={running ? "active" : "idle"} aria-live="polite" onClick={showFirst} title="Show the first task waiting for you">{label}</button>;
+  }
   return (
     <span className={styles.orchestrator} data-state={running ? "active" : "idle"} role="status" aria-live="polite"
-      title={active.length ? "Scope to a task to see its step." : "Start a task on auto from its menu in Tasks."}>
-      Auto · {active.length ? [running ? `${running} running` : "", waiting ? `${waiting} need${waiting === 1 ? "s" : ""} you` : ""].filter(Boolean).join(" · ") || `${active.length} task${active.length === 1 ? "" : "s"}` : "idle"}
+      title={running || queued ? "Scope to a task to see its step." : "Start a task on auto from its menu in Tasks."}>
+      {label}
     </span>
   );
 }
@@ -82,7 +97,7 @@ function AutoStatus({ summary, auto, progress }: { summary: OrchestrationSummary
       {needsRepo && <span className={styles.orchestratorNotice}>Pick the repo this task should run in. It gets linked to the task and planning resumes.</span>}
       {needsRepo && <RepoAnswer taskId={summary.taskId} taskDate={summary.taskDate} repoName={summary.repoName} />}
       {manualError && <span className={styles.orchestratorNotice}>{manualError} Switch to Auto to retry.</span>}
-      {retry && <Link className="btn btn-ghost" href="/work?tab=tasks">Open Tasks</Link>}
+      {retry && <Link className="btn btn-ghost" href="/work">Open Tasks</Link>}
       {!needsRepo && !manualError && (paused || auto.waiting) && summary.lastError ? <span className={styles.orchestratorNotice}>{summary.lastError}{retry ? " Retry on auto from the task menu." : ""}</span> : null}
     </div>
   );

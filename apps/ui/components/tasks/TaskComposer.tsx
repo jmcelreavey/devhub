@@ -2,6 +2,7 @@
 
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import Link from "@/lib/navigation";
+import { openNoteHrefInPanel, wantsFullPage } from "@/lib/notes/open-in-panel";
 import { FilePen, FolderGit2, Link as LinkIcon, Plus, X } from "lucide-react";
 import { EntityLinkDialog, type PickerKind } from "@/components/EntityLinkDialog";
 import { KIND_ICON } from "@/components/EntityLinkChips";
@@ -310,7 +311,10 @@ export function TaskComposer({
               return (
                 <li key={entityKey(ref)} className="entity-link-chip-item" data-entity-chip="">
                   {href ? (
-                    <Link href={href} className="entity-link-chip" data-kind={ref.kind} title={text}>
+                    <Link href={href} className="entity-link-chip" data-kind={ref.kind} title={text} onClick={(event) => {
+                      if (wantsFullPage(event)) return;
+                      if (openNoteHrefInPanel(href)) event.preventDefault();
+                    }}>
                       <Icon size={10} aria-hidden />
                       <span>{text}</span>
                     </Link>

@@ -2,6 +2,8 @@ import { capabilityRadar } from "../../../../../../../packages/shared/actions/ca
 import { isNotesAiConfigured } from "../../../../lib/notes-ai/config";
 import { diffSnapshots } from "../../../../lib/capability/diff";
 import { listSnapshotsMeta, readLatestSnapshot, readPreviousSnapshot } from "../../../../lib/capability/snapshots";
+import { filterSnapshotToOwnedRepos } from "../../../../lib/capability/scope";
+import { resolveOwnedRepos } from "../../../../lib/ownership/owned-repos";
 import type { DiffEntry } from "../../../../../../../packages/shared/ui-lib/capability/types";
 import {
   partitionByAcknowledgement,
@@ -19,22 +21,27 @@ import {
  * without any user state — and the "what have I already dealt with" question
  * stays in one place, shared with Release Radar.
  */
-export async function GET() {
+export async function GET(req: Request) {
   return await capabilityRadar.handler({}, { execute: async () => {
-    const snapshot = readLatestSnapshot();
+    const latest = readLatestSnapshot();
     const aiConfigured = isNotesAiConfigured();
+    const ownedOnly = new URL(req.url).searchParams.get("scope") === "owned";
+    const owned = await resolveOwnedRepos();
+    const scope = { ownedRepoCount: owned.length, totalRepoCount: latest?.repoCount ?? 0 };
 
-    if (!snapshot) {
-      return Response.json({ snapshot: null, diff: null, snapshots: [], aiConfigured });
+    if (!latest) {
+      return Response.json({ snapshot: null, diff: null, snapshots: [], aiConfigured, ...scope });
     }
 
-    const previous = readPreviousSnapshot(snapshot.id);
+    const snapshot = ownedOnly ? filterSnapshotToOwnedRepos(latest, owned) : latest;
+    const previousScan = readPreviousSnapshot(latest.id);
+    const previous = ownedOnly && previousScan ? filterSnapshotToOwnedRepos(previousScan, owned) : previousScan;
     const diff = diffSnapshots(snapshot, previous);
 
     // Forget acknowledgements for signals that no longer exist, so the file does
     // not grow forever and a signal that disappears and later returns is not
     // silently suppressed at a watermark nobody remembers setting.
-    const store = pruneAcknowledgements("capability", Object.keys(snapshot.signals));
+    const store = pruneAcknowledgements("capability", Object.keys(latest.signals));
 
     // Repo count is the magnitude for every capability list: an entry stays
     // hidden while it sits at or below the count you acknowledged, and comes back
@@ -56,6 +63,7 @@ export async function GET() {
 
     return Response.json({
       snapshot,
+      ...scope,
       diff: {
         ...diff,
         added: added.visible,

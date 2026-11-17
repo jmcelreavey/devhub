@@ -167,11 +167,11 @@ The installed `.app` ships a **frozen** core and Vite build inside `Contents/Res
 
 | Situation | Fix |
 | --------- | --- |
-| Installed app, you pulled dashboard changes | **View → Rebuild Dashboard…** (or **Status → Rebuild & restart** when the shell is *not* supervising the server). The boot page shows a log panel while Rust runs `desktop/scripts/rebuild-installed-server.mjs`, stages a fresh core server, Vite assets and terminal services from your linked checkout, copies both into this app, and relaunches. |
+| Installed app, you pulled dashboard changes | **View → Rebuild Dashboard…** (or **Status → Rebuild & restart** when the shell is *not* supervising the server). The boot page shows a log panel while Rust runs `apps/desktop/scripts/rebuild-installed-server.mjs`, stages a fresh core server, Vite assets and terminal services from your linked checkout, copies both into this app, and relaunches. |
 | Installed app, active development | **View → Attach to Dev Server…** and run `npm run dev` in the checkout instead — hot reload without rebuilding the bundle. |
 | Browser / checkout `npm run dev` | Restart the server you started. Use a free port for checkout testing; don't stop the packaged app's listener. |
 
-`POST /api/status/dashboard/rebuild` is intentionally unavailable when `DEVHUB_SHELL_SUPERVISED=1` (the desktop sidecar owns the process). Use the menu rebuild in that case — see [Dashboard — Status page runbook](../architecture/dashboard.md#status-page-runbook).
+`POST /api/status/dashboard/rebuild` is intentionally unavailable when `DEVHUB_SHELL_SUPERVISED=1` (the desktop sidecar owns the process). Use the menu rebuild in that case — see [Dashboard — Status page runbook](../architecture/dashboard.md#status-and-content-sync).
 
 If rebuild fails, open **View → Show Logs** or **Settings → Logs** (`/logs`) for compiler output before retrying.
 

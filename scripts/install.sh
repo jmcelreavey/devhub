@@ -23,7 +23,7 @@ fi
 # --- 2. Install dashboard dependencies ---
 DASHBOARD_DIR="$REPO_ROOT/apps/ui"
 if ! command -v npm &>/dev/null; then
-    warn "npm not found — install Node.js 22 (>=22.14) and npm 10, then run nvm use before continuing."
+    warn "npm not found — install Node.js 22 (>=22.23.5) and npm 10, then run nvm use before continuing."
     exit 1
 fi
 if [[ ! -f "$DASHBOARD_DIR/package.json" ]]; then

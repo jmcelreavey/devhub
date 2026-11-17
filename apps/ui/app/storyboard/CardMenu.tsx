@@ -5,9 +5,14 @@ import { useTaskPluginActions } from "@/components/storyboard/TaskPluginActions"
 import { useConfirm } from "@/components/shell/ConfirmDialog";
 import { resetTaskConfirmation } from "@/components/storyboard/reset-confirmation";
 import { isTaskOwnershipBlocked } from "@shared/tasks/types.ts";
-import { recoverCardFailure, reopenCard } from "./board-actions";
+import { recoverCardFailure, reopenCard, retryWork } from "./board-actions";
 import { REOPEN_TOAST, reopenMenuGroup } from "@/components/storyboard/reopenMenuItems";
-import { ArrowDown, ArrowRight, ArrowUp, FileText, MessageSquare, RotateCcw, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Check, CircleX, FileText, GitPullRequest, MessageSquare, RotateCcw, Undo2, X } from "lucide-react";
+import { openInBrowser } from "@/lib/desktop/bridge";
+import { useLinkedPrIndex } from "@/lib/github/use-linked-pr-index";
+import { linkedPipeline } from "@/lib/github/linked-pipeline";
+import { useHomeTaskJiraMenu } from "@/components/tasks/home/useHomeTaskJiraMenu";
+import { collectLinkedPrs } from "../../../../packages/shared/ui-lib/github/pr-review-state";
 import { TASK_NOTE_STATUS_LABEL, type TaskNoteStatus } from "@shared/task-note/meta.ts";
 import { ContextMenu, type ContextMenuGroup, type ContextMenuPosition } from "@/components/shell/ContextMenu";
 import { useTaskMenu } from "@/components/tasks/useTaskMenu";
@@ -17,6 +22,8 @@ import { moveCheck, type BoardCard } from "../../../../packages/shared/ui-lib/st
 import type { Task } from "@shared/tasks/types";
 import { buildTaskReviewMessage, copyTextAndToast } from "@/lib/pr-slack";
 import { useToast } from "@/lib/hooks/use-toast";
+import { useLive } from "@/lib/hooks/use-fetch";
+import type { BatchView } from "@shared/ui-lib/storyboard/batches";
 import { abandonTask, resetTask, setTaskText, toggleTaskTimer, type ActionResult } from "./board-actions";
 
 export interface CardMenuActions {
@@ -25,20 +32,22 @@ export interface CardMenuActions {
   reorder: (card: BoardCard, direction: -1 | 1) => void;
   attention: (card: BoardCard, attention: CardAttention) => void;
   complete: (card: BoardCard) => void;
+  /** The row checkbox's path: completing a Jira-linked task offers the Jira transition first. Falls back to `complete`. */
+  toggle?: (card: BoardCard) => void;
   openNote: (card: BoardCard, notePath: string) => void;
   /** Runs a task write with the board's busy state and refresh. */
   run: (card: BoardCard, work: () => Promise<ActionResult>, success: string) => void;
 }
 
 /** Board-only actions, after the shared task items: where the card sits and how to unstick it. */
-export function boardMenuGroups(card: BoardCard, { columns, place, actions, confirm, profile }: { confirm: ReturnType<typeof useConfirm>; profile?: string; columns: readonly TaskNoteStatus[]; place: { index: number; count: number }; actions: CardMenuActions }): ContextMenuGroup[] {
+export function boardMenuGroups(card: BoardCard, { columns, place, actions, confirm, profile, reorderable = true }: { confirm: ReturnType<typeof useConfirm>; profile?: string; columns: readonly TaskNoteStatus[]; place: { index: number; count: number }; actions: CardMenuActions; /** False where the list picks its own order. */ reorderable?: boolean }): ContextMenuGroup[] {
   const { attention } = card;
   const retry = !card.failure && attention && attention.action.kind !== "open" && attention.action.kind !== "open-pr" ? attention : null;
   const groups: ContextMenuGroup[] = [];
   if (retry) {
     groups.push({ id: "board-retry", items: [{ id: "retry", label: retry.action.label, description: retry.label, icon: <RotateCcw size={12} aria-hidden />, onSelect: () => actions.attention(card, retry) }] });
   }
-  groups.push({
+  if (reorderable) groups.push({
     id: "board-order",
     label: "Position",
     items: [
@@ -97,6 +106,7 @@ export function CardMenu({
   actions,
   busy = false,
   extraGroups = [],
+  reorderable = true,
 }: {
   card: BoardCard;
   task: Task;
@@ -108,11 +118,17 @@ export function CardMenu({
   actions: CardMenuActions;
   busy?: boolean;
   extraGroups?: ContextMenuGroup[];
+  reorderable?: boolean;
 }) {
   const detail = useTaskDetail();
+  const jiraMenu = useHomeTaskJiraMenu(card, detail?.profileId);
+  const prIndex = useLinkedPrIndex();
+  const prHref = collectLinkedPrs({ links: card.task?.links, prUrl: card.prUrl })[0]?.href;
+  const pipeline = linkedPipeline(card.task?.links, prIndex);
   const plugins = useTaskPluginActions(card, detail?.profileId);
   const confirm = useConfirm();
   const toast = useToast();
+  const batches = useLive<{ batches: BatchView[] }>(detail?.profileId ? `/api/work/orchestrations?profile=${encodeURIComponent(detail.profileId)}` : null, { refreshInterval: 5000, keepPreviousData: true });
   const taskMenu = useTaskMenu({
     task,
     date: card.date,
@@ -130,25 +146,36 @@ export function CardMenu({
       onOpenNote: (notePath) => actions.openNote(card, notePath),
     },
     extraGroups: [
+      // Every control on the row has a menu twin, so the row works from the keyboard.
+      ...(card.taskDone || task.abandonedAt ? [] : [{ id: "board-complete", items: [{ id: "complete", label: "Mark done", icon: <Check size={12} aria-hidden />, onSelect: () => (actions.toggle ?? actions.complete)(card) }] }]),
+      // With a note, "Open note" already opens this same panel; "Open" is for the task that has none yet.
+      ...(card.notePath ? [] : [{ id: "open-task", items: [{ id: "open", label: "Open", description: "Open the task in the side panel", icon: <FileText size={12} aria-hidden />, onSelect: () => actions.openNote(card, "") }] }]),
+      ...(prHref ? [{ id: "board-pr", items: [
+        { id: "open-pr", label: "Open pull request", icon: <GitPullRequest size={12} aria-hidden />, onSelect: () => void openInBrowser(prHref) },
+        ...(pipeline?.state === "failing" ? [{ id: "open-checks", label: "Open failing check", icon: <CircleX size={12} aria-hidden />, onSelect: () => void openInBrowser(pipeline.href) }] : []),
+      ] }] : []),
+      ...jiraMenu.groups,
       ...plugins.groups,
       ...extraGroups,
       ...(card.status === "ready-for-review" ? [{ id: "slack-review", items: [{ id: "copy-slack", label: "Copy Slack message", description: "Ask for a review, with the PR and Jira links", icon: <MessageSquare size={12} aria-hidden />, onSelect: () => void copyTextAndToast(buildTaskReviewMessage(card), "Slack message", toast) }] }] : []),
       ...(() => { const group = reopenMenuGroup(card, (kind) => actions.run(card, () => reopenCard(card, kind, detail?.profileId), REOPEN_TOAST[kind])); return group ? [group] : []; })(),
       ...(card.failure ? [{ id: "failure", label: "Recovery", items: [
-        { id: "failure-retry", label: "Retry", icon: <RotateCcw size={12} aria-hidden />, onSelect: () => actions.run(card, () => recoverCardFailure(card, "retry", detail?.profileId), "Retrying failed step.") },
+        { id: "failure-retry", label: "Retry", icon: <RotateCcw size={12} aria-hidden />, onSelect: () => actions.run(card, () => retryWork(card, "auto-retry", detail?.profileId, batches.data?.batches), "Retrying.") },
         { id: "failure-guidance", label: "Resume with guidance", icon: <MessageSquare size={12} aria-hidden />, onSelect: () => detail?.openTask(card.taskId, "guidance") },
         { id: "failure-logs", label: "Open logs", icon: <FileText size={12} aria-hidden />, onSelect: () => detail?.openTask(card.taskId, "logs") },
         { id: "failure-clear", label: card.failure.cleared ? "Undo clear" : "Clear failure", icon: card.failure.cleared ? <Undo2 size={12} aria-hidden /> : <X size={12} aria-hidden />, onSelect: () => actions.run(card, () => recoverCardFailure(card, card.failure?.cleared ? "restore" : "clear", detail?.profileId), card.failure?.cleared ? "Failure restored." : "Failure cleared. History kept; auto stays paused.") },
       ] }] : []),
-      ...boardMenuGroups(card, { columns, place, actions, confirm, profile: detail?.profileId }),
+      ...boardMenuGroups(card, { columns, place, actions, confirm, profile: detail?.profileId, reorderable }),
     ],
     notePath: card.notePath ?? undefined,
     pending: busy,
   });
   return (
     <>
-      <ContextMenu open={open} position={position} groups={taskMenu.groups} onClose={onClose} label={`Card actions for ${card.title}`} />
+      {/* "Open on Storyboard" is for surfaces elsewhere; on the board it points at the row you are on. */}
+      <ContextMenu open={open} position={position} groups={taskMenu.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.id !== "storyboard") })).filter((group) => group.items.length > 0)} onClose={onClose} label={`Card actions for ${card.title}`} />
       {taskMenu.dialogs}
+      {jiraMenu.dialogs}
       {plugins.dialogs}
     </>
   );

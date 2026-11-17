@@ -3,7 +3,7 @@ import { defineAction } from "../../../../packages/shared/actions/define.ts";
 import { ContentConflictError, type ContentStorage } from "../../../../packages/shared/storage/content.ts";
 import { assertNoteAssetRelPath } from "../../../../packages/shared/notes-assets/index.ts";
 import { withPrReviewEntityLinks } from "../../../../packages/shared/pr-note/index.ts";
-import { appendNote, noteFilePath, readNote, writeNote } from "../content-storage.ts";
+import { noteFilePath, readNote, writeNote } from "../content-storage.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Context } from "../context.ts";
@@ -24,7 +24,7 @@ import {
 import { buildPrNoteMarkdown, prNotePath } from "../../../../packages/shared/pr-note/index.ts";
 import { defaultHrefForRef, parseEntityLinksFromMarkdown } from "../../../../packages/shared/entity-note/index.ts";
 import type { EntityRef } from "../../../../packages/shared/entity-note/index.ts";
-import { notesAppend, notesDelete, notesRead, notesWrite, notesList, notesDevhubOpen, notesSearch, notesCreateMeeting, notesCreateTask, notesCreatePr } from "../../../../packages/shared/actions/notes.ts";
+import { notesAppend, notesDelete, notesRead, notesWrite, notesList, notesDevhubOpen, notesSearch, notesCreateMeeting, notesCreateTask, notesCreatePr, type NoteFile } from "../../../../packages/shared/actions/notes.ts";
 import { repoCursorDraftApply, repoCursorDraftDelete, repoCursorOpen } from "../../../../packages/shared/actions/repos.ts";
 import { noteAssetWrite } from "../../../../packages/shared/actions/note-assets.ts";
 import { entityLinksRead, entityLinksResolve } from "../../../../packages/shared/actions/entity-links.ts";
@@ -35,15 +35,15 @@ async function withContentErrors(operation: () => Promise<CallToolResult>): Prom
   try {
     return await operation();
   } catch (error) {
-    if (!(error instanceof ContentConflictError)) throw error;
+    if (!(error instanceof ContentConflictError)) return withDashboardErrors(async () => { throw error; });
     return { content: [{ type: "text", text: "Conflict: content changed. Read it again before writing." }], isError: true };
   }
 }
 
-/** Workspace slice surfaced by notes_list / notes_search: daily/ + root .json. */
+/** Workspace slice surfaced by notes_list / notes_search: daily/ + root note files. */
 function filterAgentNoteTree(entries: TreeEntry[]): TreeEntry[] {
   const daily = entries.find((e) => e.type === "dir" && e.name === "daily");
-  const rootJson = entries.filter((e) => e.type === "file" && e.name.endsWith(".json"));
+  const rootJson = entries.filter((e) => e.type === "file" && /\.(?:json|md)$/.test(e.name));
   const out: TreeEntry[] = [];
   if (daily) out.push(daily);
   out.push(...rootJson);
@@ -69,13 +69,15 @@ export function registerNotesTools(server: McpServer, ctx: Context): void {
 
   registerAction(server, defineAction({
     ...notesRead,
-    handler: async ({ path }, content: ContentStorage) => ({ path, file: await readNote(content, path) }),
+    handler: async ({ path, profile }, content: ContentStorage) => ({ path, file: profile === undefined
+      ? await readNote(content, path)
+      : await dashboard.get<NoteFile>(`/api/notes/${path.split("/").map(encodeURIComponent).join("/")}`, { profile }) }),
   }), noteContent, ({ path, file }) => {
     if (!file) return { content: [{ type: "text", text: `Note not found: ${path}\nRevision: null` }] };
     const blocks = file.content as unknown[];
     const text = blocksToText(Array.isArray(blocks) ? blocks : [blocks]);
     return { content: [{ type: "text", text: `# ${file.path}\nRevision: ${file.revision}\n\n${text}` }] };
-  });
+  }, withContentErrors);
 
   registerAction(server, defineAction({
     ...notesWrite,
@@ -92,7 +94,7 @@ export function registerNotesTools(server: McpServer, ctx: Context): void {
   registerAction(server, notesDevhubOpen, { execute: async ({ path: notePath }) => {
       const note = storage.read(notePath);
       if (!note) return { content: [{ type: "text", text: `Note not found: ${notePath}` }], isError: true };
-      const id = note.path.replace(/\.json$/i, "");
+        const id = note.path.replace(/\.(?:json|md)$/i, "");
       const href = defaultHrefForRef({ kind: "note", id, label: id });
       if (!href) return { content: [{ type: "text", text: `Could not resolve note path: ${notePath}` }], isError: true };
 
@@ -144,7 +146,13 @@ export function registerNotesTools(server: McpServer, ctx: Context): void {
 
   registerAction(server, defineAction({
     ...notesAppend,
-    handler: async ({ path, content }, storage: ContentStorage) => ({ path, ...await appendNote(storage, path, textToBlocks(content)) }),
+    handler: async (input, storage: ContentStorage) => {
+      if (input.profile === undefined) return notesAppend.handler(input, storage);
+      const file = await dashboard.patch<NoteFile & { existed: boolean }>(`/api/notes/${input.path.split("/").map(encodeURIComponent).join("/")}`, {
+        profile: input.profile, append: input.content, expectedRevision: input.expectedRevision,
+      });
+      return { path: input.path, existed: file.existed, file };
+    },
   }), noteContent, ({ path, existed, file }) => ({
     content: [{ type: "text", text: `${existed ? "Appended to" : "Created (was new)"}: ${path}\nRevision: ${file.revision}` }],
   }), withContentErrors);
@@ -174,7 +182,10 @@ export function registerNotesTools(server: McpServer, ctx: Context): void {
   registerAction(server, defineAction({
     ...notesDelete,
     input: notesDelete.input.extend({ expectedRevision: z.string().describe("Revision from notes_read") }),
-    handler: async ({ path, expectedRevision }, storage: ContentStorage) => ({ path, deleted: await storage.delete(noteFilePath(path), expectedRevision) }),
+    handler: async ({ path, expectedRevision }, storage: ContentStorage) => {
+      const existing = await readNote(storage, path);
+      return { path, deleted: await storage.delete(existing?.path ?? noteFilePath(path), expectedRevision) };
+    },
   }), noteContent, ({ path, deleted }) => ({
     content: [{ type: "text", text: `${deleted ? "Deleted" : "Not found"}: ${path}` }],
   }), withContentErrors);

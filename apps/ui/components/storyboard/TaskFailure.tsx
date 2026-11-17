@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { mutate } from "swr";
-import { recoverCardFailure } from "@/app/storyboard/board-actions";
+import { recoverCardFailure, retryWork } from "@/app/storyboard/board-actions";
 import type { BoardCard } from "../../../../packages/shared/ui-lib/storyboard/notes-board-shared";
 import { useTaskActionPending } from "@/lib/storyboard/task-action";
 import { useLive } from "@/lib/hooks/use-fetch";
+import type { BatchView } from "@shared/ui-lib/storyboard/batches";
 import { profileKey } from "@shared/tasks/profile-scope";
 import { FetchError } from "@/components/ui/FetchError";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
@@ -17,6 +18,7 @@ export function TaskFailure({ card, profile, onRefresh, requestedSection }: { re
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const pending = useTaskActionPending(card.taskId, profile);
   const log = useLive<{ lines: string[] }>(logs ? profileKey(`/api/tasks/failure/output?taskId=${encodeURIComponent(card.taskId)}`, profile) : null);
+  const batches = useLive<{ batches: BatchView[] }>(profile ? `/api/work/orchestrations?profile=${encodeURIComponent(profile)}` : null, { refreshInterval: 5000, keepPreviousData: true });
   if (!card.failure) return null;
   const refresh = () => {
     onRefresh();
@@ -24,7 +26,9 @@ export function TaskFailure({ card, profile, onRefresh, requestedSection }: { re
   };
   const act = async (action: "clear" | "restore" | "retry" | "resume") => {
     setError(null);
-    const result = await recoverCardFailure(card, action, profile, action === "resume" ? guidance : undefined);
+    const result = action === "retry"
+      ? await retryWork(card, "auto-retry", profile, batches.data?.batches)
+      : await recoverCardFailure(card, action, profile, action === "resume" ? guidance : undefined);
     if (!result.ok) setError({ key: card.failure!.key, message: result.error ?? "Couldn't confirm the update. Refresh before retrying." });
     else { setWriting(false); setGuidance(""); }
     refresh();

@@ -12,8 +12,8 @@ function collectNotePaths(entries: TreeEntry[], prefix = ""): string[] {
   const paths: string[] = [];
   for (const entry of entries) {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.type === "file" && entry.name.endsWith(".json")) {
-      paths.push(rel.replace(/\.json$/, ""));
+    if (entry.type === "file" && /\.(?:json|md)$/.test(entry.name)) {
+      paths.push(rel.replace(/\.(?:json|md)$/, ""));
     }
     if (entry.type === "dir" && entry.children) {
       paths.push(...collectNotePaths(entry.children, rel));

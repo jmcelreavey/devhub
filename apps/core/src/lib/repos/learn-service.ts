@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { resolveAiProvider } from "../ai/preference";
+import { formatGenerateError } from "../ai/generate";
 
 import { getGitHead, scanRepoContext, type RepoContext } from "./context";
 import { generateRepoLearnArtifacts } from "./learn-ai";
@@ -78,7 +79,7 @@ export async function loadRepoLearn(
       artifacts: generated,
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = formatGenerateError(error);
     return {
       context,
       gitHead,

@@ -37,7 +37,7 @@ function fixture() {
 async function writeTaskNote(notes: string, task: { id: string; startDate: string }) {
   const note = "task-notes/" + task.startDate + "-" + task.id;
   await new NotesStorage(notes).write(note, textToBlocks("# Fixture\n\n## Questions for you\n\n- [ ] Which repo?\n\n## Plan\n\nUse the fixture."), new NotesStorage(notes).read(note)?.revision ?? null);
-  return path.join(notes, note + ".json");
+  return path.join(notes, note + ".md");
 }
 
 async function send(endpoint: { port: number; token: string }, input: unknown): Promise<unknown> {

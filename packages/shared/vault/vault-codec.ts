@@ -1,12 +1,16 @@
+import { randomUUID } from "../random-uuid.ts";
+
 export interface VaultCodec {
   extension: string;
-  parse(raw: string): unknown;
-  serialize(content: unknown): string;
+  extensionForPath?: (filename: string) => string;
+  legacyExtensions?: string[];
+  parse(raw: string, filename?: string): unknown;
+  serialize(content: unknown, filename?: string): string;
 }
 
 const EMPTY_NOTE: unknown[] = [
   {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     type: "paragraph",
     props: { textColor: "default", backgroundColor: "default", textAlignment: "left" },
     content: [{ type: "text", text: "", styles: {} }],

@@ -15,7 +15,7 @@ export function buildCreatePrPrompt(input: CreatePrPromptInput): string {
     lines.push(
       `DevHub task id ${input.taskId} on ${input.date} — pass that exact id/date through the skill's DevHub sync step.`,
       TASK_STATUS_UPDATE_INSTRUCTION,
-      "Task note: once the PR exists, update it with the task_note_update MCP tool: set_status ready-for-review (draft-pr only if the user explicitly asked for a draft), set_meta addLinks with the PR, and set_status_update with what the PR does. Tidy stale items while you are there.",
+      "Task note: once the PR exists, update it with the task_note_update MCP tool: set_status ready-for-review (in-progress while an explicitly requested draft is still being prepared), set_meta addLinks with the PR, and set_status_update with what the PR does. Tidy stale items while you are there.",
     );
   }
   lines.push(

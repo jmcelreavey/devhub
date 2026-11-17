@@ -42,7 +42,7 @@ async function send(root: string, result: WriteResult, prepared: PreparedWrite, 
     result.state = "succeeded"; result.detail = result.receipt.detail;
   } catch (error) {
     if (error instanceof IntegrationError && ["auth", "invalid", "not-found", "conflict", "rate-limit", "unsupported"].includes(error.kind)) {
-      result.state = "failed"; result.detail = error.message;
+      result.state = "failed"; result.detail = error.message; result.code = error.code;
     }
   }
   result.finishedAt = stamp();
@@ -96,7 +96,7 @@ async function writeNowOnce(input: WriteInput, profile: string, signal: AbortSig
   try { prepared = await timed("prepare", () => provider.prepareWrite(input, { signal })); }
   catch (error) {
     // Keep the attempt in the trail: "I clicked and nothing happened" must be answerable.
-    if (error instanceof IntegrationError) { result.state = "failed"; result.detail = error.message; result.finishedAt = new Date(now).toISOString(); await save(root, result); }
+    if (error instanceof IntegrationError) { result.state = "failed"; result.detail = error.message; result.code = error.code; result.finishedAt = new Date(now).toISOString(); await save(root, result); }
     throw error;
   }
   result.prepared = prepared;

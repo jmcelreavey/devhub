@@ -12,7 +12,7 @@ import { useShortcutLabel } from "@/lib/hooks/use-modifier-key";
 function isKeepAliveHidden(node: HTMLElement | null): boolean {
   const panel = node?.closest("[data-workspace-tab-panel]");
   if (!(panel instanceof HTMLElement)) return false;
-  return panel.hidden || panel.inert;
+  return Boolean(panel.hidden || panel.inert);
 }
 
 export function RepoActionBar({

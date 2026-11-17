@@ -62,3 +62,17 @@ it.each(["profile", "ticket"])("rejects a changed %s while Jira is loading", asy
   await expect(refreshSourceContext("task-1", null)).rejects.toBeInstanceOf(SourceContextConflict);
   expect(readSourceContext("task-1").snapshot).toBeNull();
 });
+it("never acknowledges a shortened snapshot as complete context", async () => {
+  vi.mocked(getJiraSourceContext).mockResolvedValue({ ...source, truncated: true, commentTotal: 21 });
+  const context = await refreshSourceContext("task-1", null);
+  await expect(acknowledgeSourceContext("task-1", context.snapshot!.revision, context.briefRevision)).rejects.toThrow("Full required Jira context");
+  expect(readSourceContext("task-1").stale).toBe(true);
+});
+it("keeps the previous full source and review receipt when recovery of a later page fails", async () => {
+  const context = await refreshSourceContext("task-1", null);
+  await acknowledgeSourceContext("task-1", context.snapshot!.revision, context.briefRevision);
+  const previous = readSourceContext("task-1");
+  vi.mocked(getJiraSourceContext).mockRejectedValue(new Error("Couldn’t recover all Jira comments"));
+  await expect(refreshSourceContext("task-1", previous.snapshot!.revision)).rejects.toThrow("recover all");
+  expect(readSourceContext("task-1")).toEqual(previous);
+});

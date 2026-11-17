@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineAction } from "./define.ts";
+import { searchDateRangeInput } from "../search-date-range.ts";
 
 interface MediaContext<Input> { execute: (input: Input) => unknown }
 
@@ -19,7 +20,7 @@ export const notesMediaRead = defineAction<typeof notesMediaReadInput, MediaCont
   handler: (input, context) => context.execute(input),
 });
 
-export const notesMediaSearchInput = z.object({ query: z.string().max(300) });
+export const notesMediaSearchInput = searchDateRangeInput.safeExtend({ query: z.string().max(300) });
 export const notesMediaSearch = defineAction<typeof notesMediaSearchInput, MediaContext<z.output<typeof notesMediaSearchInput>>, unknown>({
   input: notesMediaSearchInput,
   http: { method: "GET", path: "/api/notes-media/search" },

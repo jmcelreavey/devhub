@@ -7,12 +7,16 @@ import { advanceBoo, HOLLOW_PREVIEW_KEY, isHollowFaceShot, isHollowPreview } fro
 import { effectEnabled, type ThemeEffectPreferences } from "@/lib/theme-effects";
 import { isTypingTarget } from "@/lib/typing-target";
 import { runtimeThemeAudio } from "@/lib/plugins/runtime-theme-audio";
+import { seasonalAudio } from "@/lib/themes/seasonal-audio";
 import { themeSurfaceMessage, themeSurfaceDocument } from "@/lib/plugins/runtime-theme-bridge";
 import { runtimeThemeAssetUrl, type PublicRuntimeTheme } from "../../../../packages/shared/ui-lib/plugins/runtime-theme-contract";
 import { runtimeThemeImages } from "@/lib/plugins/runtime-theme-images";
 import { observeRuntimeScene, RUNTIME_THEME_BLOCKED, RUNTIME_THEME_EDITING, RUNTIME_THEME_PROTECTED, type RuntimeSceneGeometry } from "@/lib/plugins/runtime-theme-layout";
 import { RuntimeThemeDecorations } from "./RuntimeThemeDecorations";
+import { SeasonalAmbiance } from "./SeasonalAmbiance";
 import { registerThemeLifecycle, reportThemeLifecycleFailure, useThemeEffects } from "./useThemeEffects";
+import { getSeasonalAmbiancePack, themeNeedsContentMask } from "@/lib/themes/seasonal-ambiance";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 const editing = RUNTIME_THEME_EDITING;
 const sceneStyle = { position: "fixed" as const, inset: 0, width: "100%", height: "100%", border: 0, background: "transparent", colorScheme: "normal", pointerEvents: "none" as const, zIndex: 18 };
@@ -46,11 +50,12 @@ function inUserGesture() {
 /** A passive scene gets lifecycle signals, coordinates and declared sound IDs only. */
 export function RuntimeThemeHost({ theme }: { theme: PublicRuntimeTheme }) {
   const preferences = useThemeEffects(theme.id);
-  const maskedScene = Boolean(theme.readableScene || theme.staticLayers?.some(layer => layer.placement === "ornament"));
+  const hostPack = getSeasonalAmbiancePack(theme);
+  const maskedScene = !hostPack && themeNeedsContentMask(theme);
   const motion = useGraphiteMotion();
   const { resolvedMode } = useTheme();
   const visible = useSyncExternalStore(subscribeVisibility, () => !document.hidden, () => false);
-  const audio = useRef<ReturnType<typeof runtimeThemeAudio> | null>(null);
+  const audio = useRef<ReturnType<typeof runtimeThemeAudio> | ReturnType<typeof seasonalAudio> | null>(null);
   const [sceneEpoch, setSceneEpoch] = useState(0);
   const sceneRoot = useRef<HTMLDivElement>(null);
   const fogRoot = useRef<HTMLDivElement>(null);
@@ -60,19 +65,31 @@ export function RuntimeThemeHost({ theme }: { theme: PublicRuntimeTheme }) {
 
   useEffect(() => {
     setSceneEpoch(Date.now());
-    const controller = runtimeThemeAudio(theme, () => reportThemeLifecycleFailure(theme.id, new Error("Theme audio could not start")));
+    const createAudio = hostPack ? seasonalAudio : runtimeThemeAudio;
+    const controller = createAudio(theme, () => reportThemeLifecycleFailure(theme.id, new Error("Theme audio could not start")));
     audio.current = controller;
     const gesture = (event: Event) => controller.gesture(event);
     window.addEventListener("pointerdown", gesture, { capture: true });
     window.addEventListener("keydown", gesture, { capture: true });
     const unregister = registerThemeLifecycle(theme.id, (next, patch) => controller.configure(next, !window.matchMedia("(prefers-reduced-motion: reduce)").matches && document.body.dataset.motion !== "off", !document.hidden, (patch.sound === true || patch.master === true) && inUserGesture()));
     return () => { unregister(); controller.dispose(); audio.current = null; window.removeEventListener("pointerdown", gesture, true); window.removeEventListener("keydown", gesture, true); };
-  }, [theme]);
+    // Asset identity is the revision; a new catalogue object must not remount the scene.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme.id, theme.revision]);
   useEffect(() => { audio.current?.configure(preferences, motion, visible); }, [preferences, motion, visible]);
   useEffect(() => {
-    if (!theme.readableScene && !theme.hostDecorations) return;
+    if (!hostPack || !effectEnabled(theme.id, preferences, "celebrations", motion)) return;
+    const celebrate = (event: Event) => {
+      const controller = audio.current;
+      if (event instanceof CustomEvent && ["task", "merge"].includes(event.detail) && controller && "celebrate" in controller) controller.celebrate();
+    };
+    window.addEventListener("devhub:graphite-celebrate", celebrate);
+    return () => window.removeEventListener("devhub:graphite-celebrate", celebrate);
+  }, [hostPack, theme.id, preferences, motion]);
+  useEffect(() => {
+    if (hostPack || (!theme.readableScene && !theme.hostDecorations)) return;
     function refresh() {
-      let stored: string | null = null;
+      let stored: string | null;
       try { stored = localStorage.getItem(HOLLOW_PREVIEW_KEY); } catch { stored = null; }
       const search = window.location.search;
       setRequestedPreview({ on: isHollowPreview(search, stored), face: isHollowFaceShot(search), rare: new URLSearchParams(search).get("hollowRare") === "1" });
@@ -81,7 +98,7 @@ export function RuntimeThemeHost({ theme }: { theme: PublicRuntimeTheme }) {
     window.addEventListener("storage", refresh);
     window.addEventListener("popstate", refresh);
     return () => { window.removeEventListener("storage", refresh); window.removeEventListener("popstate", refresh); };
-  }, [theme.readableScene, theme.hostDecorations]);
+  }, [hostPack, theme.readableScene, theme.hostDecorations]);
   useEffect(() => {
     if (!maskedScene || !visible || !preferences.master) return;
     return observeRuntimeScene(next => {
@@ -101,15 +118,17 @@ export function RuntimeThemeHost({ theme }: { theme: PublicRuntimeTheme }) {
     });
   }, [maskedScene, theme.revision, visible, preferences.master]);
   useEffect(() => {
-    if (!theme.logo) return;
+    const pack = getSeasonalAmbiancePack(theme);
+    const href = pack?.brand[resolvedMode] ?? (theme.logo ? runtimeThemeAssetUrl(theme, "logo") : undefined);
+    if (!href) return;
     const link = document.createElement("link");
     link.rel = "icon";
-    link.type = theme.logo.path.endsWith(".png") ? "image/png" : "image/webp";
-    link.href = runtimeThemeAssetUrl(theme, "logo");
+    link.type = href.endsWith(".png") ? "image/png" : href.endsWith(".svg") ? "image/svg+xml" : "image/webp";
+    link.href = href;
     document.head.appendChild(link);
     return () => link.remove();
-  }, [theme]);
-  if (!visible || !preferences.master) return null;
+  }, [theme, resolvedMode]);
+  if (!preferences.master) return null;
   const preview = {
     on: motion && requestedPreview.on,
     face: motion && requestedPreview.face && effectEnabled(theme.id, preferences, "jumpScares", motion),
@@ -118,7 +137,9 @@ export function RuntimeThemeHost({ theme }: { theme: PublicRuntimeTheme }) {
   const room = geometry?.layout.room;
   const roomStyles = room ? { "--runtime-room-left": `${room[0] + 8}px`, "--runtime-room-top": `${room[1] + 8}px`, "--runtime-room-right": `${innerWidth - room[2] + 8}px` } as CSSProperties : {};
   let scene = null;
-  if ((motion || theme.staticSurface) && theme.surface) {
+  if (hostPack) {
+    scene = null;
+  } else if ((motion || theme.staticSurface) && theme.surface) {
     const props = { theme, preferences, geometry, preview, onAudio, motion, sceneEpoch };
     scene = <>
       {theme.fogLayer ? <div ref={fogRoot} data-runtime-theme-fog style={{ ...sceneLayerStyle(theme), ...(geometry ? maskStyle(geometry.mistMask) : { visibility: "hidden" }) }}><RuntimeThemeScene {...props} layer="fog" /></div> : null}
@@ -139,7 +160,8 @@ export function RuntimeThemeHost({ theme }: { theme: PublicRuntimeTheme }) {
     scene = <div data-runtime-theme-static aria-hidden="true" style={{ ...sceneLayerStyle(theme), background: `url("${runtimeThemeAssetUrl(theme, "static")}") center / cover no-repeat` }} />;
   }
   return <>
-    {theme.hostDecorations ? <RuntimeThemeDecorations theme={theme} interaction={effectEnabled(theme.id, preferences, "interaction", motion)} motion={motion} preview={preview.on} /> : null}
+    <SeasonalAmbiance theme={theme} preferences={preferences} motion={motion} visible={visible} />
+    {!hostPack && theme.hostDecorations ? <RuntimeThemeDecorations theme={theme} interaction={effectEnabled(theme.id, preferences, "interaction", motion)} motion={motion} preview={preview.on} /> : null}
     {maskedScene ? <div ref={sceneRoot} data-runtime-theme-root aria-hidden="true" style={{ ...sceneLayerStyle(theme), ...(geometry ? maskStyle(geometry.sceneMask) : { visibility: "hidden" }) }}>{scene}</div> : scene}
   </>;
 }
@@ -172,7 +194,7 @@ function RuntimeThemeScene({ theme, preferences, geometry, preview, onAudio, mot
         const result: unknown = await response.json();
         if (!result || typeof result !== "object" || !("html" in result) || typeof result.html !== "string" || result.html.length > 256 * 1024) throw new Error("Invalid theme surface");
         const images = await runtimeThemeImages(theme, controller.signal);
-        if (!controller.signal.aborted) setSurface({ html: result.html, nonce: crypto.randomUUID(), images });
+        if (!controller.signal.aborted) setSurface({ html: result.html, nonce: randomUUID(), images });
       } catch { if (!cancelled) reportThemeLifecycleFailure(theme.id, new Error("Theme surface could not load")); }
       finally { window.clearTimeout(timeout); }
     }

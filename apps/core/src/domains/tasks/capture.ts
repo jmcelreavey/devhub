@@ -7,6 +7,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { existingNoteFilePath, noteMarkdownCodec } from "../../../../../packages/shared/vault/note-codec";
 import { getNotesDir } from "../../lib/notes/dir";
 import { createFileContentStorage } from "../../../../../packages/shared/storage/file-content";
 import { textToBlocks } from "../../../../../packages/shared/ui-lib/markdown-convert";
@@ -154,10 +155,11 @@ export async function captureDraftTask(input: CaptureInput): Promise<CaptureResu
   );
   const source = { ...task, date };
   const notePath = taskNotePath(source);
-  const file = path.join(getNotesDir(), `${notePath}.json`);
+  const filename = existingNoteFilePath(getNotesDir(), notePath);
+  const file = path.join(getNotesDir(), filename);
   if (!fs.existsSync(file)) {
     const markdown = `${buildTaskNoteMarkdown(source).trimEnd()}\n\n${buildCaptureSection(input.detail, context)}`;
-    await createFileContentStorage(getNotesDir()).write(notePath + ".json", JSON.stringify(textToBlocks(markdown), null, 2), null);
+    await createFileContentStorage(getNotesDir()).write(filename, noteMarkdownCodec.serialize(textToBlocks(markdown), filename), null);
   }
   return { task, date, notePath, context };
 }

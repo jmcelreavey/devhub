@@ -9,6 +9,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { isNoteFile, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import {
   detectJsonFileType,
   extractPlainTextFromBlockNote,
@@ -91,12 +92,12 @@ function readNotes(): RawDoc[] {
   const knownRepos = knownRepoNames();
   const docs: RawDoc[] = [];
 
-  for (const file of walkFiles(root, (name) => name.endsWith(".json"))) {
-    const relPath = path.relative(root, file).replace(/\.json$/, "");
+  for (const file of walkFiles(root, isNoteFile)) {
+    const relPath = path.relative(root, file).replace(/\.(?:json|md)$/, "");
     let text: string | null = null;
-    let mtime = 0;
+    let mtime: number;
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, "utf-8")) as unknown;
+      const parsed = parseNoteFile(fs.readFileSync(file, "utf-8"), file);
       mtime = fs.statSync(file).mtimeMs;
       const type = detectJsonFileType(parsed);
       if (type === "tldraw") text = extractPlainTextFromTldraw(parsed);
@@ -274,7 +275,7 @@ export function sourcesNewestMtime(): number {
     }
   };
 
-  for (const file of walkFiles(getNotesDir(), (name) => name.endsWith(".json"))) consider(file);
+  for (const file of walkFiles(getNotesDir(), isNoteFile)) consider(file);
   for (const file of walkFiles(getDocsDir(), (name) => name.endsWith(".md"))) consider(file);
 
   const itemsDir = path.join(getActiveTasksDir(), "items");

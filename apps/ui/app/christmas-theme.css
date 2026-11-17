@@ -1,0 +1,257 @@
+/* ─── The Mistletoe Workshop (Christmas) ───
+   Santa red, snow white and tinsel gold. Static styling is part of the theme
+   itself, so it follows the preset. Anything that moves sits behind a
+   theme-effect switch and both motion kill-switches (prefers-reduced-motion
+   and body[data-motion="off"]). Colours come from the pack's `--xmas-*`
+   tokens (lib/themes/seasonal-ambiance.ts). */
+
+:root[data-theme-preset="christmas"] {
+  --xmas-candy: repeating-linear-gradient(-45deg, var(--xmas-red) 0 4px, var(--xmas-stripe) 4px 8px);
+  --xmas-ribbon: repeating-linear-gradient(-45deg, var(--xmas-red) 0 6px, var(--xmas-stripe) 6px 9px, var(--xmas-red) 9px 15px, var(--xmas-gold) 15px 18px);
+  --focus-ring-color: var(--xmas-gold);
+}
+:root[data-theme-preset="christmas"][data-theme="light"] { --focus-ring-color: var(--accent-text); }
+
+/* Night sky: warm red and gold glows plus a scatter of stars (confetti in light mode).
+   The body sets `background` inline, so the longhands need !important. */
+:root[data-theme-preset="christmas"] body {
+  background-image:
+    radial-gradient(60vw 44vh at 40% -12%, var(--xmas-aurora-1), transparent 70%),
+    radial-gradient(52vw 38vh at 96% -6%, var(--xmas-aurora-2), transparent 70%),
+    radial-gradient(80vw 50vh at 55% 112%, var(--xmas-aurora-3), transparent 70%),
+    radial-gradient(circle at 24px 36px, var(--xmas-star) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 122px 84px, var(--xmas-star) 0 .9px, transparent 1.5px),
+    radial-gradient(circle at 70px 148px, var(--xmas-star) 0 1.4px, transparent 2px),
+    radial-gradient(circle at 168px 18px, var(--xmas-star) 0 .8px, transparent 1.4px) !important;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 190px 190px, 190px 190px, 190px 190px, 190px 190px !important;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat, repeat, repeat !important;
+  background-attachment: fixed !important;
+}
+
+/* ─── The red sidebar ───
+   Painted Santa red in both modes, so its text tokens are retinted locally.
+   The aside sets `background` inline, so the longhands need !important. */
+:root[data-theme-preset="christmas"] :is(aside:has(> nav), #mobile-nav-drawer) {
+  --text: var(--xmas-side-text);
+  --text-muted: var(--xmas-side-muted);
+  --text-subtle: var(--xmas-side-subtle);
+  --border: var(--xmas-side-line);
+  --border-muted: var(--xmas-side-line);
+  --bg-elevated: var(--xmas-side-hover);
+  --bg-overlay: var(--xmas-side-hover);
+  --accent-text: var(--xmas-side-text);
+  color: var(--text);
+}
+:root[data-theme-preset="christmas"] aside:has(> nav) {
+  background-image:
+    repeating-linear-gradient(-45deg, var(--xmas-snow) 0 4px, var(--xmas-red-deep) 4px 8px),
+    linear-gradient(180deg, var(--xmas-side-glow), transparent 30%),
+    linear-gradient(0deg, var(--xmas-side-shade), transparent 45%) !important;
+  background-size: 4px 100%, 100% 100%, 100% 100% !important;
+  background-position: right top, 0 0, 0 0 !important;
+  background-repeat: no-repeat !important;
+  border-right-color: transparent !important;
+}
+
+/* Nav icons alternate snow, gold and ice like baubles on the tree. */
+:root[data-theme-preset="christmas"] aside nav .nav-item-icon { opacity: 1; color: var(--xmas-snow); }
+:root[data-theme-preset="christmas"] aside nav > div > div:nth-child(3n) .nav-item-icon { color: var(--xmas-gold); }
+:root[data-theme-preset="christmas"] aside nav > div > div:nth-child(3n + 1) .nav-item-icon { color: var(--xmas-ice); }
+:root[data-theme-preset="christmas"] aside :is(.nav-item, .nav-item-collapsed)[data-active] {
+  color: var(--xmas-side-text);
+  background: var(--xmas-side-active);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xmas-gold) 55%, transparent), 0 2px 10px var(--xmas-side-shade);
+}
+:root[data-theme-preset="christmas"] aside :is(.nav-item, .nav-item-collapsed)[data-active] .nav-item-icon { color: var(--xmas-gold); }
+@media (hover: hover) {
+  :root[data-theme-preset="christmas"] aside :is(.nav-item, .nav-item-collapsed):not([data-active]):hover { background: var(--xmas-side-hover); color: var(--xmas-side-text); }
+}
+:root[data-theme-preset="christmas"] .nav-rail { width: 3px; background: var(--xmas-gold); }
+
+/* Group labels hang a little gold bauble and a tinsel line. */
+:root[data-theme-preset="christmas"] .nav-group-label::before {
+  content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .85) 0 1px, transparent 2px), var(--xmas-gold);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--xmas-gold) 70%, transparent);
+}
+:root[data-theme-preset="christmas"] .nav-group-label::after {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--xmas-gold) 70%, transparent), transparent);
+}
+
+/* The top bar and tab strip borrow --bg-sidebar; keep the red on the sidebar
+   so their dark icons stay legible, and let the night sky show through. */
+:root[data-theme-preset="christmas"] :is(.hub-topbar, .workspace-tabs) { background-color: transparent; }
+
+/* A candy-stripe ribbon under the top bar ties the lights to the page. */
+:root[data-theme-preset="christmas"] .hub-topbar {
+  border-bottom-color: transparent;
+  background-image: var(--xmas-ribbon);
+  background-size: 100% 3px;
+  background-position: bottom;
+  background-repeat: no-repeat;
+}
+
+/* Page titles: snow fading into red, with a sprig of holly.
+   Only plain-text titles, so nested badges and icons keep their own colour. */
+:root[data-theme-preset="christmas"] .page-title:not(:has(*)) {
+  background-image: linear-gradient(100deg, var(--text) 35%, var(--xmas-title-end));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+:root[data-theme-preset="christmas"] .page-title:not(:has(*))::after {
+  content: ""; display: inline-block; width: 20px; height: 18px; margin-left: 8px; vertical-align: -1px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 18'%3E%3Cpath d='M9 9C6 3 2 5 1 2c1 3-1 5 1 7 2-1 4 0 7 0Z' fill='%231f8f4e'/%3E%3Cpath d='M11 9c3-6 7-4 8-7-1 3 1 5-1 7-2-1-4 0-7 0Z' fill='%23167a41'/%3E%3Ccircle cx='8' cy='12' r='2.4' fill='%23ff3347'/%3E%3Ccircle cx='12.4' cy='12' r='2.4' fill='%23c8102e'/%3E%3Ccircle cx='10.2' cy='15.2' r='2.4' fill='%23e8193f'/%3E%3Ccircle cx='7.4' cy='11.3' r='.7' fill='%23fff' opacity='.85'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Cards and Work threads wear a candy-stripe ribbon across the top. */
+:root[data-theme-preset="christmas"] :is(.card, .thread-list) {
+  background-image: var(--xmas-ribbon);
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
+}
+:root[data-theme-preset="christmas"] .card > .card-header:first-child {
+  background-image: var(--xmas-ribbon), linear-gradient(90deg, color-mix(in srgb, var(--xmas-red) 9%, transparent), transparent 65%);
+  background-size: 100% 3px, 100% 100%;
+  background-repeat: no-repeat;
+}
+@media (hover: hover) {
+  :root[data-theme-preset="christmas"] .thread-list > li:hover {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--xmas-red) 10%, transparent), transparent 70%);
+  }
+}
+
+/* Buttons: primary actions are wrapped in gold foil. */
+:root[data-theme-preset="christmas"] .btn-primary:not(:disabled) {
+  color: var(--xmas-foil-ink);
+  border-color: color-mix(in srgb, var(--xmas-foil-lo) 80%, var(--xmas-foil-ink));
+  background: linear-gradient(180deg, var(--xmas-foil-hi), var(--xmas-gold) 55%, var(--xmas-foil-lo));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 1px 8px color-mix(in srgb, var(--xmas-gold) 30%, transparent);
+}
+:root[data-theme-preset="christmas"] .btn-primary:not(:disabled):hover {
+  background: linear-gradient(180deg, var(--xmas-foil-hi), var(--xmas-foil-hi) 30%, var(--xmas-gold));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 2px 14px color-mix(in srgb, var(--xmas-gold) 45%, transparent);
+}
+:root[data-theme-preset="christmas"] .btn-ghost:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--xmas-red) 60%, var(--border));
+  background: color-mix(in srgb, var(--xmas-red) 8%, var(--bg-elevated));
+}
+
+/* Candy-cane scrollbars and selection. */
+:root[data-theme-preset="christmas"] ::-webkit-scrollbar-thumb { background-image: var(--xmas-candy); }
+:root[data-theme-preset="christmas"] ::-webkit-scrollbar-thumb:hover { background-image: repeating-linear-gradient(-45deg, var(--xmas-gold) 0 4px, var(--xmas-stripe) 4px 8px); }
+@supports not selector(::-webkit-scrollbar) {
+  :root[data-theme-preset="christmas"] * { scrollbar-color: color-mix(in srgb, var(--xmas-red) 75%, transparent) transparent; }
+}
+:root[data-theme-preset="christmas"][data-theme-fx-master] ::selection,
+:root[data-theme-preset="christmas"] ::selection { background: var(--xmas-selection); color: #fff; }
+
+/* Skeletons shimmer through gold and red. */
+:root[data-theme-preset="christmas"] .skeleton {
+  background-image: linear-gradient(90deg,
+    var(--bg-elevated) 25%,
+    color-mix(in srgb, var(--xmas-gold) 16%, var(--bg-overlay)) 45%,
+    color-mix(in srgb, var(--xmas-red) 16%, var(--bg-overlay)) 55%,
+    var(--bg-elevated) 75%);
+}
+
+/* Celebration toast: a wrapped present with a candy-stripe border. */
+:root[data-theme-preset="christmas"] .theme-celebration {
+  border: 3px solid transparent;
+  border-radius: 16px;
+  background: linear-gradient(var(--bg-elevated), var(--bg-elevated)) padding-box, var(--xmas-ribbon) border-box;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .35), 0 0 28px color-mix(in srgb, var(--xmas-red) 30%, transparent);
+  font-weight: 600;
+}
+
+/* ─── Fairy lights: red, gold, warm white and ice, with a soft twinkle ─── */
+:root[data-seasonal-ambiance="christmas"] .seasonal-light {
+  --bulb: var(--xmas-red);
+  top: 8px; left: calc(50% - 3.5px); width: 7px; height: 10px; border-radius: 3px 3px 50% 50%;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, .9) 0 1px, transparent 2.5px), var(--bulb);
+  box-shadow: 0 1px 6px var(--bulb), 0 3px 18px color-mix(in srgb, var(--bulb) 50%, transparent);
+}
+:root[data-seasonal-ambiance="christmas"] .seasonal-light-drop:nth-child(4n + 2) .seasonal-light { --bulb: var(--xmas-gold); }
+:root[data-seasonal-ambiance="christmas"] .seasonal-light-drop:nth-child(4n + 3) .seasonal-light { --bulb: var(--xmas-snow); }
+:root[data-seasonal-ambiance="christmas"] .seasonal-light-drop:nth-child(4n) .seasonal-light { --bulb: var(--xmas-ice); }
+
+/* ─── Snowfall: three parallax layers of tiled flakes, compositor-only ─── */
+.seasonal-snow {
+  position: absolute; inset: 0; overflow: clip;
+  /* Heavier at the edges, clear across the reading area. */
+  mask-image: radial-gradient(ellipse 60% 56% at 55% 52%, transparent 35%, #000 100%);
+  -webkit-mask-image: radial-gradient(ellipse 60% 56% at 55% 52%, transparent 35%, #000 100%);
+}
+.seasonal-snow > i {
+  --tile: 220px;
+  position: absolute; left: -24px; right: -24px; top: calc(var(--tile) * -1); bottom: 0;
+  background-image:
+    radial-gradient(circle at 20px 30px, var(--xmas-flake) 0 1.6px, transparent 2.3px),
+    radial-gradient(circle at 110px 70px, var(--xmas-flake) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle at 180px 140px, var(--xmas-flake) 0 2px, transparent 2.7px),
+    radial-gradient(circle at 60px 180px, var(--xmas-flake) 0 1.3px, transparent 2px),
+    radial-gradient(circle at 150px 20px, var(--xmas-flake) 0 1px, transparent 1.6px);
+  background-size: var(--tile) var(--tile);
+  opacity: .8;
+}
+.seasonal-snow > i:nth-child(2) { --tile: 320px; opacity: .55; background-position: 90px 40px; }
+.seasonal-snow > i:nth-child(3) { --tile: 160px; opacity: .4; background-position: 30px 70px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-seasonal-ambiance="christmas"][data-theme-fx-motion="on"]:not([data-seasonal-paused]) body:not([data-motion="off"]) .seasonal-light {
+    animation: xmas-twinkle 3.4s ease-in-out infinite;
+  }
+  :root[data-seasonal-ambiance="christmas"] .seasonal-light-drop:nth-child(3n + 2) .seasonal-light { animation-delay: -1.3s; animation-duration: 4.2s; }
+  :root[data-seasonal-ambiance="christmas"] .seasonal-light-drop:nth-child(3n) .seasonal-light { animation-delay: -2.4s; animation-duration: 2.9s; }
+
+  :root[data-seasonal-ambiance="christmas"][data-theme-fx-motion="on"] body:not([data-motion="off"]) .seasonal-snow > i {
+    animation: xmas-snow-fall 16s linear infinite, xmas-snow-sway 5s ease-in-out infinite alternate;
+  }
+  :root[data-seasonal-ambiance="christmas"] .seasonal-snow > i:nth-child(2) { animation-duration: 13s, 7s; }
+  :root[data-seasonal-ambiance="christmas"] .seasonal-snow > i:nth-child(3) { animation-duration: 22s, 4s; }
+  :root[data-seasonal-paused] .seasonal-snow > i { animation-play-state: paused; }
+}
+/* Snow only means anything while it falls. */
+@media (prefers-reduced-motion: reduce) { .seasonal-snow { display: none; } }
+body[data-motion="off"] .seasonal-snow { display: none; }
+
+@keyframes xmas-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+/* Moving exactly one tile keeps the loop seamless. */
+@keyframes xmas-snow-fall { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, var(--tile), 0); } }
+@keyframes xmas-snow-sway { from { translate: -10px 0; } to { translate: 10px 0; } }
+
+/* ─── Sidebar countdown under the workshop ─── */
+:root[data-seasonal-ambiance="christmas"][data-theme-fx-ornaments="on"] .seasonal-sidebar-ornaments:not([hidden]) { height: 232px; flex-direction: column; align-items: center; }
+.seasonal-countdown {
+  margin: -4px 0 0; padding: 3px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; letter-spacing: .01em;
+  color: var(--xmas-red-deep, var(--text));
+  background: linear-gradient(var(--xmas-snow), var(--xmas-snow)) padding-box, repeating-linear-gradient(-45deg, var(--xmas-gold) 0 4px, var(--xmas-snow) 4px 8px) border-box;
+  border: 2px solid transparent;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+  white-space: nowrap;
+}
+
+/* ─── Pointer extras: red, gold, snow and ice trail; click sparkles ─── */
+:root[data-theme-preset="christmas"] .seasonal-cursor-trail:not(.seasonal-cursor-snowfall) > span { background: var(--xmas-red); }
+:root[data-theme-preset="christmas"] .seasonal-cursor-trail:not(.seasonal-cursor-snowfall) > span:nth-child(4n + 2) { background: var(--xmas-gold); }
+:root[data-theme-preset="christmas"] .seasonal-cursor-trail:not(.seasonal-cursor-snowfall) > span:nth-child(4n + 3) { background: var(--xmas-ice); }
+:root[data-theme-preset="christmas"][data-theme="dark"] .seasonal-cursor-trail:not(.seasonal-cursor-snowfall) > span:nth-child(4n) { background: var(--xmas-snow); }
+.seasonal-cursor-trail.seasonal-click-sparkles > span {
+  width: 9px; height: 9px; mask: none;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+
+/* ─── Celebration burst: baubles, stars and ribbon scraps ─── */
+.xmas-burst { position: fixed; inset: 0; overflow: clip; contain: strict; pointer-events: none; z-index: 9690; }
+.xmas-burst > i { position: absolute; left: 0; top: 0; width: 10px; height: 10px; opacity: 0; background-color: var(--xmas-red); will-change: transform, opacity; }
+.xmas-burst > i:nth-child(4n + 2) { background-color: var(--xmas-gold); }
+.xmas-burst > i:nth-child(4n + 3) { background-color: var(--xmas-snow); box-shadow: 0 0 0 1px color-mix(in srgb, var(--xmas-red) 35%, transparent); }
+.xmas-burst > i:nth-child(4n) { background-color: var(--xmas-red-deep); }
+.xmas-burst > i:nth-child(3n + 1) { border-radius: 50%; background-image: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .85) 0 1.5px, transparent 3px); }
+.xmas-burst > i:nth-child(3n + 2) { width: 12px; height: 12px; clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.xmas-burst > i:nth-child(3n) { width: 6px; height: 12px; border-radius: 1px; background-image: repeating-linear-gradient(-45deg, transparent 0 2px, rgba(255, 255, 255, .8) 2px 3.5px); }
+
+@media (forced-colors: active), print {
+  .seasonal-snow, .xmas-burst, .seasonal-countdown { display: none; }
+}

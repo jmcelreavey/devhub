@@ -7,6 +7,7 @@
 .status { margin: 10px 0 0; color: var(--text-muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .primary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 24px 0; }
 .primary > :global(.btn) { justify-self: start; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .primary p { font-size: 13px; line-height: 1.6; color: var(--text-muted); margin: 0; }
 .section { border-top: 1px solid var(--border); }
 .section > summary { padding: 18px 0; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--text); }
@@ -56,7 +57,25 @@
 .timeline details { margin-top: 4px; font-size: 12px; }
 .timeline details summary { cursor: pointer; color: var(--text-muted, inherit); }
 
-.reviewNote { margin-top: 14px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; max-height: 70vh; overflow: auto; }
+/* Review summary: outcome, top findings, QA and links. Uses .tone-panel for its frame. */
+.reviewSummary { display: grid; gap: 12px; font-size: 13px; line-height: 1.5; }
+.reviewHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.reviewHead h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.reviewCounts { color: var(--text-muted); font-size: 12px; }
+.primary .verdict { margin: 0; color: var(--text); }
+.highlights { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.highlights li { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; gap: 10px; overflow-wrap: anywhere; }
+.highlights li > :global(.badge) { justify-self: start; white-space: nowrap; }
+.highlights .more { display: block; color: var(--text-muted); font-size: 12px; }
+.reviewFacts { display: grid; gap: 6px; margin: 0; }
+.reviewFacts > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; gap: 10px; }
+.reviewFacts dt { color: var(--text-muted); font-size: 12px; }
+.reviewFacts dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--text-muted); }
+.reviewFacts a, .reviewLink, .fullReview > summary { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }
+.reviewFacts a, .reviewLink { display: inline-flex; align-items: center; gap: 4px; }
+.reviewLink { justify-self: start; font-size: 12px; }
+.fullReview > summary { cursor: pointer; font-size: 12px; }
+.fullReview[open] > summary { margin-bottom: 8px; }
 
 .questionCount { margin: 0 0 8px; font-size: 12px; color: var(--text-muted, inherit); }
 .questionNoteLink { margin: 10px 0 0; font-size: 12px; }

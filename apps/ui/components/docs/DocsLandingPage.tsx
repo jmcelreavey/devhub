@@ -1,5 +1,6 @@
 import Link from "@/lib/navigation";
-import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
+import { useState } from "react";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { ArrowRight, BookOpen, Clock, Folder } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DocIcon } from "@/components/docs/doc-icons";
@@ -102,6 +103,8 @@ export function DocsLandingPage({
   recent: DocSummary[];
   totalDocs: number;
 }) {
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
   if (totalDocs === 0) {
     return (
       <div className="lib-shell" data-layout="wide">
@@ -138,6 +141,8 @@ export function DocsLandingPage({
 
   const primaryAreas = areas.filter((section) => !section.meta.secondary);
   const secondaryAreas = areas.filter((section) => section.meta.secondary);
+  const matches = [...bySlug.values()].filter((doc) => !doc.draft &&
+    [doc.title, doc.description, doc.slug, ...doc.tags].join(" ").toLowerCase().includes(query));
 
   return (
     <div className="lib-shell" data-layout="wide">
@@ -147,10 +152,7 @@ export function DocsLandingPage({
             <div className="min-w-0">
               <h1 className="lib-hero-title">Documentation</h1>
               <p className="lib-hero-sub">
-                How DevHub is put together and how to work on it — {totalDocs} pages across{" "}
-                {areas.length} areas. Search the full text from{" "}
-                <kbd className="lib-kbd">Filter docs</kbd> in the sidebar, or{" "}
-                <ShortcutKbd className="lib-kbd" keys="P" /> anywhere.
+                Guides, architecture and reference for DevHub.
               </p>
             </div>
             <NewDocButton
@@ -159,9 +161,27 @@ export function DocsLandingPage({
               withIcon
             />
           </div>
+          <SearchInput value={search} onChange={setSearch} placeholder="Find a doc by title, topic or tag" wrapperClassName="mt-4" />
         </header>
 
-        <FirstRunPath docs={firstRun} />
+        {query ? (
+          <section className="lib-section" aria-label="Matching docs">
+            <h2 className="lib-areas-title">{matches.length} {matches.length === 1 ? "match" : "matches"}</h2>
+            {matches.length ? <ul className="lib-recent">
+              {matches.map((doc) => <li key={doc.slug}>
+                <DocRowLink href={doc.href} className="lib-recent-row">
+                  <DocIcon name={doc.icon} size={13} className="lib-card-icon" aria-hidden />
+                  <span className="min-w-0 flex-1"><span className="block text-sm">{doc.title}</span><span className="block text-xs text-text-muted truncate">{doc.description}</span></span>
+                </DocRowLink>
+              </li>)}
+            </ul> : <EmptyState title="No matching docs" subtitle="Try a different title, topic or tag." />}
+          </section>
+        ) : <>
+
+        <details className="lib-section">
+          <summary className="cursor-pointer text-sm text-text-muted">Getting started</summary>
+          <FirstRunPath docs={firstRun} />
+        </details>
 
         <section className="lib-section">
           <h2 className="lib-areas-title">Browse by area</h2>
@@ -173,14 +193,14 @@ export function DocsLandingPage({
         </section>
 
         {secondaryAreas.length > 0 ? (
-          <section className="lib-section">
-            <h2 className="lib-areas-title">Plans and history</h2>
+          <details className="lib-section">
+            <summary className="cursor-pointer text-sm text-text-muted">Plans and history</summary>
             <div className="lib-area-grid">
               {secondaryAreas.map((section) => (
                 <SectionCard key={section.meta.id} section={section} />
               ))}
             </div>
-          </section>
+          </details>
         ) : null}
 
         {recent.length > 0 ? (
@@ -191,7 +211,7 @@ export function DocsLandingPage({
               <SectionMenuHint />
             </h2>
             <ul className="lib-recent">
-              {recent.map((doc) => (
+              {recent.filter((doc) => !secondaryAreas.some((section) => section.meta.id === doc.section)).slice(0, 5).map((doc) => (
                 <li key={doc.slug}>
                   <DocRow doc={doc} className="lib-recent-item">
                     <DocRowLink href={doc.href} className="lib-recent-row">
@@ -207,6 +227,7 @@ export function DocsLandingPage({
             </ul>
           </section>
         ) : null}
+        </>}
       </div>
     </div>
   );

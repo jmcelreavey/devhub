@@ -27,6 +27,9 @@ let degradedDomains: Set<string> | null = new Set();
 let reconnect: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = 2_000;
 let sourceUrl = "";
+/** A stream opened for a changed scope, not yet ready; the current one stays live until it is. */
+let pending: EventSource | undefined;
+let resubscribeTimer: ReturnType<typeof setTimeout> | undefined;
 
 function streamUrl(): string {
   const params = new URLSearchParams();
@@ -78,6 +81,10 @@ function refreshSubscribers(domain?: string) {
 function disconnect() {
   clearTimeout(reconnect);
   reconnect = undefined;
+  clearTimeout(resubscribeTimer);
+  resubscribeTimer = undefined;
+  pending?.close();
+  pending = undefined;
   source?.close();
   source = undefined;
   sourceUrl = "";
@@ -104,6 +111,11 @@ function connect() {
     setConnected(true);
     refreshSubscribers();
   });
+  wire(current);
+}
+
+/** Live-stream handlers shared by a fresh connection and one adopted after a scope change. */
+function wire(current: EventSource) {
   current.addEventListener("degraded", (event) => {
     if (source !== current) return;
     try {
@@ -135,6 +147,51 @@ function connect() {
   };
 }
 
+/**
+ * Move to a stream for a changed subscription set without a gap.
+ *
+ * The new stream opens first and the old one keeps delivering until the new
+ * one reports ready, so nothing is missed and nobody needs catching up.
+ * Closing first and catching up afterwards made every view in the app refetch
+ * whenever a repo was selected (twice: once for the old repo leaving, once for
+ * the new one arriving), which queued the repo's own reads behind them.
+ * Batched per tick so a remove-then-add is one move.
+ */
+function resubscribe() {
+  if (resubscribeTimer) return;
+  resubscribeTimer = setTimeout(() => {
+    resubscribeTimer = undefined;
+    const url = streamUrl();
+    if (!source || sourceUrl === url) return;
+    pending?.close();
+    const next = new EventSource(url);
+    pending = next;
+    next.addEventListener("ready", (event) => {
+      if (pending !== next) return;
+      pending = undefined;
+      source?.close();
+      source = next;
+      sourceUrl = url;
+      try {
+        const payload = JSON.parse((event as MessageEvent<string>).data) as { degradedDomains?: unknown };
+        degradedDomains = Array.isArray(payload.degradedDomains) && payload.degradedDomains.every((domain) => typeof domain === "string")
+          ? new Set(payload.degradedDomains) : null;
+      } catch {
+        degradedDomains = null;
+      }
+      wire(next);
+      setConnected(true);
+    });
+    next.onerror = () => {
+      if (pending !== next) return;
+      // The move failed: fall back to a plain reconnect, which does catch up.
+      disconnect();
+      reconnect = setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 30_000);
+    };
+  }, 0);
+}
+
 function visibilityChanged() {
   if (document.visibilityState === "hidden") {
     disconnect();
@@ -150,12 +207,15 @@ export function subscribeToTaskEvents(subscriber: Subscriber): () => void {
     document.addEventListener("visibilitychange", visibilityChanged);
     window.addEventListener("online", visibilityChanged);
   }
-  if (source && sourceUrl !== streamUrl()) disconnect();
-  connect();
+  if (source) {
+    if (sourceUrl !== streamUrl()) resubscribe();
+  } else {
+    connect();
+  }
   return () => {
     subscribers.delete(subscriber);
     if (subscribers.size) {
-      if (source && sourceUrl !== streamUrl()) { disconnect(); connect(); }
+      if (source && sourceUrl !== streamUrl()) resubscribe();
       return;
     }
     disconnect();

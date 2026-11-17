@@ -2,9 +2,10 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "@/lib/navigation";
+import { openInBrowser } from "@/lib/desktop/bridge";
 import { Calendar, Cpu, FileText, FolderGit2, GitPullRequest, Globe, Link2, ListChecks, Ticket, Workflow } from "lucide-react";
 import { defaultHrefForRef, taskNoteLinkToEntityRef } from "@shared/entity-note/index.ts";
-import { TASK_NOTE_STATUS_LABEL, TASK_NOTE_STATUSES, isTaskNoteStatus, safeLinkHref, type TaskNoteLink } from "@shared/task-note/meta.ts";
+import { TASK_NOTE_STATUS_LABEL, VISIBLE_TASK_NOTE_STATUSES, visibleTaskNoteStatus, isTaskNoteStatus, safeLinkHref, type TaskNoteLink } from "@shared/task-note/meta.ts";
 import { jiraBrowseUrl } from "@/lib/utils";
 import styles from "./task-note.module.css";
 import { dedupePillLinks, pillText } from "./pill-links";
@@ -30,6 +31,7 @@ const LINK_ICON: Record<string, typeof Link2> = {
   jira: Ticket,
   repo: FolderGit2,
   preview: Globe,
+  webpage: Globe,
   task: ListChecks,
   note: FileText,
   diagram: Workflow,
@@ -44,18 +46,18 @@ function linkHref(link: TaskNoteLink): string | undefined {
   const ref = taskNoteLinkToEntityRef(link);
   const resolved = safeLinkHref(ref ? defaultHrefForRef(ref) : undefined);
   // Nothing to open: fall back to the tasks view searched for it, so every pill goes somewhere.
-  return resolved ?? `/work?tab=tasks&q=${encodeURIComponent(link.id || pillText(link))}`;
+  return resolved ?? `/work?q=${encodeURIComponent(link.id || pillText(link))}`;
 }
 
 /** Where a tag pill goes: tasks filtered by that tag. */
 export function tagHref(tag: string): string {
-  return `/work?tab=tasks&tag=${encodeURIComponent(tag)}`;
+  return `/work?tag=${encodeURIComponent(tag)}`;
 }
 
 /** Where a model pill goes: the Storyboard model-tier settings. */
 export const MODEL_SETTINGS_HREF = "/storyboard?settings=model-tiers";
 
-export function Pill({ href, className, title, children }: { href?: string; className?: string; title?: string; children: ReactNode }) {
+export function Pill({ href, className, title, children, openInSystemBrowser = false }: { href?: string; className?: string; title?: string; children: ReactNode; openInSystemBrowser?: boolean }) {
   const classes = cx(styles.pill, className);
   if (!href) {
     return (
@@ -72,7 +74,7 @@ export function Pill({ href, className, title, children }: { href?: string; clas
     );
   }
   return (
-    <a href={href} className={classes} title={title} target="_blank" rel="noopener noreferrer">
+    <a href={href} className={classes} title={title} target="_blank" rel="noopener noreferrer" onClick={openInSystemBrowser ? (event) => { event.preventDefault(); void openInBrowser(href); } : undefined}>
       {children}
     </a>
   );
@@ -81,7 +83,7 @@ export function Pill({ href, className, title, children }: { href?: string; clas
 function LinkPill({ link }: { link: TaskNoteLink }) {
   const Icon = LINK_ICON[link.kind] ?? Link2;
   return (
-    <Pill href={linkHref(link)} title={link.label}>
+    <Pill href={linkHref(link)} title={link.label} openInSystemBrowser={link.kind === "webpage"}>
       <Icon size={12} aria-hidden />
       <span>{pillText(link)}</span>
     </Pill>
@@ -123,6 +125,7 @@ export function TaskNotePills({
   maxLinks = VISIBLE_LINKS,
 }: TaskNotePillsProps) {
   const [showAllLinks, setShowAllLinks] = useState(false);
+  const displayedStatus = status && isTaskNoteStatus(status) ? visibleTaskNoteStatus(status) : status;
   const links = dedupePillLinks(rawLinks);
   const visibleLinks = showAllLinks ? links : links.slice(0, maxLinks);
   return (
@@ -130,22 +133,22 @@ export function TaskNotePills({
       {status ? (
         onStatusChange ? (
           <select
-            className={cx(styles.pill, styles.pillSelect, STATUS_TONE[status] ?? styles.muted)}
+            className={cx(styles.pill, styles.pillSelect, STATUS_TONE[displayedStatus!] ?? styles.muted)}
             data-pill="status"
-            value={status}
+            value={displayedStatus}
             aria-label="Task status"
             title="Change status"
             disabled={statusPending}
             onChange={(event) => onStatusChange(event.target.value)}
           >
             {!isTaskNoteStatus(status) ? <option value={status}>{status}</option> : null}
-            {TASK_NOTE_STATUSES.map((value) => (
+            {VISIBLE_TASK_NOTE_STATUSES.map((value) => (
               <option key={value} value={value}>{TASK_NOTE_STATUS_LABEL[value]}</option>
             ))}
           </select>
         ) : (
-          <span className={cx(styles.pill, STATUS_TONE[status] ?? styles.muted)} data-pill="status">
-            {isTaskNoteStatus(status) ? TASK_NOTE_STATUS_LABEL[status] : status}
+          <span className={cx(styles.pill, STATUS_TONE[displayedStatus!] ?? styles.muted)} data-pill="status">
+            {displayedStatus && isTaskNoteStatus(displayedStatus) ? TASK_NOTE_STATUS_LABEL[displayedStatus] : displayedStatus}
           </span>
         )
       ) : null}

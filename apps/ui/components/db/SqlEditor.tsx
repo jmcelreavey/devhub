@@ -86,7 +86,7 @@ export function SqlEditor({
         { sql, PostgreSQL, SQLite },
         { json },
         { autocompletion, completionKeymap },
-        { bracketMatching, indentOnInput, syntaxHighlighting, defaultHighlightStyle },
+        { bracketMatching, indentOnInput, syntaxHighlighting, defaultHighlightStyle, HighlightStyle },
       ] = await Promise.all([
         import("@codemirror/view"),
         import("@codemirror/state"),
@@ -147,7 +147,20 @@ export function SqlEditor({
           history(),
           indentOnInput(),
           bracketMatching(),
-          syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+          // CodeMirror's stock palette is built for a white page: dark purple
+          // keywords on a dark surface are close to invisible. Recolouring its
+          // own specs from the app's tokens keeps the tag coverage and follows
+          // every theme, without a second highlighter dependency.
+          syntaxHighlighting(
+            HighlightStyle.define(
+              defaultHighlightStyle.specs.map((spec) => ({
+                ...spec,
+                ...(typeof spec.color === "string"
+                  ? { color: SYNTAX_TOKENS[spec.color] ?? "var(--text)" }
+                  : {}),
+              })),
+            ),
+          ),
           engine === "mongodb"
             ? autocompletion({ override: [mongoCompletionSource] })
             : autocompletion(),
@@ -170,6 +183,20 @@ export function SqlEditor({
             "&": { height: "100%", fontSize: "12.5px" },
             ".cm-scroller": { fontFamily: "var(--font-mono, ui-monospace, monospace)" },
             "&.cm-focused": { outline: "none" },
+            ".cm-content": { caretColor: "var(--text)" },
+            ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--text)" },
+            // The stock gutter is a light grey strip and the active line a pale
+            // blue wash; both read as a rendering fault on a dark surface.
+            ".cm-gutters": {
+              background: "transparent",
+              color: "var(--text-muted)",
+              borderRight: "1px solid var(--border)",
+            },
+            ".cm-activeLine": { background: "var(--bg-elevated)" },
+            ".cm-activeLineGutter": { background: "var(--bg-elevated)", color: "var(--text)" },
+            "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
+              { background: "var(--accent-dim, var(--bg-muted))" },
+            ".cm-placeholder": { color: "var(--text-muted)" },
             // CodeMirror's completion popup ships its own light palette, which
             // is a white box on a dark page. Drive it from the app's tokens so
             // it follows the theme like everything else.
@@ -217,6 +244,25 @@ export function SqlEditor({
 
   return <div className="db-editor" ref={host} />;
 }
+
+/**
+ * CodeMirror's default highlight colours → app tokens.
+ *
+ * Keyed by the stock colour rather than by tag so the tag list stays
+ * CodeMirror's: anything it adds later falls back to the text colour instead of
+ * to a colour chosen for a white background.
+ */
+const SYNTAX_TOKENS: Record<string, string> = {
+  "#708": "var(--accent)", // keywords
+  "#219": "var(--info)", // atoms, booleans
+  "#164": "var(--info)", // numbers and other literals
+  "#a11": "var(--warning)", // strings
+  "#e40": "var(--warning)", // escapes, quoted identifiers
+  "#085": "var(--info)", // types
+  "#167": "var(--info)",
+  "#940": "var(--text-muted)", // comments
+  "#f00": "var(--danger)", // invalid
+};
 
 interface MongoCompletionOption {
   label: string;

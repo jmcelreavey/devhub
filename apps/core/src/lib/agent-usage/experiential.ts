@@ -55,6 +55,7 @@ export async function loadExperientialUsage(): Promise<ProviderUsage | null> {
   return {
     id: "experiential",
     name: "Experiential Labs",
+    billingMode: "api",
     status: "ok",
     meters: [],
     balance: { label: "Remaining credits", amount: total_credits - total_usage, currency: "USD" },

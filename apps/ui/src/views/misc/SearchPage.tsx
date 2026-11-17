@@ -13,15 +13,19 @@ import { RouteLoading } from "@/components/ui/RouteLoading";
 import { RecallResults } from "../../../app/search/RecallResults";
 import { RecentWork } from "../../../app/search/RecentWork";
 import { ScreenshotSearch } from "../../../app/search/ScreenshotSearch";
+import { FieldError } from "@/components/ui/FieldError";
+import { searchDateRangeInput } from "@shared/search-date-range";
+import { ConversationResults } from "../../../app/search/ConversationResults";
 
-type SearchTab = "exact" | "ranked" | "semantic" | "recall" | "screenshots";
+type SearchTab = "exact" | "ranked" | "semantic" | "recall" | "screenshots" | "conversations";
 
 const MODE_OPTIONS: { id: SearchTab; label: string; hint: string }[] = [
   { id: "exact", label: "Exact", hint: "Substring match in note text" },
   { id: "ranked", label: "Ranked", hint: "Find notes by the words and topics that matter most" },
   { id: "semantic", label: "Semantic", hint: "Find related ideas even when the wording is different" },
   { id: "recall", label: "Recall", hint: "Explore budgeted context, sources and events" },
-  { id: "screenshots", label: "Screenshots", hint: "Find images by text visible in them" },
+  { id: "screenshots", label: "Screenshots", hint: "Find images by visible text, caption, filename or note title" },
+  { id: "conversations", label: "Conversations", hint: "Search active and archived agent transcripts" },
 ];
 
 export default function SearchPage({ defaultMode = "exact" }: { defaultMode?: SearchTab }) {
@@ -36,6 +40,20 @@ function SearchContent({ defaultMode }: { defaultMode: SearchTab }) {
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
   const inputRef = useRef<HTMLInputElement>(null);
   const { results, loading, pending, error, scheduleSearch, retry, clear } = useDebouncedSearch();
+  const from = searchParams.get("from") ?? "";
+  const to = searchParams.get("to") ?? "";
+  const dates = { from: from || undefined, to: to || undefined };
+  const dateValidation = searchDateRangeInput.safeParse(dates);
+  const dateError = dateValidation.success ? null : dateValidation.error.issues[0].message;
+
+  const onDateChange = (changes: { from?: string; to?: string }) => {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    void navigate(url.pathname + url.search + url.hash, { replace: true });
+  };
 
   const onQueryChange = (value: string) => {
     setQuery(value);
@@ -61,11 +79,15 @@ function SearchContent({ defaultMode }: { defaultMode: SearchTab }) {
 
   useEffect(() => {
     if (!isLexical) return;
-    const timer = setTimeout(() => scheduleSearch(query, tab === "ranked" ? "semantic" : "exact"), 0);
+    const timer = setTimeout(() => {
+      if (dateError) clear();
+      else scheduleSearch(query, tab === "ranked" ? "semantic" : "exact", { from: from || undefined, to: to || undefined });
+    }, 0);
     return () => clearTimeout(timer);
-  }, [isLexical, query, scheduleSearch, tab]);
-  const isSearching = isLexical && (pending || loading) && !!query.trim();
+  }, [isLexical, query, scheduleSearch, tab, from, to, dateError, clear]);
+  const isSearching = !dateError && isLexical && (pending || loading) && !!query.trim();
   const currentResults = isLexical && results?.query === query &&
+    (results.from ?? "") === from && (results.to ?? "") === to &&
     (tab === "ranked" ? results.mode === "semantic" : results.mode !== "semantic") ? results : null;
   const showEmpty =
     !isSearching && !error && currentResults && currentResults.total === 0 && query.trim();
@@ -90,7 +112,7 @@ function SearchContent({ defaultMode }: { defaultMode: SearchTab }) {
             clear();
             inputRef.current?.focus();
           }}
-          placeholder={tab === "recall" ? "What do I already know about…?" : isLexical ? "Search notes…" : tab === "screenshots" ? "Search screenshots…" : "Search notes, docs, tasks and events…"}
+          placeholder={tab === "recall" ? "What do I already know about…?" : isLexical ? "Search notes…" : tab === "screenshots" ? "Search screenshots…" : tab === "conversations" ? "Search conversations…" : "Search notes, docs, tasks and events…"}
           isLoading={isSearching}
           inputClassName="text-sm"
         />
@@ -111,6 +133,24 @@ function SearchContent({ defaultMode }: { defaultMode: SearchTab }) {
           ))}
         </div>
 
+        {tab !== "conversations" && <><div className="flex flex-wrap items-end gap-3" role="group" aria-label="Date range">
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            From
+            <input type="date" className="input text-sm" value={from} max={to || undefined}
+              aria-invalid={!!dateError} aria-describedby={dateError ? "search-date-hint search-date-error" : "search-date-hint"}
+              onChange={(event) => onDateChange({ from: event.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            To
+            <input type="date" className="input text-sm" value={to} min={from || undefined}
+              aria-invalid={!!dateError} aria-describedby={dateError ? "search-date-hint search-date-error" : "search-date-hint"}
+              onChange={(event) => onDateChange({ to: event.target.value })} />
+          </label>
+          {from || to ? <button type="button" className="btn btn-ghost text-xs" onClick={() => onDateChange({ from: "", to: "" })}>Clear dates</button> : null}
+        </div>
+        <p id="search-date-hint" className="text-[11px] text-text-subtle">Filter results by last updated. Events use their recorded date.</p>
+        {dateError ? <FieldError id="search-date-error">{dateError}</FieldError> : null}</>}
+
         {isLexical ? (
           <p className="text-[11px] leading-snug text-text-subtle">
             {tab === "exact" ? "Exact searches notes for a phrase." : "Ranked searches notes by term relevance."} Use Semantic or Recall to search across sources.
@@ -123,17 +163,17 @@ function SearchContent({ defaultMode }: { defaultMode: SearchTab }) {
         ) : null}
       </div>
 
-      {tab === "screenshots" ? <ScreenshotSearch query={query} /> : tab === "semantic" ? (
-        <RecallResults query={query} onOpenRecall={() => onModeChange("recall")} />
+      {tab === "conversations" ? <ConversationResults query={query} /> : dateError ? null : tab === "screenshots" ? <ScreenshotSearch query={query} dates={dates} /> : tab === "semantic" ? (
+        <RecallResults query={query} dates={dates} onOpenRecall={() => onModeChange("recall")} />
       ) : tab === "recall" ? (
-        <RecallPage input={query} setInput={onQueryChange} />
+        <RecallPage input={query} setInput={onQueryChange} dates={dates} />
       ) : (
         <>
           {isSearching ? <LoadingLine message="Searching…" /> : null}
           {error ? (
             <FetchError
               message={error}
-              onRetry={() => retry(query, tab === "ranked" ? "semantic" : "exact")}
+              onRetry={() => retry(query, tab === "ranked" ? "semantic" : "exact", dates)}
             />
           ) : null}
 
@@ -141,7 +181,7 @@ function SearchContent({ defaultMode }: { defaultMode: SearchTab }) {
             <EmptyState
               icon={<Search size={32} />}
               title={`No notes found for "${query}"`}
-              subtitle="Try different keywords or search across sources."
+              subtitle={from || to ? "Try widening the date range or changing the keywords." : "Try different keywords or search across sources."}
               action={<button type="button" className="btn btn-ghost" onClick={() => onModeChange("semantic")}>Search across sources →</button>}
             />
           ) : null}
@@ -158,7 +198,7 @@ function SearchContent({ defaultMode }: { defaultMode: SearchTab }) {
         </>
       )}
 
-      {!query && isLexical && !currentResults && !isSearching ? (
+      {!query && !from && !to && isLexical && !currentResults && !isSearching ? (
         <RecentWork />
       ) : null}
     </div>

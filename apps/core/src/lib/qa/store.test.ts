@@ -7,7 +7,7 @@ const qaRunner = vi.hoisted(() => vi.fn());
 vi.mock("@devhub/qa", async (original) => ({ ...await original<typeof import("@devhub/qa")>(), runQa: qaRunner }));
 vi.mock("@devhub/qa/browser", () => ({ BrowserDriver: class BrowserDriver {} }));
 import { randomUUID } from "node:crypto";
-import { artifactPath, listRuns, listScenarios, readRun, readSettings, runDir, saveScenario, saveSettings, writeRun } from "./store";
+import { artifactPath, listRuns, listScenarios, readRun, readSettings, runDir, saveScenario, saveSettings, setScenarioArchived, writeRun } from "./store";
 import { claimQaLease } from "./lease";
 import { ScenarioSchema } from "./schema";
 import { prepareQaRun, prepareTaskQaRun, attachVerification, buildTaskQaScenario, qaRunsWithRecovery, taskQaTargetUrl, cancelQaRun, activeQaJobCount } from "./service";
@@ -16,8 +16,8 @@ import { ensurePreview, stopPreview } from "../storyboard/preview";
 import { jevInfoByTask } from "../../../../../packages/shared/ui-lib/qa/jev-summary";
 import { interruptedReceipt } from "./interrupted-receipt";
 let dir: string;
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "qa-store-")); qaRunner.mockReset(); });
-afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "qa-store-")); qaRunner.mockReset(); vi.stubEnv("NOTES_DIR", dir); vi.stubEnv("DEVHUB_AGENT_RUNS_DIR", path.join(dir, "agent-runs")); vi.stubEnv("DEVHUB_STORAGE_SQLITE", "0"); });
+afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(dir, { recursive: true, force: true }); });
 describe("QA storage and orchestration", () => {
   it("retains an automatic task run and video for the task Evidence link", async () => {
     const taskId = "automatic-qa-task";
@@ -38,7 +38,7 @@ describe("QA storage and orchestration", () => {
       const preview = await ensurePreview({ taskId, repoName: "fixture", cwd: checkout });
       if (!preview.url) throw new Error(preview.reason);
       const declaration = { goals: [{ assertion: "text", selector: "h1", expected: "Saved", description: "Saved is visible" }] };
-      const prepared = prepareTaskQaRun({ task: { id: taskId, text: "Show Saved", links: [] }, sourceRunId: "auto-run", targetUrl: preview.url, noteMarkdown: `## Verification\n\`\`\`devhub-qa\n${JSON.stringify(declaration)}\n\`\`\`` }, dir);
+      const prepared = await prepareTaskQaRun({ task: { id: taskId, text: "Show Saved", links: [] }, sourceRunId: "auto-run", targetUrl: preview.url, noteMarkdown: `## Verification\n\`\`\`devhub-qa\n${JSON.stringify(declaration)}\n\`\`\`` }, dir);
       if (prepared.skipped || !prepared.execute) throw new Error("Expected an automatic QA run");
       qaRunner.mockImplementation(async () => {
         const receipt = interruptedReceipt(prepared.run);
@@ -67,6 +67,38 @@ describe("QA storage and orchestration", () => {
     saveSettings({ experimentalImages: true, minConfidence: 0.8, visionModel: "", visionEffort: "" }, dir);
     expect(readSettings(dir).minConfidence).toBe(0.8);
   });
+  it("archives and restores a scenario without losing its checks, receipts or media", async () => {
+    const scenario = ScenarioSchema.parse({
+      id: "saved-articles", title: "Saved articles", surface: "dom", url: "http://localhost:4173",
+      goals: [{ id: "saved", description: "Saved article is visible", assertion: "text", selector: "h1", expected: "Saved" }],
+      actions: [{ id: "wait", description: "Wait for the article", kind: "wait", holdMs: 500 }],
+      context: "Check the saved article view",
+    });
+    saveScenario(scenario, dir);
+    const id = randomUUID();
+    const row = { id, requestId: id, scenarioId: scenario.id, createdAt: new Date().toISOString(), state: "finished" as const };
+    const receipt = interruptedReceipt(row);
+    receipt.artifacts = [{ file: "after.png", kind: "image", phase: "after", sha256: "a".repeat(64) }];
+    writeRun({ ...row, receipt }, dir);
+    const media = path.join(runDir(id, dir), "after.png");
+    fs.writeFileSync(media, "saved evidence");
+    const originalRuns = listRuns(dir);
+
+    expect(setScenarioArchived(scenario.id, true, dir)).toBe(true);
+    expect(listScenarios(dir)[0]).toMatchObject({ ...scenario, archivedAt: expect.any(String) });
+    await expect(prepareQaRun({ scenarioId: scenario.id, requestId: randomUUID() }, dir)).rejects.toThrow("archived");
+    expect(buildTaskQaScenario({
+      task: { id: "task-one", text: "Saved articles", links: [] }, targetUrl: "http://localhost:4173",
+      noteMarkdown: "## Verification\nQA scenario: saved-articles",
+    }, listScenarios(dir))).toMatchObject({ reason: expect.stringContaining("archived") });
+    expect(listRuns(dir)).toEqual(originalRuns);
+    expect(fs.readFileSync(artifactPath(id, "after.png", dir)!, "utf8")).toBe("saved evidence");
+
+    expect(setScenarioArchived(scenario.id, false, dir)).toBe(true);
+    expect(listScenarios(dir)).toEqual([scenario]);
+    expect(listRuns(dir)).toEqual(originalRuns);
+    expect(setScenarioArchived("missing", true, dir)).toBe(false);
+  });
   it("allows only receipt-listed media and rejects a symlink outside the run", () => {
     const id = randomUUID();
     const row = { id, requestId: id, scenarioId: "x", createdAt: new Date().toISOString(), state: "finished" as const };
@@ -86,12 +118,12 @@ describe("QA storage and orchestration", () => {
     release();
     claimQaLease("second", dir)();
   });
-  it("replays an existing request without starting another browser", () => {
+  it("replays an existing request without starting another browser", async () => {
     const id = randomUUID(), requestId = randomUUID();
     writeRun({ id, requestId, scenarioId: "smoke", createdAt: new Date().toISOString(), state: "finished" }, dir);
-    expect(prepareQaRun({ scenarioId: "smoke", requestId }, dir)).toMatchObject({ run: { id } });
-    expect(prepareQaRun({ scenarioId: "smoke", requestId }, dir).execute).toBeUndefined();
-    expect(() => prepareQaRun({ scenarioId: "other", requestId }, dir)).toThrow("another run");
+    expect(await prepareQaRun({ scenarioId: "smoke", requestId }, dir)).toMatchObject({ run: { id } });
+    expect((await prepareQaRun({ scenarioId: "smoke", requestId }, dir)).execute).toBeUndefined();
+    await expect(prepareQaRun({ scenarioId: "other", requestId }, dir)).rejects.toThrow("another run");
   });
   it("turns failed QA into Needs you, resolves it on a passing rerun, and respects Manual", async () => {
     const taskId = "qa-task";
@@ -150,7 +182,7 @@ describe("QA storage and orchestration", () => {
     });
     await mutateOrchestration(taskId, null, create, dir);
     saveScenario(ScenarioSchema.parse({ id: "smoke", title: "Smoke", surface: "dom", url: "http://localhost:4173", goals: [{ id: "result", description: "Result", assertion: "text", selector: "body", expected: "Success" }] }), dir);
-    const prepared = prepareQaRun({ taskId, scenarioId: "smoke", requestId: randomUUID(), baseline }, dir);
+    const prepared = await prepareQaRun({ taskId, scenarioId: "smoke", requestId: randomUUID(), baseline }, dir);
     if (cancel) cancelQaRun(prepared.run.id);
     await deleteOrchestration(taskId, dir);
     const replacement = (await mutateOrchestration(taskId, null, create, dir)).record;
@@ -164,7 +196,7 @@ describe("QA storage and orchestration", () => {
     const taskId = "in-flight-task";
     await mutateOrchestration(taskId, null, () => newOrchestration({ taskId, taskDate: "2026-10-19" }, "2026-10-19T10:00:00.000Z"), dir);
     saveScenario(ScenarioSchema.parse({ id: "smoke", title: "Smoke", surface: "dom", url: "http://localhost:4173", goals: [{ id: "result", description: "Result", assertion: "text", selector: "body", expected: "Success" }] }), dir);
-    const prepared = prepareQaRun({ taskId, scenarioId: "smoke", requestId: randomUUID() }, dir);
+    const prepared = await prepareQaRun({ taskId, scenarioId: "smoke", requestId: randomUUID() }, dir);
     const receipt = interruptedReceipt(prepared.run);
     receipt.status = "passed";
     let replacement: ReturnType<typeof readOrchestration> = null;

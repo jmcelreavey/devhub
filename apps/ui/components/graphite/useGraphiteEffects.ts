@@ -8,7 +8,7 @@ let cached: GraphiteEffects = GRAPHITE_EFFECT_DEFAULTS;
 let rawCache: string | null | undefined;
 
 export function getGraphiteEffectsSnapshot(): GraphiteEffects {
-  let raw: string | null = null;
+  let raw: string | null;
   try { raw = window.localStorage.getItem(GRAPHITE_EFFECTS_KEY); }
   catch { return cached; } // Keep session preferences when storage is unavailable.
   if (raw !== rawCache) {

@@ -53,7 +53,7 @@ async function readRepoGitRange(req: Request, { params }: RepoParams) {
   if (!resolved.ok) return resolved.response;
   const { repoRoot } = resolved;
 
-  const headParam = new URL(req.url).searchParams.get("head")?.trim() || "HEAD";
+  let headParam = new URL(req.url).searchParams.get("head")?.trim() || "HEAD";
   let baseParam = new URL(req.url).searchParams.get("base")?.trim() || "";
   if (!baseParam) {
     // Default to the repo's own trunk rather than assuming "main".
@@ -61,6 +61,40 @@ async function readRepoGitRange(req: Request, { params }: RepoParams) {
   }
   if (!isSafeRangeRef(headParam) || !isSafeRangeRef(baseParam)) {
     return Response.json({ error: "Invalid ref" }, { status: 400 });
+  }
+
+  // `pr=<number>`: compare a GitHub pull request's head. GitHub publishes it as
+  // refs/pull/<n>/head; fetch it into DevHub's own namespace so no local
+  // branch is created or moved. An unreachable remote falls back to the copy
+  // fetched last time.
+  const prNumber = Number(new URL(req.url).searchParams.get("pr"));
+  if (Number.isInteger(prNumber) && prNumber > 0) {
+    const prRef = `refs/devhub/pr/${prNumber}`;
+    const fetched = await runGitRepoAsync(
+      repoRoot,
+      ["fetch", "--no-tags", "origin", `+refs/pull/${prNumber}/head:${prRef}`],
+      { timeout: 60_000 },
+    );
+    if (fetched.status !== 0) {
+      const cached = await runGitRepoAsync(repoRoot, ["rev-parse", "--verify", "--quiet", `${prRef}^{commit}`]);
+      if (cached.status !== 0) {
+        return Response.json(
+          { error: `Could not fetch pull request #${prNumber}: ${fetched.stderr.trim().split("\n").at(-1) || "fetch failed"}` },
+          { status: 502 },
+        );
+      }
+    }
+    headParam = prRef;
+  }
+
+  // A branch under review is often someone else's and only exists as
+  // origin/<branch> here. Use the remote copy rather than failing the diff.
+  if (headParam !== "HEAD" && !headParam.startsWith("origin/") && !headParam.startsWith("refs/")) {
+    const local = await runGitRepoAsync(repoRoot, ["rev-parse", "--verify", "--quiet", `${headParam}^{commit}`]);
+    if (local.status !== 0) {
+      const remote = await runGitRepoAsync(repoRoot, ["rev-parse", "--verify", "--quiet", `origin/${headParam}^{commit}`]);
+      if (remote.status === 0) headParam = `origin/${headParam}`;
+    }
   }
 
   const filePath = new URL(req.url).searchParams.get("path");

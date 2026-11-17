@@ -1,8 +1,13 @@
 "use client";
 
-import { lazy, Suspense, useState, useEffect, useCallback } from "react";
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
+import { AGENT_CONVERSATION_EVENT } from "@/lib/agent-handoff";
 import { appShortcutFromEvent, repoPageOwnsShortcut } from "@/lib/navigation/app-shortcuts";
 import { NOTES_OPEN_PATH_EVENT, type NotesOpenPathDetail } from "@/lib/notes/open-in-panel";
+import { SidePanelSkeleton } from "@/components/shell/SidePanel";
+import { GIT_OPEN_EVENT, type GitOpenDetail } from "@/lib/panels/open-git";
+import { preloadSidePanelsOnIdle } from "@/lib/panels/preload-side-panels";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import paletteStyles from "@/components/shell/CommandPalette.module.css";
 
@@ -28,7 +33,10 @@ const CommandPalette = lazy(async () => {
 });
 const QuickCaptureModal = lazy(() => import("@/components/tasks/QuickCaptureModal").then((module) => ({ default: module.QuickCaptureModal })));
 
-type PanelKind = "notes" | "tasks" | "diagrams";
+const GitOverlay = lazy(() => import("@/components/shell/ToolPanels").then((module) => ({ default: module.GitOverlay })));
+const DbOverlay = lazy(() => import("@/components/shell/ToolPanels").then((module) => ({ default: module.DbOverlay })));
+
+type PanelKind = "notes" | "tasks" | "diagrams" | "git" | "db";
 
 function PaletteLoading({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [visible, setVisible] = useState(false);
@@ -91,12 +99,37 @@ function useSummoned() {
 export function NotesOverlayProvider() {
   const panels = useExclusivePanels();
   const { summon, hasSummoned } = useSummoned();
+  const [panelHost, setPanelHost] = useState<HTMLElement | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   /** Bumped per "open today's note" request so the overlay reacts even when already open. */
   const [todayNoteRequest, setTodayNoteRequest] = useState(0);
   /** Bumped per "open this note" request (task notes from Implement, task menus, inbox). */
   const [notePathRequest, setNotePathRequest] = useState<{ path: string; id: number } | null>(null);
+  /** Bumped per "open Git on this repo" request (See changes on a PR review note). */
+  const [gitRequest, setGitRequest] = useState<(GitOpenDetail & { id: number }) | null>(null);
+
+  useLayoutEffect(() => {
+    setPanelHost(document.getElementById("main-content"));
+  }, []);
+
+  useEffect(() => {
+    preloadSidePanelsOnIdle();
+  }, []);
+
+  // Top up every clone's remote refs shortly after launch, on the server and
+  // out of the way, so the Git panel opens on current counts instead of
+  // starting 44 fetches itself. The server skips recently fetched clones.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetch("/api/git/overview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "fetch-all", background: true }),
+      }).catch(() => {});
+    }, 20_000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   /** Toggling a panel is also what mounts it the first time. */
   const togglePanel = useCallback(
@@ -125,9 +158,7 @@ export function NotesOverlayProvider() {
       if (!shortcut) return;
       e.preventDefault();
       if (shortcut === "palette") togglePalette();
-      else if (shortcut === "notes") togglePanel("notes");
-      else if (shortcut === "tasks") togglePanel("tasks");
-      else if (shortcut === "diagrams") togglePanel("diagrams");
+      else if (shortcut === "notes" || shortcut === "tasks" || shortcut === "diagrams") window.dispatchEvent(new Event(`devhub:${shortcut}-toggle`));
       else if (shortcut === "capture") openCapture();
     }
     function onNotesToggle() {
@@ -151,6 +182,19 @@ export function NotesOverlayProvider() {
     function onDiagramsToggle() {
       togglePanel("diagrams");
     }
+    function onGitToggle() {
+      togglePanel("git");
+    }
+    function onDbToggle() {
+      togglePanel("db");
+    }
+    function onGitOpen(event: Event) {
+      const detail = (event as CustomEvent<GitOpenDetail>).detail;
+      if (!detail?.repo) return;
+      summon("git");
+      panels.open("git");
+      setGitRequest((prev) => ({ ...detail, id: (prev?.id ?? 0) + 1 }));
+    }
     function onPaletteToggle() {
       togglePalette();
     }
@@ -165,9 +209,13 @@ export function NotesOverlayProvider() {
     window.addEventListener(NOTES_OPEN_PATH_EVENT, onNotesOpenPath);
     window.addEventListener("devhub:tasks-toggle", onTasksToggle);
     window.addEventListener("devhub:diagrams-toggle", onDiagramsToggle);
+    window.addEventListener("devhub:git-toggle", onGitToggle);
+    window.addEventListener("devhub:db-toggle", onDbToggle);
+    window.addEventListener(GIT_OPEN_EVENT, onGitOpen);
     window.addEventListener("devhub:palette-toggle", onPaletteToggle);
     window.addEventListener("devhub:capture-open", onCaptureOpen);
     window.addEventListener("devhub:agents-toggle", onAgentsToggle);
+    window.addEventListener(AGENT_CONVERSATION_EVENT, onAgentsToggle);
     return () => {
       document.removeEventListener("keydown", handleKey);
       window.removeEventListener("devhub:notes-toggle", onNotesToggle);
@@ -175,16 +223,20 @@ export function NotesOverlayProvider() {
       window.removeEventListener(NOTES_OPEN_PATH_EVENT, onNotesOpenPath);
       window.removeEventListener("devhub:tasks-toggle", onTasksToggle);
       window.removeEventListener("devhub:diagrams-toggle", onDiagramsToggle);
+      window.removeEventListener("devhub:git-toggle", onGitToggle);
+      window.removeEventListener("devhub:db-toggle", onDbToggle);
+      window.removeEventListener(GIT_OPEN_EVENT, onGitOpen);
       window.removeEventListener("devhub:palette-toggle", onPaletteToggle);
       window.removeEventListener("devhub:capture-open", onCaptureOpen);
       window.removeEventListener("devhub:agents-toggle", onAgentsToggle);
+      window.removeEventListener(AGENT_CONVERSATION_EVENT, onAgentsToggle);
     };
   }, [togglePanel, togglePalette, openCapture, panels, summon]);
 
   const closePalette = useCallback(() => setPaletteOpen(false), []);
 
   return (
-    <Suspense fallback={null}>
+    <>
       {hasSummoned("palette") && (
         <Suspense fallback={<PaletteLoading open={paletteOpen} onClose={closePalette} />}>
           <CommandPalette
@@ -194,27 +246,50 @@ export function NotesOverlayProvider() {
           />
         </Suspense>
       )}
-      {hasSummoned("notes") && (
-        <NotesOverlay
-          open={panels.isOpen("notes")}
-          onClose={panels.close}
-          todayNoteRequest={todayNoteRequest}
-          notePathRequest={notePathRequest}
-        />
-      )}
-      {hasSummoned("tasks") && (
-        <TasksOverlay open={panels.isOpen("tasks")} onClose={panels.close} />
-      )}
-      {hasSummoned("diagrams") && (
-        <DiagramsOverlay open={panels.isOpen("diagrams")} onClose={panels.close} />
+      {panelHost && createPortal(
+        <>
+          {hasSummoned("notes") && (
+            <Suspense fallback={<SidePanelSkeleton open={panels.isOpen("notes")} onClose={panels.close} storageKey="notes-panel-width" defaultWidth={440} ariaLabel="Notes" closeLabel="Close notes panel" />}>
+              <NotesOverlay
+                open={panels.isOpen("notes")}
+                onClose={panels.close}
+                todayNoteRequest={todayNoteRequest}
+                notePathRequest={notePathRequest}
+              />
+            </Suspense>
+          )}
+          {hasSummoned("tasks") && (
+            <Suspense fallback={<SidePanelSkeleton open={panels.isOpen("tasks")} onClose={panels.close} storageKey="tasks-panel-width" ariaLabel="Tasks" closeLabel="Close tasks panel" />}>
+              <TasksOverlay open={panels.isOpen("tasks")} onClose={panels.close} />
+            </Suspense>
+          )}
+          {hasSummoned("diagrams") && (
+            <Suspense fallback={<SidePanelSkeleton open={panels.isOpen("diagrams")} onClose={panels.close} storageKey="diagrams-panel-width" ariaLabel="Diagrams" closeLabel="Close diagrams panel" />}>
+              <DiagramsOverlay open={panels.isOpen("diagrams")} onClose={panels.close} />
+            </Suspense>
+          )}
+          {hasSummoned("git") && (
+            <Suspense fallback={<SidePanelSkeleton open={panels.isOpen("git")} onClose={panels.close} storageKey="git-panel-width" defaultWidth={1000} minWidth={560} ariaLabel="Git" closeLabel="Minimise Git" rows={10} />}>
+              <GitOverlay open={panels.isOpen("git")} onClose={panels.close} request={gitRequest} />
+            </Suspense>
+          )}
+          {hasSummoned("db") && (
+            <Suspense fallback={<SidePanelSkeleton open={panels.isOpen("db")} onClose={panels.close} storageKey="db-panel-width" defaultWidth={1000} minWidth={560} ariaLabel="Databases" closeLabel="Minimise Databases" rows={10} />}>
+              <DbOverlay open={panels.isOpen("db")} onClose={panels.close} />
+            </Suspense>
+          )}
+        </>,
+        panelHost,
       )}
       {hasSummoned("capture") && (
-        <QuickCaptureModal
-          key={captureOpen ? "open" : "closed"}
-          open={captureOpen}
-          onClose={() => setCaptureOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <QuickCaptureModal
+            key={captureOpen ? "open" : "closed"}
+            open={captureOpen}
+            onClose={() => setCaptureOpen(false)}
+          />
+        </Suspense>
       )}
-    </Suspense>
+    </>
   );
 }

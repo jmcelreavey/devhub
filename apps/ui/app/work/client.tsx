@@ -1,37 +1,55 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import Link from "@/lib/navigation";
 import { useHistory, useSearchParams } from "@/lib/navigation";
-import { CalendarDays, Columns3, Dumbbell, GitPullRequest, History, ListTodo, Ticket } from "lucide-react";
-import { TaskList } from "@/components/tasks/TaskList";
+import { Columns3, GitPullRequest, MoreHorizontal, Ticket } from "lucide-react";
 import { TaskDetailProvider } from "@/components/storyboard/TaskDetailProvider";
-import { PageHeader } from "@/components/shell/PageHeader";
-import { InlineSearch } from "@/components/ui/InlineSearch";
+import { BatchSelectionProvider } from "@/components/storyboard/BatchWorkbench";
+import { WorkHeaderContext, type WorkHeader } from "@/components/storyboard/WorkHeaderSlot";
+import { useWorkReviewCount } from "./use-review-count";
 import { FetchError } from "@/components/ui/FetchError";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { useLive } from "@/lib/hooks/use-fetch";
 import type { SetupGateStatus } from "../../../../packages/shared/ui-lib/navigation/nav";
-import { isTaskOpen, type Task } from "@shared/tasks/types";
 import type { TaskProfileOverview } from "@shared/tasks/profile-types";
-import { profileKey } from "@shared/tasks/profile-scope";
-import { matchesTaskSearch } from "../../../../packages/shared/ui-lib/tasks/task-text";
 import { jiraBrowseUrl } from "@/lib/utils";
 import { openInBrowser } from "@/lib/desktop/bridge";
-import { resolveWorkTab, validWorkDate, type WorkTab } from "@/lib/storyboard/work-target";
-import storyboardStyles from "@/app/storyboard/storyboard.module.css";
+import { canonicalWorkHref, resolveWorkTab, type WorkTab } from "@/lib/storyboard/work-target";
 import styles from "./Work.module.css";
 
+function WorkTabSkeleton({ tab }: { tab: WorkTab }) {
+  if (tab === "board") {
+    return (
+      <div role="status" aria-label="Loading board">
+        <SkeletonRows count={5} height={64} variant="list" />
+      </div>
+    );
+  }
+  const label = tab === "jira" ? "Loading Jira tickets" : "Loading work";
+  return <div role="status" aria-label={label}><SkeletonRows count={tab === "jira" ? 5 : 4} height={tab === "jira" ? 64 : 52} variant="list" /></div>;
+}
+
 function WorkLoading() {
-  return <div role="status" aria-label="Loading work"><SkeletonRows count={4} height={52} variant="list" /></div>;
+  return <WorkTabSkeleton tab="board" />;
 }
 
 const StoryboardBoard = lazy(() => import("@/app/storyboard/client").then((module) => ({ default: module.StoryboardBoard })));
 const WorkReviews = lazy(() => import("./WorkReviews"));
 const TicketsPage = lazy(() => import("@/components/jira/TicketsPage"));
-const TaskHistoryPage = lazy(() => import("@/components/tasks/TaskHistoryPage"));
-const WeeklyReviewPage = lazy(() => import("@/app/review/client"));
-const RepPage = lazy(() => import("@/app/review/rep/client"));
+
+const BoardPane = memo(function BoardPane() {
+  return <StoryboardBoard embedded />;
+});
+const ReviewsPane = memo(function ReviewsPane() {
+  return <WorkReviews />;
+});
+
+function preloadWorkTab(id: WorkTab) {
+  if (id === "board") void import("@/app/storyboard/client");
+  else if (id === "reviews") void import("./WorkReviews");
+  else if (id === "jira") void import("@/components/jira/TicketsPage");
+}
 
 interface LinkedTicket {
   key: string;
@@ -78,68 +96,100 @@ function LinkedTicketView({ ticketKey, onClear }: { ticketKey: string; onClear: 
 }
 
 const WORK_TABS = [
-  { id: "tasks", label: "Tasks", icon: ListTodo },
   { id: "board", label: "Board", icon: Columns3 },
   { id: "reviews", label: "PR reviews", icon: GitPullRequest },
   { id: "jira", label: "Jira", icon: Ticket },
-  { id: "history", label: "History", icon: History },
-  { id: "review", label: "Weekly review", icon: CalendarDays },
-  { id: "rep", label: "Daily rep", icon: Dumbbell },
 ] as const;
 
-export default function WorkPage({ initialTab = "tasks" }: { initialTab?: WorkTab } = {}) {
+/** The pages reached now and then (reports, QA lab) share one menu, so they do not hold the header's main slot. */
+function WorkMore() {
+  return (
+    <details className={styles.reports}>
+      <summary className="btn btn-ghost" aria-label="More Work pages" title="Reports and QA lab">
+        <MoreHorizontal size={16} aria-hidden />
+      </summary>
+      <div className={styles.reportsMenu} role="menu" aria-label="More Work pages">
+        <Link role="menuitem" href="/review">Weekly review</Link>
+        <Link role="menuitem" href="/review/rep">Daily rep</Link>
+        <Link role="menuitem" href="/qa">QA lab</Link>
+      </div>
+    </details>
+  );
+}
+
+export default function WorkPage({ initialTab = "board" }: { initialTab?: WorkTab } = {}) {
   const searchParams = useSearchParams();
   const history = useHistory();
-  const date = searchParams.get("date");
   const ticket = searchParams.get("ticket");
   const requestedProfile = searchParams.get("taskProfile") ?? searchParams.get("profile");
   const tab = resolveWorkTab(searchParams, initialTab);
-  const pipelineView = tab !== "review" && tab !== "rep" && tab !== "reviews";
-  // Pills deep-link here: ?q=text, or ?tag=x for tasks tagged #x.
-  const urlQuery = searchParams.get("q") ?? (searchParams.get("tag") ? `#${searchParams.get("tag")}` : "");
-  const [search, setSearch] = useState({ source: urlQuery, value: urlQuery });
-  const taskQuery = search.source === urlQuery ? search.value : urlQuery;
+  const [uiTab, setUiTab] = useState<WorkTab>(tab);
+  const [visited, setVisited] = useState<ReadonlySet<WorkTab>>(() => new Set([tab]));
+  const [, startTransition] = useTransition();
   const tabsRef = useRef<HTMLDivElement>(null);
-  const profileRequired = requestedProfile !== null && (tab === "history" || searchParams.has("task"));
-  const profile = useLive<TaskProfileOverview>(profileRequired ? "/api/tasks/profiles" : null, { refreshInterval: 0, keepPreviousData: false });
+  const profileRequired = requestedProfile !== null && searchParams.has("task");
+  const profile = useLive<TaskProfileOverview>("/api/tasks/profiles", { refreshInterval: 5000, keepPreviousData: false });
   const activeProfile = profile.data ? profile.data.active ?? "legacy" : undefined;
   const profileMismatch = profileRequired && activeProfile !== undefined && requestedProfile !== activeProfile;
-  const profileReady = !profileRequired || (!!profile.data && !profile.error && !profileMismatch);
-  const scopedProfile = profileRequired ? requestedProfile ?? undefined : undefined;
+  const profileReady = !!profile.data && !profile.error && !profileMismatch;
   const { data: setup, error: setupError, mutate: refreshSetup } = useLive<SetupGateStatus>("/api/setup/status", { refreshInterval: 0 });
-  const taskUrl = profileRequired ? profileKey("/api/tasks", scopedProfile) : "/api/tasks";
-  const { data: taskData, error: taskError, mutate: refreshTasks } = useLive<{ tasks?: Task[] }>(pipelineView && profileReady && tab !== "history" ? taskUrl : null, { keepPreviousData: false });
-  // Only needed while searching a #tag: tags that live in task notes.
-  const noteTagsUrl = profileRequired ? profileKey("/api/tasks/note-tags", scopedProfile) : "/api/tasks/note-tags";
-  const { data: noteTagData } = useLive<{ tags: Record<string, string[]> }>(profileReady && tab === "tasks" && taskQuery.includes("#") ? noteTagsUrl : null, { refreshInterval: 0, keepPreviousData: false });
-  const noteTags = noteTagData?.tags;
-  const taskLoading = taskData === undefined && !taskError;
-  const tasks = taskData?.tasks ?? [];
-  const open = tasks.filter(isTaskOpen).length;
-  // The Jira tab's own list loads it too (same key), so this adds no request while that tab is open.
-  const { data: jiraData, error: jiraError } = useLive<{ configured?: boolean; tickets?: unknown[] }>(pipelineView && setup?.jira ? "/api/jira/tickets" : null, { /* Jira tickets change independently. */ refreshInterval: 60_000 });
-  const jiraCount = jiraData?.configured && !jiraError ? jiraData.tickets?.length : undefined;
-  const visibleTabs = WORK_TABS.filter((item) => item.id !== "jira" || setup?.jira || tab === "jira");
+  const reviewCount = useWorkReviewCount(profileReady ? activeProfile : undefined);
+  // Jira is intake only, so it is a button on the board rather than a standing tab. Its tab shows while it is open, to say where you are.
+  const visibleTabs = WORK_TABS.filter((item) => item.id !== "jira" || tab === "jira" || uiTab === "jira");
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const [reviewsSlot, setReviewsSlot] = useState<HTMLElement | null>(null);
+  const jiraConnected = !!setup?.jira;
+  const openJira = useCallback(() => {
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", "jira");
+    history.push(`?${params.toString()}${window.location.hash}`, null);
+  }, [history]);
+  const workHeader = useMemo<WorkHeader>(() => ({ slot: headerSlot, reviewsSlot, openJira: jiraConnected ? openJira : undefined }), [headerSlot, reviewsSlot, jiraConnected, openJira]);
+
+  useEffect(() => {
+    const href = canonicalWorkHref("/work", searchParams.toString());
+    if (href && href !== `/work${searchParams.toString() ? `?${searchParams}` : ""}`) {
+      history.replace(href, null);
+    }
+  }, [searchParams, history]);
+
+  useEffect(() => {
+    setUiTab(tab);
+    setVisited((current) => current.has(tab) ? current : new Set([...current, tab]));
+  }, [tab]);
   useEffect(() => {
     tabsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [tab]);
-  const hasSearchMatches = tasks.some((task) =>
-    (isTaskOpen(task) || task.done || task.abandonedAt) && matchesTaskSearch(task, taskQuery, noteTags),
-  );
+  }, [uiTab]);
+  useEffect(() => {
+    const preload = () => {
+      for (const id of ["board", "reviews", "jira"] as const) preloadWorkTab(id);
+    };
+    const ric = globalThis.requestIdleCallback;
+    if (typeof ric === "function") {
+      const id = ric(preload, { timeout: 4000 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = globalThis.setTimeout(preload, 1200);
+    return () => clearTimeout(id);
+  }, []);
 
   function changeTab(next: WorkTab) {
-    if (next === tab) return;
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", next);
-    if (next !== "history") params.delete("date");
-    if (next !== "jira") params.delete("ticket");
-    history.push(`?${params.toString()}${window.location.hash}`, null);
+    if (next === uiTab) return;
+    setUiTab(next);
+    startTransition(() => {
+      setVisited((current) => current.has(next) ? current : new Set([...current, next]));
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "board") params.delete("tab");
+      else params.set("tab", next);
+      if (next !== "jira") params.delete("ticket");
+      history.push(`?${params.toString()}${window.location.hash}`, null);
+    });
   }
 
-  function clearTarget(key: "date" | "ticket") {
+  function clearTicket() {
     const params = new URLSearchParams(searchParams.toString());
-    params.delete(key);
-    params.set("tab", key === "date" ? "history" : "jira");
+    params.delete("ticket");
+    params.set("tab", "jira");
     history.push(`?${params.toString()}${window.location.hash}`, null);
   }
 
@@ -156,76 +206,62 @@ export default function WorkPage({ initialTab = "tasks" }: { initialTab?: WorkTa
     tabsRef.current?.querySelector<HTMLButtonElement>(`#work-tab-${next.id}`)?.focus();
   }
 
+  function renderTab(id: WorkTab) {
+    if (id === "reviews") return <ReviewsPane />;
+    if (!profileReady && (profile.error || profileMismatch || (profileRequired && !profile.data))) {
+      return profile.error ? <FetchError message="Couldn't confirm the active task profile." onRetry={() => void profile.mutate()} />
+        : profileMismatch ? <p role="alert" className="tone-panel tone-panel--warning">This link belongs to task profile {requestedProfile}; the active profile is {activeProfile}. Switch profiles to open it.</p>
+        : <WorkTabSkeleton tab={id} />;
+    }
+    if (id === "board") return <BoardPane />;
+    return setup?.jira ? ticket !== null ? <LinkedTicketView ticketKey={ticket} onClear={clearTicket} />
+      : <div className={styles.embedded}><TicketsPage embedded boardIntake={false} /></div>
+      : setup === undefined && !setupError ? <WorkLoading />
+      : !setupError ? <p className={styles.empty}>Connect Jira in <Link href="/setup" className="text-accent hover:underline">Setup</Link> to see your tickets.</p> : null;
+  }
+
   return (
-    <div className={tab === "board" ? "page-wrapper " + storyboardStyles.page : "page-wrapper"}>
-      <PageHeader title="Work" subtitle="Tasks, branches, agents and pull requests in one place." />
+    <BatchSelectionProvider key={activeProfile ?? "loading"} profile={activeProfile ?? ""}>
+    <div className={`page-wrapper ${styles.page}`}>
+      {/* One row: title, tabs, then the board's status and the overflow menu. The tabs already say what the page holds. */}
+      <div className={styles.header}>
+      <h1 className={`page-title ${styles.title}`}>Work</h1>
       <div ref={tabsRef} className={styles.tabs} role="tablist" aria-label="Work views">
         {visibleTabs.map(({ id, label, icon: Icon }, index) => (
           <button key={id} id={`work-tab-${id}`} type="button" role="tab"
-            aria-selected={tab === id} aria-controls={`work-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1} className={styles.tab}
+            aria-selected={uiTab === id} aria-controls={`work-panel-${id}`}
+            tabIndex={uiTab === id ? 0 : -1} className={styles.tab}
+            onPointerEnter={() => preloadWorkTab(id)}
             onClick={() => changeTab(id)} onKeyDown={(event) => onTabKeyDown(event, index)}>
             <Icon size={15} aria-hidden />
             {label}
-            {id === "tasks" && taskData && !taskError && <span className={styles.count} aria-label={`${open} open tasks`}>{open}</span>}
-            {id === "jira" && jiraCount !== undefined && <span className={styles.count} aria-label={`${jiraCount} Jira tickets`}>{jiraCount}</span>}
+            {id === "reviews" && reviewCount ? <span className={styles.count} aria-label={`${reviewCount} ready for you`}>{reviewCount}</span> : null}
           </button>
         ))}
       </div>
-      <p className={styles.tabHint}>Swipe to see all views ↔</p>
-      {pipelineView && tab !== "board" && setupError && <FetchError message="Couldn't check the Jira connection." onRetry={() => void refreshSetup()} bare />}
-      {visibleTabs.filter((item) => item.id !== tab).map((item) => (
-        <div key={item.id} id={`work-panel-${item.id}`} role="tabpanel" aria-labelledby={`work-tab-${item.id}`} hidden />
-      ))}
-      <div id={`work-panel-${tab}`} role="tabpanel" aria-labelledby={`work-tab-${tab}`} tabIndex={0} className={styles.panel}>
-        <Suspense fallback={<WorkLoading />}>
-        {tab === "review" ? <WeeklyReviewPage embedded /> : tab === "rep" ? <RepPage embedded /> : tab === "reviews" ? <WorkReviews /> : !profileReady ? (
-          profile.error ? <FetchError message="Couldn't confirm the active task profile." onRetry={() => void profile.mutate()} />
-            : profileMismatch ? <p role="alert" className="tone-panel tone-panel--warning">This link belongs to task profile {requestedProfile}; the active profile is {activeProfile}. Switch profiles to open it.</p>
-            : <WorkLoading />
-        ) : (
-          <TaskDetailProvider>
-            {tab === "tasks" ? (
-              <section className={styles.queue} aria-label="Today's queue" aria-busy={taskLoading}>
-                <div className={styles.queueHeader}>
-                  <div>
-                    <h2>Today’s tasks</h2>
-                    <p>Capture what needs doing and keep the next step in view.</p>
-                  </div>
-                  <span className={styles.total} role="status">
-                    {taskLoading ? "Loading tasks…" : taskError ? taskData ? "Last loaded list" : "Tasks unavailable" : `${open} open`}
-                  </span>
-                </div>
-                <InlineSearch id="work-task-search" label="Search tasks"
-                  placeholder="Search text, Jira key, due date or link…"
-                  value={taskQuery} onChange={(value) => setSearch({ source: urlQuery, value })} />
-                {taskError && <FetchError message={taskData ? "Couldn't refresh tasks. Showing the last loaded list." : "Couldn't load tasks."}
-                  onRetry={() => void refreshTasks()} bare />}
-                {taskLoading ? <WorkLoading /> : taskData ? (
-                  <>
-                    {taskQuery.trim() && !hasSearchMatches && (
-                      <p className={styles.empty} role="status">No tasks match “{taskQuery}”. Clear the search or try another term.</p>
-                    )}
-                    <TaskList searchQuery={taskQuery} noteTags={noteTags} showDetailsButton />
-                  </>
-                ) : null}
-              </section>
-            ) : tab === "board" ? <StoryboardBoard embedded /> : tab === "jira" ? (
-              setup?.jira ? ticket !== null ? <LinkedTicketView ticketKey={ticket} onClear={() => clearTarget("ticket")} />
-                : <div className={styles.embedded}><TicketsPage embedded boardIntake={false} /></div>
-                : setup === undefined && !setupError ? <WorkLoading />
-                : !setupError ? <p className={styles.empty}>Connect Jira in <Link href="/setup" className="text-accent hover:underline">Setup</Link> to see your tickets.</p> : null
-            ) : <div className={styles.embedded}>
-              {date !== null && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-text-muted">{validWorkDate(date) ? `Tasks from ${date}` : "This task date is invalid."}</p>
-                <button type="button" className="btn btn-ghost" onClick={() => clearTarget("date")}>View all history</button>
-              </div>}
-              {(date === null || validWorkDate(date)) && <TaskHistoryPage embedded date={date ?? undefined} profile={scopedProfile} />}
-            </div>}
-          </TaskDetailProvider>
-        )}
-        </Suspense>
+      <div className={styles.headerRight}>
+        <div ref={setHeaderSlot} className={styles.headerSlot} hidden={uiTab !== "board"} />
+        <div ref={setReviewsSlot} className={styles.headerSlot} hidden={uiTab !== "reviews"} />
+        <WorkMore />
       </div>
+      </div>
+      {uiTab !== "board" && setupError && <FetchError message="Couldn't check the Jira connection." onRetry={() => void refreshSetup()} bare />}
+      <WorkHeaderContext.Provider value={workHeader}>
+      <TaskDetailProvider>
+        {visibleTabs.map(({ id }) => {
+          const active = id === uiTab;
+          const ready = visited.has(id);
+          return (
+            <div key={id} id={`work-panel-${id}`} role="tabpanel" aria-labelledby={`work-tab-${id}`} hidden={!active} tabIndex={active ? 0 : undefined} className={styles.panel}>
+              <Suspense fallback={<WorkTabSkeleton tab={id} />}>
+                {ready ? renderTab(id) : active ? <WorkTabSkeleton tab={id} /> : null}
+              </Suspense>
+            </div>
+          );
+        })}
+      </TaskDetailProvider>
+      </WorkHeaderContext.Provider>
     </div>
+    </BatchSelectionProvider>
   );
 }

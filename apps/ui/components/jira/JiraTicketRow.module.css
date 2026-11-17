@@ -10,7 +10,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 4px 8px;
-  padding: 12px 16px;
+  padding: 8px 12px;
 }
 
 .row + .row {
@@ -18,7 +18,7 @@
 }
 
 .row[data-density="compact"] {
-  padding: 10px 12px;
+  padding: 6px 12px;
 }
 
 .row:hover,
@@ -26,21 +26,24 @@
   background: var(--bg-elevated);
 }
 
+.row[data-openable] {
+  cursor: pointer;
+}
+
 .title {
-  display: -webkit-box;
+  display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
   text-decoration: none;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .row[data-density="comfortable"] .title {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .title:hover,
@@ -65,7 +68,7 @@
   grid-column: 1 / -1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 4px 8px;
   color: var(--text-muted);
   font-size: 11px;
 }
@@ -99,4 +102,103 @@
 
 .status button {
   min-height: 24px;
+}
+
+.workLink {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-muted);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.workLink[data-done] {
+  border-color: color-mix(in srgb, var(--success) 32%, var(--border));
+  background: color-mix(in srgb, var(--success) 8%, transparent);
+  color: color-mix(in srgb, var(--success) 82%, var(--text));
+}
+
+.workLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The tickets page names this container so a wide list can match the board: one line per ticket. */
+.lineHost {
+  container-type: inline-size;
+  container-name: jira-tickets;
+}
+
+@container jira-tickets (min-width: 1100px) {
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 4px 10px;
+    padding-block: 5px;
+  }
+
+  /* The meta line dissolves into the row, so key, title and chips share one line in board order. */
+  .meta {
+    display: contents;
+  }
+
+  .title {
+    flex: 1 1 auto;
+    order: 1;
+    min-width: 0;
+  }
+
+  .details {
+    flex: 0 0 150px;
+    order: 4;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+
+  .assignee {
+    order: 5;
+  }
+
+  .updated {
+    flex: 0 0 44px;
+    order: 6;
+    color: var(--text-muted);
+    font-size: 11px;
+    text-align: right;
+  }
+
+  .workLink {
+    order: 2;
+  }
+
+  .prs {
+    order: 3;
+    flex-shrink: 0;
+  }
+
+  /* Task and PR pills vary in width, so they sit beside the title and the fixed columns line up on the right. */
+  /* A fixed column, so the Jira status can be scanned down the list. */
+  .status {
+    display: flex;
+    flex: 0 0 112px;
+    order: 7;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .actions {
+    order: 8;
+  }
+
+  .key,
+  .meta > :global(*) {
+    font-size: 11px;
+  }
 }

@@ -86,6 +86,10 @@ export interface AutoState {
   feedbackBrief?: string;
   pauseAfterPlan?: boolean;
   createPr?: boolean;
+  /** Local work only (createPr false): once review and QA pass, DevHub commits the changed files and fast-forwards the default branch. */
+  pushToMain?: boolean;
+  /** Automatic rebase/reverification passes; explicit Retry grants a fresh bounded recovery. */
+  publicationRebases?: number;
   recoveryGuidance?: { text: string; phase: AutoPhase; attempt: number };
   phase: AutoPhase;
   /** Fix rounds taken so far. */
@@ -94,15 +98,19 @@ export interface AutoState {
   /** Retries of the current phase, including checkout contention. */
   attempt: number;
   tierAttempt?: number;
+  /** The run whose chat the next dispatch of this phase continues: it stopped for an answer or to commit. */
+  resumeRunId?: string;
+  /** Fingerprint of the work when review findings stopped verify. Retry on the same work fixes them instead of re-reviewing. */
+  findingsFingerprint?: string;
   /** Dashboard origin the prompts point agents at. */
   origin: string;
   runs: AutoRun[];
   waiting?: AutoWaiting;
   /** Where the implementation lives once it ran: the checkout, or the run's worktree. */
-  work?: { cwd: string; worktree?: { path: string; branch: string; repoRoot: string }; baseSha?: string };
+  work?: { cwd: string; worktree?: { path: string; branch: string; repoRoot: string; /** Why cleanup kept this DevHub-created worktree (unpushed or uncommitted work). */ kept?: string }; baseSha?: string };
   baselineQaRunId?: string;
   baselineIssue?: string;
-  verify?: { reviewRunId?: string; reviewDone?: boolean; qaRunId?: string; qaDone?: boolean; qaBugs?: number; qaSkipped?: string };
+  verify?: { reviewRunId?: string; reviewDone?: boolean; reviewFindings?: string[]; qaRunId?: string; qaKind?: "preview" | "native"; qaDone?: boolean; qaBugs?: number; qaSkipped?: string };
   /** What the last verify found, handed to the fix run. */
   findings?: string[];
   /** Is this a UI change? `override` is the card toggle; it wins over detection. */
@@ -113,6 +121,8 @@ export interface AutoState {
 
 /** On-disk orchestration: `notes/.config/storyboard/orchestrations/<taskId>.json`. One per task. */
 export interface OrchestrationRecord {
+  batchId?: string;
+  planOnly?: boolean;
   schemaVersion: typeof ORCHESTRATION_SCHEMA_VERSION;
   revision: number;
   taskId: string;

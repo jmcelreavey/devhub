@@ -5,9 +5,9 @@ import {
 } from "../../../packages/shared/notes-assets/index.ts";
 import {
   VaultStorage,
-  jsonVaultCodec,
   type TreeEntry,
 } from "../../../packages/shared/vault/index.ts";
+import { noteMarkdownCodec } from "../../../packages/shared/vault/note-codec.ts";
 
 export { isWorkspaceNoteRel };
 export type { TreeEntry };
@@ -24,7 +24,7 @@ export type SearchResult = SharedSearchResult;
 /** Notes vault for MCP — workspace-scoped search and asset helpers on shared storage. */
 export class NotesStorage extends VaultStorage {
   constructor(rootDir: string) {
-    super(rootDir, jsonVaultCodec);
+    super(rootDir, noteMarkdownCodec);
   }
 
   readAsset(relPath: string): Buffer | null {

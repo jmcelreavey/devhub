@@ -24,7 +24,7 @@ export const skillsProposeUpdateBodyInput = skillsProposeUpdateInput.strict();
 export const skillsProposeUpdate = defineAction<typeof skillsProposeUpdateInput, WorkspaceContext<z.output<typeof skillsProposeUpdateInput>>, unknown>({
   input: skillsProposeUpdateInput,
   http: {"method":"POST","path":"/api/skills/proposals"},
-  mcp: { name: "skills_propose_update", toolset: "workspace", description: "Propose an improvement to an editable DevHub shared skill from a completed successful run. First read skills_read for its revision. Include concrete evidence from the run and the full proposed content. This saves a proposal for human review in /skills/proposals; it does not edit or sync the skill." },
+  mcp: { name: "skills_propose_update", toolset: "workspace", description: "Propose an improvement to an editable DevHub shared skill from a running or successful DevHub run. First read skills_read for its revision. Include concrete evidence from the run and the full proposed content. A successful run applies the proposal automatically to the editable shared skill and records it in the audit log; keep the change small, evidence-based, and not already covered by the skill." },
   handler: (input, context) => context.execute(input),
 });
 
@@ -76,7 +76,7 @@ export const skillsList = defineAction<typeof skillsListInput, WorkspaceContext<
 export const skillsProposalsInput = z.object({});
 export const skillsProposals = defineAction<typeof skillsProposalsInput, WorkspaceContext<z.output<typeof skillsProposalsInput>>, unknown>({
   input: skillsProposalsInput, http: { method: "GET", path: "/api/skills/proposals", discriminator: "query id is empty or absent" },
-  mcp: { name: "skills_proposals", toolset: "workspace", description: "List cited skill proposals and their current review state. Reads are fresh; proposals never apply themselves." },
+  mcp: { name: "skills_proposals", toolset: "workspace", description: "List cited skill proposals and their current state, including auto-applied updates and revert history. Reads are fresh." },
   handler: (input, context) => context.execute(input),
 });
 export const personaListInput = z.object({});
@@ -217,11 +217,11 @@ export const skillProposalRead = defineAction<typeof skillProposalReadInput, Wor
   handler: (input, context) => context.execute(input),
 });
 
-export const skillProposalDecideInput = z.object({ id: z.string().uuid(), decision: z.enum(["accept", "reject"]), baseRevision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export const skillProposalDecideInput = z.object({ id: z.string().uuid(), decision: z.enum(["accept", "reject", "revert"]), baseRevision: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
 export const skillProposalDecide = defineAction<typeof skillProposalDecideInput, WorkspaceContext<z.output<typeof skillProposalDecideInput>>, unknown>({
   input: skillProposalDecideInput,
   http: { method: "PATCH", path: "/api/skills/proposals" },
-  mcp: { reason: "Accepting or rejecting a cited skill proposal requires the existing browser review and revision recheck." },
+  mcp: { reason: "Apply, reject, or revert a cited skill proposal. Successful proposals are auto-applied; revert restores the previous skill from the audit log when the current file still matches." },
   handler: (input, context) => context.execute(input),
 });
 

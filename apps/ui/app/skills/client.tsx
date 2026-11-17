@@ -556,7 +556,7 @@ function AgentsLibraryPage({ initialCatalog }: { initialCatalog?: SkillsListResp
       <BootScreen state={boot} />
       <div className="page-header">
         <div className="flex items-center gap-2">
-          <h1 className="page-title">{tab === "skills" ? "Agent skills" : tab === "agents" ? "Agents" : tab === "persona" ? "Persona" : tab === "mcp" ? "MCP servers" : "Agent CLI"}</h1>
+          <h1 className="page-title">{tab === "skills" ? "Agent skills" : tab === "agents" ? "Agents" : tab === "persona" ? "Persona" : tab === "mcp" ? "MCP servers" : "AI settings"}</h1>
           {(tab === "skills" || tab === "agents") && (
             <span className="badge badge-muted" suppressHydrationWarning>
               {mounted ? filteredRows.length : "-"}
@@ -582,7 +582,7 @@ function AgentsLibraryPage({ initialCatalog }: { initialCatalog?: SkillsListResp
           ["agents", "Agents"],
           ["persona", "Persona"],
           ["mcp", "MCP servers"],
-          ["opencode", "Agent CLI"],
+          ["opencode", "AI settings"],
         ] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`hub-tab ${tab === id ? "active" : ""}`} onClick={() => selectTab(id)}>
             {label}
@@ -611,10 +611,10 @@ function AgentsLibraryPage({ initialCatalog }: { initialCatalog?: SkillsListResp
               <strong className="text-text">Catalog</strong> -{" "}
               {visibleKind === "skill" ? (
                 <>
-                  <code>skills/shared/</code> plus read-only <code>ai-tools</code> upstream.
+                  Shared skills, reviewed vendor skills and enabled plugins{aiToolsMeta?.syncEnabled ? ", plus optional ai-tools upstream" : ""}.
                 </>
               ) : (
-                <code>agents/shared/</code>
+                <>Shared agent definitions and enabled plugins.</>
               )}{" "}
               Rows with <strong>Add to catalog</strong> exist only on your machine; import them to share via git.
             </li>
@@ -629,6 +629,7 @@ function AgentsLibraryPage({ initialCatalog }: { initialCatalog?: SkillsListResp
               aiTools={aiToolsMeta}
               lastCommit={aiToolsCommit}
               refreshing={refreshingSkills}
+              onChange={async () => { await Promise.all([reloadSkills(), reloadLocalCandidates(), loadSyncPreview()]); }}
             />
           )}
 

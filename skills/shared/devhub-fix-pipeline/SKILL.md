@@ -63,7 +63,9 @@ Checkout the PR branch in the local clone (`prs_open_in_cursor` / `gh pr checkou
 
 ### 4. Fix — push only on confirm
 
-- Commit locally on the PR branch when you have a fix.
+- For a standalone PR investigation, commit locally on the PR branch when you have a verified fix.
+- When this is a follow-up to a linked DevHub task, use its current task workflow for verification, completed independent review, and the exact commit-push proposal. Record explicit chat approval, then consume the approved proposal with `begin` before carrying it out and record the result with `receipt`.
+- Keep the checked and reviewed working tree unchanged until `begin`. The workflow fingerprint includes HEAD, the working-tree diff and the staged diff separately, so staging or committing between verification and execution invalidates that evidence even when the file content is unchanged. If the approved scope is commit-push, leave the reviewed change unstaged until that proposal begins.
 - **Do not push** until the user confirms (or MCP/`confirm: true` for a push tool).
 - Prefer minimal diffs. Do not "fix" flakes by skipping tests without saying so.
 

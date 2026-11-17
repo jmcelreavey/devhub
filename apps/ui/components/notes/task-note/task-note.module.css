@@ -377,7 +377,7 @@ video.media {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 4px;
+  gap: 10px;
   font-size: 13.5px;
   color: var(--text-muted);
 }
@@ -391,12 +391,12 @@ video.media {
   gap: 6px;
 }
 
-.log summary {
+.log summary, .freeform > summary {
   cursor: pointer;
   color: var(--text-subtle);
   font-size: 13px;
 }
-.log summary:hover {
+.log summary:hover, .freeform > summary:hover {
   color: var(--text);
 }
 .log ol {
@@ -500,3 +500,70 @@ a.pill, .pillSelect { cursor: pointer; }
 .option:disabled { opacity: 0.6; cursor: default; }
 
 .option[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text, var(--accent)); }
+
+.tldr {
+  font-size: 15.5px;
+  line-height: 1.55;
+  font-weight: 500;
+}
+
+.mdProse {
+  margin-top: 6px;
+}
+.mdSubhead {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+.mdSubhead:first-child {
+  margin-top: 2px;
+}
+.mdParagraph {
+  margin: 0 0 6px;
+  max-width: 68ch;
+}
+.mdParagraph:last-child,
+.mdList:last-child {
+  margin-bottom: 0;
+}
+.mdList {
+  margin: 4px 0 6px;
+  padding-left: 1.25em;
+  max-width: 68ch;
+}
+.mdList li {
+  margin: 0 0 3px;
+}
+
+.statusLabel {
+  flex: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.poiLabel {
+  color: var(--text);
+  font-weight: 600;
+}
+.poiEvidence {
+  margin-top: 2px;
+}
+.poiEvidence summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.poiEvidence summary:hover {
+  color: var(--text);
+}
+.poiEvidenceBody {
+  margin-top: 4px;
+  max-width: 68ch;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}

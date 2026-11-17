@@ -1,0 +1,7 @@
+.section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
+.section summary { cursor: pointer; font-weight: 500; }
+.form { display: grid; gap: 18px; max-width: 640px; padding-top: 20px; }
+.form p { color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+.form select { display: block; width: 100%; margin-top: 6px; }
+.form > button { justify-self: start; }
+.check { display: flex; gap: 10px; align-items: center; }

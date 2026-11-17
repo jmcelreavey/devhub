@@ -36,6 +36,7 @@ async function providerSettings() {
     /** What a blank provider resolves to today. */
     resolved: resolved.provider,
     defaultModels: {
+      paseo: "",
       "cursor-cli": cli.cursorModel,
       "chatgpt-cli": "",
       "antigravity-cli": cli.antigravityModel,
@@ -95,7 +96,7 @@ async function readConventionsResponse(req: Request) {
     const files = listConventions();
     const repos = files.map((file) => summarize(file, isMining(file.repo)));
     const known = new Set(files.map((file) => file.repo.toLowerCase()));
-    return Response.json({ prefs, repos, candidates: candidateRepos(known), mining: miningRepos() });
+    return Response.json({ prefs, repos, candidates: candidateRepos(known), mining: miningRepos(), ownedRepos: listOwnedRepos().map((repo) => repo.fullName) });
   }
 
   const repo = await resolveGithubRepo(ref);

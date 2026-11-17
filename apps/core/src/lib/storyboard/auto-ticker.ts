@@ -18,10 +18,12 @@ const state: TickerState = ((globalThis as Record<symbol, unknown>)[KEY] as Tick
 (globalThis as Record<symbol, unknown>)[KEY] = state;
 
 export async function runAutoTick(): Promise<void> {
-  if (state.running) return;
+  if (state.running || process.env.DEVHUB_STORYBOARD_AUTO === "0") return;
   state.running = true;
   try {
     const { reconcileOrchestrations } = await import("./orchestrator");
+    const { reconcileBatches } = await import("../orchestration-batches/service");
+    await reconcileBatches();
     const executes = await reconcileOrchestrations();
     for (const execute of executes) void execute().catch((error: unknown) => console.error("[storyboard-auto] Jev run failed", error));
   } catch (error) {

@@ -1,0 +1,18 @@
+.batch-progress { display: grid; gap: 8px; }
+.batch-progress-bar { display: flex; gap: 3px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--border); }
+.batch-progress-bar > span { background: var(--text-subtle); }
+.batch-progress-bar > [data-state="active"] { background: var(--accent); }
+.batch-progress-bar > [data-state="waiting"] { background: var(--warning); }
+.batch-progress-bar > [data-state="complete"] { background: var(--success); }
+.batch-progress-bar > [data-state="queued"] { background: var(--info, var(--text-muted)); }
+
+/* Draft builder */
+.batch-step { display: grid; gap: .75rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.batch-step-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
+.batch-step-title > span:first-child { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: var(--bg-elevated); color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.batch-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.batch-chips > li { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-elevated); font-size: 12px; }
+.batch-chips > li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36ch; }
+.batch-chips button { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; color: var(--text-muted); }
+.batch-chips button:hover { background: var(--bg-surface); color: var(--text); }
+@media (pointer: coarse) { .batch-chips button { min-height: 44px; min-width: 44px; } }

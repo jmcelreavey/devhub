@@ -50,6 +50,8 @@ export interface LibraryNavGroup {
   label: string;
   /** Collapsed even when it is the active group. */
   secondary?: boolean;
+  /** Agent-written. The first one gets a divider so hand-written groups read as a set. */
+  generated?: boolean;
   deletable?: boolean;
   /** Overrides `${basePath}/${id}` for the group heading link. */
   href?: string;
@@ -71,7 +73,7 @@ const EMPTY: ManualState = {};
 const cache = new Map<string, { raw: string | null; value: ManualState }>();
 
 function readManual(key: string): ManualState {
-  let raw: string | null = null;
+  let raw: string | null;
   try {
     raw = sessionStorage.getItem(key);
   } catch {
@@ -79,7 +81,7 @@ function readManual(key: string): ManualState {
   }
   const hit = cache.get(key);
   if (hit && hit.raw === raw) return hit.value;
-  let value: ManualState = EMPTY;
+  let value: ManualState;
   try {
     value = raw ? (JSON.parse(raw) as ManualState) : EMPTY;
   } catch {
@@ -484,14 +486,20 @@ export function LibraryNav({
 
   return (
     <nav className="lib-nav" aria-label={label}>
-      {filtered.map((group) => {
+      {filtered.map((group, position) => {
         // A search must never hide its own results behind a collapsed group.
         const open = query
           ? true
           : (manual[group.id] ?? (group.id === activeGroup && !group.secondary));
         const { sections, loose } = splitSections(group.items);
+        const startsGenerated = group.generated && !filtered[position - 1]?.generated;
         return (
           <div key={group.id} className="lib-nav-group">
+            {startsGenerated ? (
+              <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-subtle">
+                Written by agents
+              </p>
+            ) : null}
             <div className="lib-nav-heading-row group" {...menu.bindRow({ type: "folder", group })}>
               <button
                 type="button"
@@ -520,6 +528,11 @@ export function LibraryNav({
               <ul className="lib-nav-list">
                 {sections.map((section) => {
                   const stateKey = sectionStateKey(group.id, section.label);
+                  const folderPath = [folderPathForGroup(kind, group), section.label].filter(Boolean).join("/");
+                  // Repo, ticket and date sections are labels, not folders we can mutate.
+                  const folderGroup: LibraryNavGroup | null = kind === "notes" && section.items.every((item) => item.slug.startsWith(`${folderPath}/`))
+                    ? { ...group, id: folderPath, label: section.label, items: section.items }
+                    : null;
                   // Collapsed unless it holds the open item: an expanded area should
                   // read as a short table of contents, not as every note it holds.
                   const sectionOpen = query
@@ -527,17 +540,25 @@ export function LibraryNav({
                     : (manual[stateKey] ?? section.items.some((item) => item.href === pathname));
                   return (
                     <li key={stateKey} className="lib-nav-section">
-                      <button
-                        type="button"
-                        className="lib-nav-section-toggle"
-                        aria-expanded={sectionOpen}
-                        title={section.label}
-                        onClick={() => toggle(stateKey, !sectionOpen)}
-                      >
-                        <ChevronDown size={10} className="lib-nav-chevron" aria-hidden />
-                        <span className="lib-nav-section-label">{section.label}</span>
-                        <span className="lib-nav-count">{section.items.length}</span>
-                      </button>
+                      <div className="group flex min-w-0 items-center" {...(folderGroup ? menu.bindRow({ type: "folder", group: folderGroup }) : {})}>
+                        <button
+                          type="button"
+                          className="lib-nav-section-toggle min-w-0 flex-1"
+                          aria-expanded={sectionOpen}
+                          title={section.label}
+                          onClick={() => toggle(stateKey, !sectionOpen)}
+                        >
+                          <ChevronDown size={10} className="lib-nav-chevron" aria-hidden />
+                          <span className="lib-nav-section-label">{section.label}</span>
+                          <span className="lib-nav-count">{section.items.length}</span>
+                        </button>
+                        {folderGroup ? (
+                          <RowMenuKebab
+                            label={`Actions for ${section.label}`}
+                            onOpen={(x, y) => menu.openAtPoint(x, y, { type: "folder", group: folderGroup })}
+                          />
+                        ) : null}
+                      </div>
                       {sectionOpen ? (
                         <ul className="lib-nav-list lib-nav-sublist">
                           {section.items.map(renderItem)}

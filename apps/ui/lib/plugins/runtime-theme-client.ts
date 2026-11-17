@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { publicRuntimeThemeSchema, runtimeThemeCatalogSchema, runtimeThemeAssetUrl, type PublicRuntimeTheme } from "../../../../packages/shared/ui-lib/plugins/runtime-theme-contract";
-import { hollowBrandAssetUrl } from "../themes/brand-mark";
+import { hollowBrandAssetUrl, seasonalBrandAssetUrl } from "../themes/brand-mark";
+import { seasonalPalette } from "../themes/seasonal-ambiance";
 
 export const RUNTIME_THEMES_EVENT = "devhub:runtime-themes";
 const catalogSchema = z.array(publicRuntimeThemeSchema).max(512);
@@ -56,9 +57,12 @@ export function runtimeThemeCss(themes: PublicRuntimeTheme[]): string {
     const family = `runtime-${theme.id}-${theme.revision}`;
     const font = theme.font ? `@font-face{font-family:"${family}";src:url("${runtimeThemeAssetUrl(theme, "font")}") format("woff2");font-display:swap}` : "";
     return font + (["dark", "light"] as const).map(mode => {
-      const colours = Object.entries(theme[mode]).map(([token, colour]) => `--${token}:${colour};`).join("");
+      const tokens = seasonalPalette(theme, mode) ?? theme[mode];
+      const colours = Object.entries(tokens).map(([token, colour]) => `--${token}:${colour};`).join("");
       const hollowMark = hollowBrandAssetUrl(theme, mode);
-      return `:root[data-runtime-theme="${key}"][data-theme-preset="${theme.id}"][data-theme="${mode}"]{${colours}${theme.font ? `--font-display:"${family}",sans-serif;` : ""}${hollowMark ? `--hollow-brand-image:url("${hollowMark}");` : ""}}`;
+      const seasonalMark = seasonalBrandAssetUrl(theme, mode);
+      const marks = `${hollowMark ? `--hollow-brand-image:url("${seasonalMark ?? hollowMark}");` : ""}${seasonalMark ? `--seasonal-brand-image:url("${seasonalMark}");--seasonal-pointer:url("/seasonal/${theme.id}/pointer.png");` : ""}`;
+      return `:root[data-runtime-theme="${key}"][data-theme-preset="${theme.id}"][data-theme="${mode}"]{${colours}${theme.font ? `--font-display:"${family}",sans-serif;` : ""}${marks}}`;
     }).join("");
   }).join("");
 }

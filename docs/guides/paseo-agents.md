@@ -49,9 +49,11 @@ Each run is created with the harness's full-auto mode (`bypassPermissions` for C
 
 Task chips and **Open chat** go straight to the run's chat through `/api/paseo/open?run=<id>`.
 
+Resuming a task whose Paseo chat was archived restores its saved conversation before applying the selected model settings and sending the follow-up. A missing saved session or a failed restore stops before any prompt is submitted.
+
 ## Connection tab
 
-Shows daemon health, which agents are ready (and why not), the default agent for background work, and **Phone access**: **Pair a phone** enables Paseo's end-to-end-encrypted relay and shows a pairing QR. The pairing link controls your agents — treat it like a password. **Turn off phone access** disables the relay and restarts the daemon.
+Shows daemon health, which agents are ready (and why not), the default agent for background work, and **Phone access**: **Pair a phone** enables Paseo's end-to-end-encrypted relay and shows a pairing QR. The pairing link controls your agents — treat it like a password. **Turn off phone access** disables the relay and restarts the daemon. **Restart** waits for running chats; **Force restart** skips that guard, stops those chats mid-turn and is the escape hatch for a wedged daemon.
 
 ## Not replaced on purpose
 

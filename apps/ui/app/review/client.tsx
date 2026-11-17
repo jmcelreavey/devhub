@@ -51,15 +51,22 @@ export default function ReviewPage({ embedded = false }: { embedded?: boolean } 
       {!embedded && <BootScreen state={boot} />}
       <div
         className="page-header"
-        style={{ alignItems: "flex-end", marginBottom: "var(--space-8)", gap: "var(--space-4)" }}
+        style={{ alignItems: "flex-end", marginBottom: embedded ? "var(--space-4)" : "var(--space-8)", gap: "var(--space-4)" }}
       >
         <div>
-          <Heading className="page-title" style={{ fontFamily: "var(--font-display)" }}>
-            Weekly review
-          </Heading>
-          <div className="text-xs mt-1 text-text-subtle">
-            {data ? `${shortDate(data.start)} – ${shortDate(data.end)}` : "Last 7 days"}
-          </div>
+          {/* In Work the tab names the page, so the week it covers becomes the heading. */}
+          {embedded ? (
+            <Heading className="text-base font-semibold">{data ? `${shortDate(data.start)} – ${shortDate(data.end)}` : "Last 7 days"}</Heading>
+          ) : (
+            <>
+              <Heading className="page-title" style={{ fontFamily: "var(--font-display)" }}>
+                Weekly review
+              </Heading>
+              <div className="text-xs mt-1 text-text-subtle">
+                {data ? `${shortDate(data.start)} – ${shortDate(data.end)}` : "Last 7 days"}
+              </div>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -96,7 +103,8 @@ export default function ReviewPage({ embedded = false }: { embedded?: boolean } 
       {error && <FetchError message="Couldn't load weekly review." />}
       {isLoading && !data && <SkeletonRows count={5} height={40} variant="list" />}
 
-      <DailyRepCard />
+      {/* Work has a Daily rep tab right beside this one. */}
+      {!embedded ? <DailyRepCard /> : null}
 
       {data && (
         <>

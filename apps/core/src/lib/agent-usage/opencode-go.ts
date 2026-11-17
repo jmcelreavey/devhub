@@ -44,6 +44,7 @@ export async function loadOpenCodeGoUsage(): Promise<ProviderUsage | null> {
   return {
     id: "opencode-go",
     name: "OpenCode Go",
+    billingMode: "subscription",
     status: "ok",
     meters: [
       { label: "5-hour", percent: rolling.percent, resetsAt: rolling.resetsAt },

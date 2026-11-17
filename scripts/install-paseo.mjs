@@ -17,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import { findBundledCodex, managedPaseoConfig, paseoDaemonArgs, usesWebUiConfig } from "./paseo-config.mjs";
 import { installDevHubBootstrap } from "./paseo-web-bootstrap.mjs";
 import { PASEO_SYSTEMD_UNIT, buildDaemonPath, renderSystemdUnit } from "./paseo-service.mjs";
+import { installPaseoPluginCli } from "./paseo-plugin-cli.mjs";
 
 /** An error whose text is safe to show in the UI as written; main() marks it for the route. */
 class UserMessage extends Error {}
@@ -196,6 +197,11 @@ function register(args) {
 }
 
 async function main() {
+  if (process.argv.includes("--prepare-plugin-cli")) {
+    const managedNode = path.join(root, "runtime", "node");
+    installPaseoPluginCli({ root, home, node: fs.existsSync(managedNode) ? managedNode : process.execPath, toolsBin: path.join(npmPrefix, "bin") });
+    return;
+  }
   if (updateRequested && (typeof updateVersion !== "string" || !/^\d+\.\d+\.\d+$/.test(updateVersion))) throw new UserMessage("Choose a valid Paseo version to update.");
   if (process.platform !== "darwin" && process.platform !== "linux") throw new Error("Managed Paseo supports macOS and Linux (including WSL2). Run `paseo daemon start --foreground` yourself and set DEVHUB_PASEO_URL.");
   const saved = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")) : undefined;
@@ -225,6 +231,7 @@ async function main() {
   installDevHubBootstrap(root);
   writeConfig(hashSync(password, 12), version);
   const cli = path.join(root, "node_modules", "@getpaseo", "cli", "bin", "paseo");
+  installPaseoPluginCli({ root, home, node: daemonNode, toolsBin: path.join(npmPrefix, "bin") });
   register([daemonNode, "--disable-warning=DEP0040", ...paseoDaemonArgs(cli, home, version)]);
   await waitForHealth();
   fs.mkdirSync(config, { recursive: true, mode: 0o700 });

@@ -30,8 +30,8 @@ describe("task note pills over MCP", () => {
     writeNote(dir, "b", [{ op: "set_meta", tags: ["other"] }]);
     const pills = readNotePills(dir, "task-notes/a")!;
     expect(pills.status).toBe("blocked");
-    expect(pills.tags).toEqual([{ tag: "auth", href: "/work?tab=tasks&tag=auth" }]);
-    expect(pills.links.map((l) => l.href)).toEqual(["https://github.com/x/y/pull/1", "/work?tab=tasks&q=n"]);
+    expect(pills.tags).toEqual([{ tag: "auth", href: "/work?tag=auth" }]);
+    expect(pills.links.map((l) => l.href)).toEqual(["https://github.com/x/y/pull/1", "/work?q=n"]);
     expect(pills.models[0].href).toBe("/storyboard?settings=model-tiers");
     expect(notesByTag(dir, "#AUTH").map((n) => n.notePath)).toEqual(["task-notes/a"]);
     expect(readNotePills(dir, "../escape")).toBeNull();

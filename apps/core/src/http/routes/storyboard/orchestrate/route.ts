@@ -196,7 +196,7 @@ export const POST = withErrorHandler(async (req: Request) => {
     }
     const start = parsed.data;
     return httpAction(storyboardStartAuto, {
-      input: () => ({ taskId: start.taskId, taskDate: start.taskDate, pauseAfterPlan: start.pauseAfterPlan, createPr: start.createPr }),
+      input: () => ({ taskId: start.taskId, taskDate: start.taskDate, pauseAfterPlan: start.pauseAfterPlan, createPr: start.createPr, pushToMain: start.pushToMain }),
       context: () => ({ start: async () => {
         try {
           const result = await startOrchestration(start, context);

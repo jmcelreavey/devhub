@@ -5,12 +5,12 @@ import { usePathname, useRouter, useSearchParams } from "@/lib/navigation";
 import { NewNotePathModal } from "@/components/NewNotePathModal";
 import { NotesChecklistsPanel } from "@/components/notes/NotesChecklistsPanel";
 import { NotesFilesSidebar } from "@/components/notes/NotesFilesSidebar";
-import { type NotesPanelView } from "@/components/notes/NotesViewToggle";
 import { LibraryNav, type LibraryNavGroup } from "@/components/library/LibraryNav";
 import { isNotesChecklistsPanel } from "@/lib/checklists/notes-url";
 import { useConfirm } from "@/components/shell/ConfirmDialog";
 import { useToast } from "@/lib/hooks/use-toast";
 import { getVaultClient } from "@/lib/vault/vault-client";
+import { broadcastNoteAutosaveInvalidation } from "@/lib/notes/autosave-invalidation";
 
 const notesVault = getVaultClient("notes");
 
@@ -54,7 +54,8 @@ function NotesShellInner({
   const toast = useToast();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const panel: NotesPanelView = isNotesChecklistsPanel(searchParams) ? "checklists" : "files";
+  // Checklists have no tab of their own: they open from a linked block or the Library footer.
+  const showChecklists = isNotesChecklistsPanel(searchParams);
 
   const [showNewModal, setShowNewModal] = useState(false);
   const [newNoteFolder, setNewNoteFolder] = useState("");
@@ -63,22 +64,6 @@ function NotesShellInner({
 
   const initialNotePath = searchParams.get("notePath") ?? "";
   const initialScopePath = searchParams.get("scope") ?? "";
-
-  const setPanel = useCallback(
-    (next: NotesPanelView) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (next === "checklists") {
-        params.set("panel", "checklists");
-      } else {
-        params.delete("panel");
-        params.delete("notePath");
-        params.delete("scope");
-      }
-      const q = params.toString();
-      router.replace(q ? `${pathname}?${q}` : pathname);
-    },
-    [pathname, router, searchParams],
-  );
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -100,6 +85,8 @@ function NotesShellInner({
       });
       if (!ok) return;
 
+      const items = groups.flatMap((area) => area.items).filter((item) => item.slug.startsWith(`${group.id}/`));
+      for (const item of items) broadcastNoteAutosaveInvalidation(item.slug);
       setDeletingGroup(group.id);
       try {
         const res = await fetch(
@@ -112,7 +99,7 @@ function NotesShellInner({
         }
         const active =
           pathname === `/notes/area/${encodeURIComponent(group.id)}` ||
-          group.items.some((item) => item.href === pathname);
+          items.some((item) => item.href === pathname);
         if (active) router.push("/notes");
         router.refresh();
       } catch (error) {
@@ -122,20 +109,13 @@ function NotesShellInner({
         setDeletingGroup(null);
       }
     },
-    [confirm, pathname, router, toast],
+    [confirm, groups, pathname, router, toast],
   );
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <NotesFilesSidebar
-          panel={panel}
-          onPanelChange={setPanel}
-          search={search}
-          onSearch={setSearch}
-          onNew={() => setShowNewModal(true)}
-          showFileSearch={panel === "files"}
-        >
+        <NotesFilesSidebar search={search} onSearch={setSearch} onNew={() => setShowNewModal(true)}>
           <LibraryNav
             groups={groups}
             search={search}
@@ -161,7 +141,7 @@ function NotesShellInner({
         ) : null}
 
         <div className="flex-1 min-w-0 overflow-y-auto">
-          {panel === "checklists" ? (
+          {showChecklists ? (
             <NotesChecklistsPanel
               embedded
               initialNotePath={initialNotePath}

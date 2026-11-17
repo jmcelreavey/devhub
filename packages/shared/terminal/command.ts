@@ -1,3 +1,5 @@
+import { randomUUID } from "../random-uuid.ts";
+
 /** Patterns that must never silent-inject — always modal. */
 const DESTRUCTIVE_RE =
   /\b(rm\s+(-[a-zA-Z]*f|-[a-zA-Z]*r)|sudo\s+rm|mkfs|dd\s+if=|:\(\)\s*\{|shutdown|reboot|git\s+push\s+.*--force|git\s+reset\s+--hard|DROP\s+TABLE|kubectl\s+delete)\b/i;
@@ -38,9 +40,6 @@ export function hasUnbalancedShellQuotes(command: string): boolean {
 }
 
 export function newTerminalProposeId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `propose-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return randomUUID();
 }
 

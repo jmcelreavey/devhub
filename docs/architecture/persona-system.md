@@ -5,7 +5,7 @@ order: 5
 icon: UserRound
 tags: [architecture, persona]
 related:
-  - architecture/token-budget
+  - architecture/sync-engine
   - guides/skills
 ---
 
@@ -66,7 +66,7 @@ Mode files live in `skills/shared/deep-preferences/modes/`, indexed by that skil
 
 Writing code, debugging, and existing-codebase guidance live in L1.
 
-See [Token Budget](token-budget.md) for why L2 stays off the sync path.
+Keep L0 and L1 short: they consume context on every conversation. L2 is synced as a skill but opened only when its mode applies. Put changing project facts in notes or docs, and link to them when needed.
 
 ## Syncing Persona
 

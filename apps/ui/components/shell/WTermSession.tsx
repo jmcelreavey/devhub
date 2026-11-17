@@ -300,7 +300,7 @@ export function createWTermConnection(options: WTermConnectionOptions) {
     }
     let port = process.env.NEXT_PUBLIC_TERMINAL_PORT ?? "1339";
     let terminalUrl: string | null = null;
-    let ticket: string | null = null;
+    let ticket: string | null;
     let ticketPort: number | undefined;
     const request = new AbortController();
     ticketRequest = request;

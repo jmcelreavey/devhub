@@ -5,7 +5,7 @@ import { storyboardJevRun } from "../../../../../../packages/shared/actions/stor
 import { qaRead } from "../../../../../../packages/shared/actions/misc-ui";
 import { typesafeApiKey } from "../../../lib/qa/credentials";
 import { QaPostSchema } from "../../../lib/qa/schema";
-import { listScenarios, readSettings, saveScenario, saveSettings } from "../../../lib/qa/store";
+import { listScenarios, readSettings, saveScenario, saveSettings, setScenarioArchived } from "../../../lib/qa/store";
 import { cancelQaRun, prepareQaRun, qaRunsWithRecovery } from "../../../lib/qa/service";
 import { qaModelChoices, validateQaSettings } from "../../../lib/qa/models";
 import { storyboardError } from "../../../lib/storyboard/http";
@@ -19,6 +19,10 @@ export const GET = withErrorHandler(async (req: Request) => {
 
 async function readQa(scope: string | null) {
   if (scope === "models") return Response.json({ models: await qaModelChoices() }, { headers: { "Cache-Control": "no-store" } });
+  if (scope === "settings") return Response.json({
+    settings: readSettings(), defaultModel: process.env.AI_MODEL ?? "",
+    configured: { vision: Boolean(process.env.AI_API_KEY) },
+  }, { headers: { "Cache-Control": "no-store" } });
   return Response.json({
     scenarios: listScenarios(), runs: await qaRunsWithRecovery(), settings: readSettings(),
     ...(scope === "local" ? {} : { models: await qaModelChoices() }), defaultModel: process.env.AI_MODEL ?? "",
@@ -33,6 +37,10 @@ export const POST = withErrorHandler(async (req: Request) => {
   try {
     const input = parsed.data;
     if (input.action === "scenario") { saveScenario(input.scenario); return Response.json({ ok: true }); }
+    if (input.action === "archive") {
+      const found = setScenarioArchived(input.scenarioId, input.archived);
+      return found ? Response.json({ ok: true }) : Response.json({ error: "QA scenario not found." }, { status: 404 });
+    }
     if (input.action === "settings") {
       await validateQaSettings(input.settings);
       saveSettings(input.settings);
@@ -43,7 +51,7 @@ export const POST = withErrorHandler(async (req: Request) => {
       input: () => ({ scenarioId: input.scenarioId, taskId: input.taskId, baseline: input.baseline }),
       context: () => ({ run: async () => {
         try {
-          const { run, execute } = prepareQaRun(input);
+      const { run, execute } = await prepareQaRun(input);
           if (execute) runBackground("qa", execute);
           return { status: execute ? 202 : 200, body: { run } };
         } catch (error) {

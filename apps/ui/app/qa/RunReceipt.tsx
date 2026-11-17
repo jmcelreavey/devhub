@@ -1,6 +1,7 @@
 "use client";
 
 import type { QaRunRecord } from "@shared/qa/run-types";
+import Link from "@/lib/navigation";
 import { qaMadeJevDecision, qaMadeModelDecision } from "../../../../packages/shared/ui-lib/qa/jev-summary";
 import styles from "./qa.module.css";
 
@@ -12,6 +13,9 @@ export function RunReceipt({ run }: { run: QaRunRecord }) {
   const media = (file: string) => `/api/qa/runs/${run.id}/media/${encodeURIComponent(file)}`;
   return <div className={styles.receipt}>
     <div className={styles.receiptHeader}><h2>{receipt.title}</h2><span className={`badge ${badge}`}>{receipt.status}</span></div>
+    <p className={styles.context}><time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium" })}</time>
+      {run.taskId ? <> · <Link href={"/storyboard?task=" + encodeURIComponent(run.taskId)}>Open task</Link></> : " · Manual run"}
+    </p>
     <p>{receipt.stopReason}</p>
     {receipt.status === "passed" && <p>{qaMadeJevDecision(receipt) ? "Jev chose actions; assertions determined the result." : qaMadeModelDecision(receipt) ? "A model chose actions; assertions determined the result." : "Assertion-only verification passed; no model decision was made."}</p>}
     {run.taskAssertions && <p>Generated checks do not click, type or use a model. Loading the preview can still run scripts and send requests. Use an isolated test environment; a pass covers only these checks.</p>}

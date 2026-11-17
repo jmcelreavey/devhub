@@ -35,6 +35,12 @@ or a concrete design question needs them. Reuse the environment in the handoff.
 - **A feature:** write the spec — behaviour the user will see, edge cases, what is out of scope. Name the public seam the tests should hit. Prefer one existing seam, the highest that still sees the behaviour. Confirm that seam with the user before any test is written.
 - Follow a factual claim back to the doc, ticket, or code that owns it, and cite that source in the note. Adapted from Matt Pocock's `research` skill (MIT). The seam and the vertical slices below are adapted from his `to-spec` and `to-tickets` skills (MIT).
 - Link exactly one repo to the task (`tasks_update` links) if it isn't already.
+  Linking a repo or later brief edits can make the reviewed Jira brief stale
+  even when the Jira snapshot itself is unchanged. After those edits, re-read
+  the plan payload and check `tasks_implement_ready`. If source review is stale,
+  leave the task in draft and report the current source and brief revisions.
+  In a host-owned batch, leave acknowledgement and any batch-grant update to
+  the host; nested workers must not mutate or approve the batch, or force readiness.
 
 An investigation that ends without a change to make is still useful: write
 what you found and leave the task as a draft.
@@ -83,21 +89,51 @@ inventing one. A pass covers only those assertions.
 
 ## 4. Ready, or not
 
+Before marking ready, finish all edits to the task brief, then check its Jira
+source-context receipt. Reading Jira or citing the snapshot in the note does
+not by itself record this review.
+
+- If the plan payload has `sourceContext.snapshot`, compare that source and
+  the final saved brief. Reconcile any differences in the plan first.
+- After actually reviewing the current source and final brief, record the
+  matching revisions with `POST /api/tasks/source-context`:
+  `{taskId, action: "acknowledge", revision: snapshot.revision, briefRevision}`.
+  Use the supported scoped peer when it exposes this operation; otherwise use
+  the dashboard API with its normal authentication and matching Origin.
+- This receipt acknowledges source/brief review; it is not human approval of
+  the plan and does not authorise implementation. Never acknowledge unread
+  content. On 409, reread and reconcile the changed source/brief before retrying.
+  If the operation is unavailable, report the readiness gap and leave draft.
+- Later edits to the free-form brief, including a repo link, invalidate the
+  receipt. Complete those edits, then call `tasks_implement_ready` and
+  acknowledge again before the normal readiness checklist.
+
 - If `## Open questions` has unchecked items, **stop**: leave the task as a
   draft and ask the user those questions.
 - Otherwise call `tasks_set_stage` with `stage: "ready"`. It runs the
   checklist (plan/acceptance, no open questions, one repo, no open
-  prerequisites) and fails listing the gaps — fix them or report them. Only
+  prerequisites, matching Jira source/brief review receipt) and fails listing the gaps — fix them or report them. Only
   pass `force: true` if the user tells you to.
+- If source review is stale or the readiness check is rejected, leave the task
+  in draft, record the blocker and host action, and report it. Do not treat a
+  saved plan as ready while the stage endpoint still blocks.
 
 Finish with a three-line summary: the cause or spec, the change, and whether
 the task is now ready.
+
+Write the task note so a busy reader can understand it at a glance. The
+Summary (and `statusUpdate.summary`) is a 1–2 sentence ELI5 TL;DR: what is
+going on, whether work is needed, and what that work is. Keep SHAs,
+file:line refs and commands for Points of interest (`Label: finding.
+Evidence: …`). Decision text may use `##` headings and lists; do not jam
+`## Plan` into one line.
 
 ## Task milestone updates
 
 For a linked DevHub task, call `task_note_update op: "set_status_update"` with
 `statusUpdate: {summary, whatChanged, currentState, nextStep}` at each milestone
 (plan ready, failure), in short plain sentences without logs.
+`summary` must be that same 1–2 sentence ELI5 TL;DR.
 Capture new UI evidence only for an uncovered risk or changed behaviour
 (`add_media {localFile, caption, phase: "after"}`); otherwise reuse what exists.
 

@@ -1,4 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { withAgentAdmission } from "../agent-runs/claims";
+import { activeHeavyJobCount } from "../storyboard/heavy-jobs";
+import { HEAVY_JOB_LIMIT } from "../storyboard/auto-mode";
+import { readBatch } from "../orchestration-batches/store";
+import { batchWorkSlots } from "../orchestration-batches/capacity";
 import { parseTaskQaScenario, taskQaSources, type TaskQaScenario } from "../../../../../packages/shared/task-note/qa-scenario.ts";
 import { typesafeApiKey } from "./credentials";
 import { jevPolicy, runQa, type QaReceipt } from "@devhub/qa";
@@ -16,6 +21,7 @@ import { ScenarioSchema, StartSchema, type SavedScenario } from "./schema";
 import { claimQaLease, processAlive } from "./lease";
 import { interruptedReceipt } from "./interrupted-receipt";
 import { jevFailingGoals, qaFailureCategory } from "../../../../../packages/shared/ui-lib/qa/jev-summary";
+import { batchConcurrency } from "../../../../../packages/shared/ui-lib/storyboard/batches";
 
 const shared = globalThis as typeof globalThis & { __devhubQaJobs?: Map<string, AbortController> };
 const jobs = shared.__devhubQaJobs ??= new Map<string, AbortController>();
@@ -205,8 +211,8 @@ export function buildTaskQaScenario(input: Pick<TaskQaInput, "task" | "noteMarkd
   }
   const reference = references[0];
   const explicitId = reference.startsWith("id:") ? reference.slice(3).trim() : null;
-  const matches = scenarios.filter((scenario) => explicitId !== null ? scenario.id === explicitId : scenario.id === reference || scenario.title.toLowerCase() === reference.toLowerCase());
-  if (matches.length === 0) return { reason: "QA skipped: the referenced scenario was not found in QA lab. Create it or update the task, then re-run QA." };
+  const matches = scenarios.filter((scenario) => !scenario.archivedAt && (explicitId !== null ? scenario.id === explicitId : scenario.id === reference || scenario.title.toLowerCase() === reference.toLowerCase()));
+  if (matches.length === 0) return { reason: "QA skipped: the referenced scenario was not found or is archived in QA lab. Create or restore it, or update the task, then re-run QA." };
   if (matches.length > 1) return { reason: "QA skipped: the scenario name is ambiguous. Use 'QA scenario: id:<unique ID>' under Verification, then re-run QA." };
   const selected = matches[0];
   if (selected.surface === "desktop") return { reason: "QA skipped: task preview QA requires a web scenario, not a desktop scenario." };
@@ -236,7 +242,11 @@ export function taskQaRequestId(taskId: string, sourceRunId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function prepareTaskQaRun(input: TaskQaInput, notesDir = getNotesDir()): TaskQaPreparation {
+export async function prepareTaskQaRun(input: TaskQaInput, notesDir = getNotesDir()): Promise<TaskQaPreparation> {
+  await qaRunsWithRecovery(notesDir);
+  return withAgentAdmission(() => prepareTaskQaRunOwned(input, notesDir));
+}
+function prepareTaskQaRunOwned(input: TaskQaInput, notesDir: string): TaskQaPreparation {
   const managedUrl = managedPreviewForTask(input.task.id);
   if (!managedUrl) {
     return { skipped: true, reason: "QA skipped: no running DevHub-managed opt-in preview belongs to this task. Configure the repo preview or run QA manually against an isolated preview." };
@@ -274,8 +284,19 @@ async function updateQaOrchestration(run: QaRunRecord, notesDir: string, update:
 }
 
 /** Reserve synchronously before returning 202. Replays do not spend twice. */
-export function prepareQaRun(raw: unknown, notesDir = getNotesDir()): { run: QaRunRecord; execute?: () => Promise<void> } {
-  return prepareQaRunWithScenario(raw, notesDir);
+export async function prepareQaRun(raw: unknown, notesDir = getNotesDir()): Promise<{ run: QaRunRecord; execute?: () => Promise<void> }> {
+  await qaRunsWithRecovery(notesDir);
+  return withAgentAdmission(() => {
+    const input = StartSchema.parse(raw);
+    if (!listRuns(notesDir).some((run) => run.requestId === input.requestId)) assertQaCapacity(input.taskId, notesDir);
+    return prepareQaRunWithScenario(raw, notesDir);
+  });
+}
+
+function assertQaCapacity(taskId: string | undefined, notesDir: string) {
+  if (activeHeavyJobCount() >= HEAVY_JOB_LIMIT) throw new StoryboardError("The shared heavy-job pool is full. Wait for an owned job to finish.", 409);
+  const batchId = taskId ? readOrchestration(taskId, notesDir)?.batchId : undefined;
+  if (batchId) { const batch = readBatch(batchId, notesDir); if (batchWorkSlots(batch) >= batchConcurrency(batch)) throw new StoryboardError("Batch worker/check capacity is full.", 409); }
 }
 
 function prepareQaRunWithScenario(raw: unknown, notesDir: string, selected?: SavedScenario, taskAssertions?: TaskQaScenario, shouldContinue?: () => Promise<boolean>): { run: QaRunRecord; execute?: () => Promise<void> } {
@@ -285,9 +306,11 @@ function prepareQaRunWithScenario(raw: unknown, notesDir: string, selected?: Sav
     if (previous.scenarioId !== input.scenarioId || previous.taskId !== input.taskId) throw new StoryboardError("That QA request ID was already used for another run.", 409);
     return { run: previous };
   }
+  assertQaCapacity(input.taskId, notesDir);
   if (jobs.size >= 1) throw new StoryboardError("A QA run is already active. Wait for it or cancel it first.", 409);
   const scenario = selected?.id === input.scenarioId ? selected : listScenarios(notesDir).find(row => row.id === input.scenarioId);
   if (!scenario) throw new StoryboardError("QA scenario not found.", 404);
+  if (scenario.archivedAt) throw new StoryboardError("This QA scenario is archived. Restore it in QA lab before running it.", 409);
   const record = input.taskId ? readOrchestration(input.taskId, notesDir) : null;
   if (input.taskId) {
     if (!record) throw new StoryboardError("Start this task in Storyboard before attaching verification.", 409);

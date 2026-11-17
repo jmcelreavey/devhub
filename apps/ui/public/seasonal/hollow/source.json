@@ -1,0 +1,346 @@
+{
+  "generator": "SpriteForge",
+  "provider": "xai",
+  "model": "grok-imagine-image-2.0",
+  "costUsd": 0.12,
+  "sceneAsset": "hollow-scene-1f4ac9",
+  "markAsset": "hollow-mark-654a77",
+  "animatedAsset": "hollow-scene-ambient-98b0e0",
+  "sceneRequest": {
+    "kind": "scenery",
+    "prompt": "One tiny crooked Halloween apothecary cottage on a small irregular stone base. A tall bent plum-slate roof, weathered dark timber, one glowing amber arched window, a little copper chimney with no smoke, and two carved pumpkin lanterns by the door. A bare twisting branch at one side and a small black cat sitting on the doorstep. Atmospheric storybook Halloween, gently eerie and richly crafted. No Christmas decorations. The warm window and pumpkin faces are large and readable. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Intended for a 160 pixel desktop sidebar scene. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "three_quarter",
+    "size": [
+      160,
+      160
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "Hollow scene",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#17121d",
+      "#31243c",
+      "#584563",
+      "#8d719c",
+      "#c7b3d3",
+      "#eee5d8",
+      "#fff4dc",
+      "#4c3029",
+      "#8e4d31",
+      "#c9783e",
+      "#f0b668",
+      "#b7483b",
+      "#304a3c",
+      "#738468",
+      "#b3bf98",
+      "#b8aaa0"
+    ]
+  },
+  "markRequest": {
+    "kind": "prop",
+    "prompt": "A single chunky carved pumpkin lantern with a warm amber smile, crowned by a crooked dark plum witch hat and one small ivory crescent charm. A distinctive Halloween app emblem with a strong simple silhouette. Polished handcrafted pixel art, crisp readable colour clusters and gentle material shading, consistent with a miniature Christmas workshop. Entire subject fully visible and centred with clear margin on all sides. Must remain readable at 32 pixels: very few large simple shapes. Isolated cutout on a flat chroma background for clean transparency. No words, letters, watermarks, borders, frame or background scene. No cast shadow outside the object.",
+    "view": "side",
+    "size": [
+      96,
+      96
+    ],
+    "tier": "final",
+    "extra_colors": 8,
+    "name": "Hollow mark",
+    "provider": "xai",
+    "shadow": "none",
+    "palette": [
+      "#17121d",
+      "#31243c",
+      "#584563",
+      "#8d719c",
+      "#c7b3d3",
+      "#eee5d8",
+      "#fff4dc",
+      "#4c3029",
+      "#8e4d31",
+      "#c9783e",
+      "#f0b668",
+      "#b7483b",
+      "#304a3c",
+      "#738468",
+      "#b3bf98",
+      "#b8aaa0"
+    ]
+  },
+  "animationRequest": {
+    "base_id": "hollow-scene-1f4ac9",
+    "name": "Hollow scene ambient",
+    "mode": "procedural",
+    "provider": "xai",
+    "frames": 24,
+    "hold_ticks": 8,
+    "effects": [
+      {
+        "type": "glow",
+        "box": [
+          46,
+          94,
+          50,
+          98
+        ],
+        "sparkles": 0,
+        "_ramp": [
+          [
+            138,
+            80,
+            40
+          ],
+          [
+            181,
+            115,
+            54
+          ],
+          [
+            219,
+            158,
+            77
+          ],
+          [
+            245,
+            203,
+            120
+          ],
+          [
+            255,
+            231,
+            174
+          ]
+        ]
+      },
+      {
+        "type": "glow",
+        "box": [
+          53,
+          94,
+          57,
+          98
+        ],
+        "sparkles": 0,
+        "_ramp": [
+          [
+            138,
+            80,
+            40
+          ],
+          [
+            181,
+            115,
+            54
+          ],
+          [
+            219,
+            158,
+            77
+          ],
+          [
+            245,
+            203,
+            120
+          ],
+          [
+            255,
+            231,
+            174
+          ]
+        ]
+      },
+      {
+        "type": "glow",
+        "box": [
+          45,
+          99,
+          50,
+          104
+        ],
+        "sparkles": 0,
+        "_ramp": [
+          [
+            138,
+            80,
+            40
+          ],
+          [
+            181,
+            115,
+            54
+          ],
+          [
+            219,
+            158,
+            77
+          ],
+          [
+            245,
+            203,
+            120
+          ],
+          [
+            255,
+            231,
+            174
+          ]
+        ]
+      },
+      {
+        "type": "glow",
+        "box": [
+          53,
+          99,
+          58,
+          104
+        ],
+        "sparkles": 0,
+        "_ramp": [
+          [
+            138,
+            80,
+            40
+          ],
+          [
+            181,
+            115,
+            54
+          ],
+          [
+            219,
+            158,
+            77
+          ],
+          [
+            245,
+            203,
+            120
+          ],
+          [
+            255,
+            231,
+            174
+          ]
+        ]
+      },
+      {
+        "type": "glow",
+        "box": [
+          45,
+          106,
+          50,
+          110
+        ],
+        "sparkles": 0,
+        "_ramp": [
+          [
+            138,
+            80,
+            40
+          ],
+          [
+            181,
+            115,
+            54
+          ],
+          [
+            219,
+            158,
+            77
+          ],
+          [
+            245,
+            203,
+            120
+          ],
+          [
+            255,
+            231,
+            174
+          ]
+        ]
+      },
+      {
+        "type": "glow",
+        "box": [
+          53,
+          106,
+          58,
+          110
+        ],
+        "sparkles": 0,
+        "_ramp": [
+          [
+            138,
+            80,
+            40
+          ],
+          [
+            181,
+            115,
+            54
+          ],
+          [
+            219,
+            158,
+            77
+          ],
+          [
+            245,
+            203,
+            120
+          ],
+          [
+            255,
+            231,
+            174
+          ]
+        ]
+      }
+    ],
+    "palette": [
+      "#17121D",
+      "#31243C",
+      "#584563",
+      "#8D719C",
+      "#C7B3D3",
+      "#EEE5D8",
+      "#FFF4DC",
+      "#4C3029",
+      "#8E4D31",
+      "#C9783E",
+      "#F0B668",
+      "#B7483B",
+      "#304A3C",
+      "#738468",
+      "#B3BF98",
+      "#B8AAA0",
+      "#835875"
+    ]
+  },
+  "frameSize": [
+    192,
+    192
+  ],
+  "frameCount": 24,
+  "durationMs": 3192,
+  "loopScore": 100,
+  "stripRepeatsFirstFrame": true,
+  "export": {
+    "baseOffset": [
+      16,
+      16
+    ],
+    "pointerSize": [
+      32,
+      32
+    ],
+    "pointerHotspot": [
+      16,
+      16
+    ]
+  }
+}

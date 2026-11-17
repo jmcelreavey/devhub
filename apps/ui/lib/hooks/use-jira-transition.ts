@@ -5,6 +5,7 @@ import { useToast } from "@/lib/hooks/use-toast";
 import { clearTransitionOverride, isTransitionPending, setTransitionOverride } from "@/lib/jira/transition-state";
 import type { JiraTicket } from "../../../core/src/lib/jira/client";
 import { profileHeaders } from "@shared/tasks/profile-scope";
+import { requestAssignPrompt } from "@/lib/jira/assign-prompt";
 
 interface Undo { toStatusId: string; label: string }
 interface MoveResponse { undo?: Undo | null; from?: string | null; to?: string | null; error?: string }
@@ -58,6 +59,8 @@ async function run(toast: Toasts, key: string, change: JiraMove, options: JiraMo
       action: undo ? { label: "Undo", onClick: () => void run(toast, key, { toStatusId: undo.toStatusId }, { to: body.from ?? undefined, onChanged: options.onChanged, profile: options.profile }) } : undefined,
     });
     await settle();
+    // In review the next question is who reviews it, so ask while the move is fresh.
+    if (to && /review/i.test(to)) requestAssignPrompt({ key, status: to, profile: options.profile });
     return true;
   } catch {
     await settle();

@@ -1,5 +1,5 @@
 import { isActiveAgentRunState } from "../agent-runs/run-files";
-import { readAgentRun } from "../agent-runs/store";
+import { readAgentRun, type AgentRunSummary } from "../agent-runs/store";
 import { listTaskAgentRuns, isActiveTaskAgentRunStatus } from "../../domains/tasks/task-agent-runs";
 import { TaskIdSchema } from "./schema";
 import { readNotesBoard } from "./notes-board";
@@ -19,7 +19,7 @@ export interface FailureRecoveryInput {
   guidance?: string;
 }
 
-export async function recoverFailure(input: FailureRecoveryInput, origin: string): Promise<{ execute?: () => Promise<void> }> {
+export async function recoverFailure(input: FailureRecoveryInput, origin: string): Promise<{ execute?: () => Promise<void>; run?: AgentRunSummary }> {
   TaskIdSchema.parse(input.taskId);
   return withPluginMutationLock(path.join(getNotesDir(), ".config", "storyboard", ".locks", `recovery-${input.taskId}`), async () => {
     const card = readNotesBoard({ doneWindowDays: null }).cards.find((item) => item.taskId === input.taskId);
@@ -33,12 +33,12 @@ export async function recoverFailure(input: FailureRecoveryInput, origin: string
       return {};
     }
     if (input.action === "resume" && !input.guidance?.trim()) throw new StoryboardError("Add guidance before sending.", 400);
-    if (card.auto) {
+    if (card.auto && card.auto.phase !== "ready") {
       const result = await retryOrchestration({ action: "retry", taskId: card.taskId, idempotencyKey: `recovery-${crypto.randomUUID()}`, ...(input.guidance ? { guidance: input.guidance } : {}) }, { origin });
       return result.execute ? { execute: result.execute } : {};
     }
     if (!card.failure.runId) throw new StoryboardError("No failed run is available to retry.", 409);
-    await resumeTaskAgent({ taskId: card.taskId, date: card.date, origin, retryRunId: card.failure.runId, guidance: input.guidance });
-    return {};
+    const resumed = await resumeTaskAgent({ taskId: card.taskId, date: card.date, origin, retryRunId: card.failure.runId, guidance: input.guidance });
+    return { run: resumed.run };
   });
 }

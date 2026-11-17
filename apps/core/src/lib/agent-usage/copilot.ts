@@ -51,5 +51,5 @@ export async function loadCopilotUsage(): Promise<ProviderUsage | null> {
     if (quota.unlimited || !quota.entitlement || quota.percent_remaining === undefined) continue;
     meters.push({ label: QUOTA_LABELS[id] ?? id, percent: 100 - quota.percent_remaining, resetsAt });
   }
-  return { id: "copilot", name: "GitHub Copilot", plan: user.copilot_plan, status: "ok", meters, spend: [] };
+  return { id: "copilot", name: "GitHub Copilot", billingMode: "subscription", plan: user.copilot_plan, status: "ok", meters, spend: [] };
 }

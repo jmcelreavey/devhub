@@ -9,6 +9,8 @@ import { readManifest } from "./manifest";
 import { confirmOperation, prepareLocal, startLifecycle } from "./operations";
 import { handleRuntimeAlias, resolveRuntimeAlias } from "./runtime-aliases";
 import { hashFile } from "./inspect";
+import { publishRuntimeAccess } from "./runtime-access";
+import { readRuntimeAccessToken, RUNTIME_ACCESS_HEADER } from "../../../../../packages/shared/runtime-access";
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
@@ -17,6 +19,9 @@ const reserved = ["/api/tasks", "/plugins", "/work"];
 async function fixture(includeDelete = false) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "runtime-aliases-")));
   roots.push(root);
+  // This fixture is a local browser session, even when checks run inside the desktop host.
+  vi.stubEnv("DEVHUB_BOOTSTRAP_TOKEN", "");
+  vi.stubEnv("DEVHUB_LAN_PROXY_HOST", "");
   for (const [key, value] of Object.entries({ HOME: root, DEVHUB_CONFIG_DIR: path.join(root, "config"), DEVHUB_PLUGIN_HOME: path.join(root, "managed"), DEVHUB_PLUGIN_TARGET_HOME: path.join(root, "targets"), DEVHUB_BIND_HOST: "127.0.0.1", DEVHUB_CORE_ROUTE_NAMESPACES: JSON.stringify(reserved) })) vi.stubEnv(key, value);
   const source = path.join(root, "source");
   fs.cpSync(path.resolve("../../templates/runtime-plugin"), source, { recursive: true });
@@ -111,4 +116,18 @@ it("forwards a reviewed DELETE with or without a JSON body", async () => {
   expect(await emptyStream.json()).toEqual({ query: {} });
   const supplied = await handleRuntimeAlias(new Request("http://localhost:1437/api/old-review", { method: "DELETE", headers, body: JSON.stringify({ id: "fixture" }) }), ctx);
   expect(await supplied.json()).toEqual({ query: {}, body: { id: "fixture" } });
+});
+
+
+it("serves reviewed legacy APIs to credentialed MCP clients while the desktop session is active", async () => {
+  const { ctx, root } = await fixture();
+  vi.stubEnv("DEVHUB_BOOTSTRAP_TOKEN", "desktop-fixture-session");
+  const origin = "http://127.0.0.1:1437";
+  publishRuntimeAccess(origin, root);
+  const token = readRuntimeAccessToken(origin, root)!;
+  const headers = { host: "127.0.0.1:1437", origin, [RUNTIME_ACCESS_HEADER]: token };
+  const response = await handleRuntimeAlias(new Request(origin + "/api/old-review", { headers }), ctx);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ query: {} });
+  expect((await handleRuntimeAlias(new Request(origin + "/api/old-review", { headers: { host: headers.host, origin } }), ctx)).status).toBe(403);
 });

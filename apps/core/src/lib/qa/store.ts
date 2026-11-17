@@ -35,6 +35,12 @@ export function saveScenario(scenario: SavedScenario, notesDir = getNotesDir()):
   if (scenarios.length >= 100) throw new Error("QA scenario limit reached (100).");
   writeJson(path.join(qaDir(notesDir), "scenarios.json"), [...scenarios, validated]);
 }
+export function setScenarioArchived(id: string, archived: boolean, notesDir = getNotesDir()): boolean {
+  const scenario = listScenarios(notesDir).find(row => row.id === id);
+  if (!scenario) return false;
+  saveScenario({ ...scenario, archivedAt: archived ? scenario.archivedAt ?? new Date().toISOString() : undefined }, notesDir);
+  return true;
+}
 export function runDir(id: string, notesDir = getNotesDir()): string {
   if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid QA run ID.");
   return path.join(qaDir(notesDir), "runs", id);

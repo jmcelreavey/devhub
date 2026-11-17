@@ -45,7 +45,7 @@ export interface IntegrationProvider {
 }
 export type IntegrationErrorKind = "auth" | "rate-limit" | "not-found" | "unsupported" | "conflict" | "unavailable" | "invalid";
 export class IntegrationError extends Error {
-  constructor(public kind: IntegrationErrorKind, message: string, public retryAfter?: number) { super(message); }
+  constructor(public kind: IntegrationErrorKind, message: string, public retryAfter?: number, public code?: "merge-conflicts") { super(message); }
 }
 export function refKey(ref: IntegrationRef): string { return JSON.stringify([ref.provider, ref.account, ref.kind, ref.id]); }
 export function assertCapability(provider: IntegrationProvider, capability: string) {
@@ -72,6 +72,7 @@ export interface WriteResult {
   state: "unknown" | "succeeded" | "failed";
   prepared?: PreparedWrite;
   detail?: string;
+  code?: IntegrationError["code"];
   confirmedAt?: string;
   finishedAt?: string;
   receipt?: WriteReceipt;

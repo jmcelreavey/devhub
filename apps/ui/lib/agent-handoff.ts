@@ -30,6 +30,23 @@ export function requestAgentConversation(conversationId: string): void {
   window.dispatchEvent(new CustomEvent(AGENT_CONVERSATION_EVENT, { detail: conversationId }));
 }
 
+/** Lets the chat panel resolve the run, including agents that are still starting. */
+export function requestAgentRun(runId: string): void {
+  window.dispatchEvent(new CustomEvent(AGENT_CONVERSATION_EVENT, { detail: { runId } }));
+}
+
+/** Returns false for routes that need their own page, such as connection settings. */
+export function openAgentHrefInPanel(href: string): boolean {
+  if (!href.startsWith("/agents?")) return false;
+  const params = new URLSearchParams(href.slice(href.indexOf("?") + 1).split("#")[0]);
+  const conversationId = params.get("conversation");
+  const runId = params.get("run");
+  if (conversationId) requestAgentConversation(conversationId);
+  else if (runId) requestAgentRun(runId);
+  else return false;
+  return true;
+}
+
 export function agentsHref(conversationId?: string, runId?: string): string {
   if (conversationId) return `/agents?conversation=${encodeURIComponent(conversationId)}`;
   return runId ? `/agents?run=${encodeURIComponent(runId)}` : "/agents";
@@ -41,7 +58,8 @@ export function openAgentHandoff(detail: AgentHandoff): void {
 }
 
 export function navigateToAgents(conversationId?: string, runId?: string): void {
-  if (conversationId) requestAgentConversation(conversationId);
+  if (conversationId) { requestAgentConversation(conversationId); return; }
+  if (runId) { requestAgentRun(runId); return; }
   window.dispatchEvent(new CustomEvent("devhub:navigate", { detail: { href: agentsHref(conversationId, runId) } }));
 }
 

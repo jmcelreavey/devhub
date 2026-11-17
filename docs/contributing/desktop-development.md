@@ -1,6 +1,6 @@
 ---
 title: Working on the desktop app
-description: "Everything under `desktop/`: staging, building, signing, and local installs."
+description: "Stage, build, sign and test the desktop app from a checkout."
 order: 4
 icon: Hammer
 tags: [desktop]
@@ -120,20 +120,20 @@ npm run desktop:install   # replace /Applications/DevHub.app, safely
 
 Staging builds the core server and the Vite UI.
 If you are only changing Rust, stage once and then use `cargo` directly in
-`desktop/src-tauri/`.
+`apps/desktop/src-tauri/`.
 
-`desktop:stage` also runs `desktop/scripts/stage-icons.mjs`. The bundled icon
+`desktop:stage` also runs `apps/desktop/scripts/stage-icons.mjs`. The bundled icon
 always uses the core DevHub Shift Dock mark (`apps/ui/public/icon-master.png`).
-The staged `plugin.png` is the core fallback. Generated icons go into the gitignored `desktop/staging/icons/` directory.
+The staged `plugin.png` is the core fallback. Generated icons go into the gitignored `apps/desktop/staging/icons/` directory.
 
 ```bash
-cd desktop/src-tauri
+cd apps/desktop/src-tauri
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-On Windows, run `node desktop/scripts/test-windows.mjs` from the repo root
+On Windows, run `node apps/desktop/scripts/test-windows.mjs` from the repo root
 instead of plain `cargo test`. It uses the installed Windows SDK's `mt.exe` to
 embed Common Controls v6 in the test executables before running the tests.
 This works around [Tauri's test-loader issue](https://github.com/tauri-apps/tauri/issues/13419).
@@ -156,15 +156,15 @@ This works around [Tauri's test-loader issue](https://github.com/tauri-apps/taur
 
 ## Staging pipeline
 
-`desktop/scripts/stage-all.mjs` stages the runtime, tools, resources, icons,
+`apps/desktop/scripts/stage-all.mjs` stages the runtime, tools, resources, icons,
 wake helper and dashboard in dependency order:
 
 **`stage-node-runtime.mjs`** downloads the Node runtime pinned in
-`desktop/node-runtime.json`, verifies it against a committed SHA-256, extracts
+`apps/desktop/node-runtime.json`, verifies it against a committed SHA-256, extracts
 only `bin/node`, and names it with the Rust target triple Tauri expects.
 
 **`stage-github-cli.mjs`** downloads the GitHub CLI version pinned in
-`desktop/github-cli.json`, verifies its committed SHA-256 and stages the binary
+`apps/desktop/github-cli.json`, verifies its committed SHA-256 and stages the binary
 and licence beside Node.
 
 **`stage-resources.mjs`** copies generic assets using an **allowlist**. This
@@ -236,7 +236,7 @@ Don't rewrite earlier releases.
 Check the entry before tagging:
 
 ```bash
-node desktop/scripts/extract-release-notes.mjs 2.1.0
+node apps/desktop/scripts/extract-release-notes.mjs 2.1.0
 ```
 
 Tagged builds fail before the expensive platform builds if that entry is missing,
@@ -266,7 +266,7 @@ for the wrapper's log (create/convert timings and every detach attempt).
 Why the Intel job carries an `hdiutil` wrapper: Tauri's bundled `bundle_dmg.sh`
 retries `hdiutil detach` only on exit code 16, but the Intel runner fails with exit 1
 (`detach: timeout for DiskArbitration expired`). The script is regenerated on every
-build, so the workflow puts `desktop/scripts/hdiutil-resilient.sh` first on `PATH` as
+build, so the workflow puts `apps/desktop/scripts/hdiutil-resilient.sh` first on `PATH` as
 `hdiutil` for that job. It retries the detach with escalation and logs timings; the
 header of that file has the details. Apple Silicon keeps the stock tool and its
 Finder-styled layout.
@@ -293,7 +293,7 @@ binaries reject, by design. It lives in the GitHub secret, in
 
 ### Adding a target
 
-1. Add the Node artifact and its verified SHA-256 to `desktop/node-runtime.json`.
+1. Add the Node artifact and its verified SHA-256 to `apps/desktop/node-runtime.json`.
 2. Add a matrix leg to `release-desktop.yml`.
 3. Run the packaged `--self-test` on that architecture before advertising it.
 
@@ -306,8 +306,8 @@ machine.
 Two implementations of one contract, because Rust owns process startup and
 TypeScript owns everything after it:
 
-- `apps/ui/lib/desktop/runtime-paths.ts`
-- `desktop/src-tauri/src/paths.rs`
+- `apps/core/src/lib/desktop/runtime-paths.ts`
+- `apps/desktop/src-tauri/src/paths.rs`
 
 `sidecar_env()` is the single seam between them. If you add a path, add it in
 both and add a test asserting it resolves under app data — the property that
@@ -347,10 +347,13 @@ Practical consequences when adding a feature:
 ## Testing
 
 ```bash
-npm run verify                                    # lint, typecheck and tests; CI builds
-npm run test:e2e --prefix dashboard               # Chromium + WebKit
-npx playwright test --project=webkit --prefix dashboard
-cd desktop/src-tauri && cargo test
+npm run lint
+npm run typecheck
+npm run verify                                    # unit tests
+npm run test:e2e -w apps/ui                        # Chromium + WebKit
+npm exec -w apps/ui -- playwright test --project=webkit
+cd apps/desktop/src-tauri
+cargo test
 ```
 
 WebKit is not optional. The desktop app renders in the OS webview — WKWebView

@@ -58,6 +58,7 @@ export function diffSnapshots(
 ): CapabilityDiff {
   const toIds = new Set(Object.keys(to.signals));
   const fromIds = new Set(from ? Object.keys(from.signals) : []);
+  const toRepos = new Map(to.repos.map((repo) => [repo.repoRef, repo]));
 
   const added: DiffEntry[] = [];
   const spread: DiffEntry[] = [];
@@ -76,7 +77,16 @@ export function diffSnapshots(
   const removed: DiffEntry[] = [];
   if (from) {
     for (const id of fromIds) {
-      if (!toIds.has(id)) removed.push(entryFrom(from, id));
+      if (toIds.has(id)) continue;
+      const previousRepos = from.repos.filter((repo) => repo.signals.some((signal) => signal.id === id));
+      // A missing repo or a shallower remote probe cannot establish removal.
+      const rescanned = previousRepos.length > 0 && previousRepos.every((previous) => {
+        const current = toRepos.get(previous.repoRef);
+        return current?.depth === "full" || (
+          current?.depth === "cached" && current.sha !== null && current.sha === previous.sha
+        );
+      });
+      if (rescanned) removed.push(entryFrom(from, id));
     }
   }
 
@@ -113,5 +123,15 @@ export function diffSnapshots(
     return b.repoDelta - a.repoDelta || bn - an;
   });
 
-  return { fromId: from?.id ?? null, toId: to.id, added, removed, spread, drift };
+  const fromRepos = new Set(from?.repos.map((repo) => repo.repoRef));
+  return {
+    fromId: from?.id ?? null,
+    toId: to.id,
+    comparison: from ? {
+      fromCreatedAt: from.createdAt,
+      addedRepoCount: to.repos.filter((repo) => !fromRepos.has(repo.repoRef)).length,
+      missingRepoCount: from.repos.filter((repo) => !toRepos.has(repo.repoRef)).length,
+    } : undefined,
+    added, removed, spread, drift,
+  };
 }

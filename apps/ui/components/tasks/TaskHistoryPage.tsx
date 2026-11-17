@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from "react";
 import Link from "@/lib/navigation";
+import { useRouter, useSearchParams } from "@/lib/navigation";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { TaskItem } from "@/components/tasks/TaskList";
 import type { Task } from "@shared/tasks/types";
 import { FetchError, InlineSearch, SkeletonRows } from "@/components";
+import { ToggleGroup } from "@/components/ui/ToggleGroup";
 import { paletteCommandScore } from "@/lib/navigation/command-palette-score";
 import { useToast } from "@/lib/hooks/use-toast";
 import { useLive } from "@/lib/hooks/use-fetch";
@@ -81,10 +83,23 @@ function compareTaskRecords(a: TaskRecord, b: TaskRecord): number {
   return bTime - aTime;
 }
 
-function statusBadgeClass(status: TaskRecord["status"]): string {
-  if (status === "done") return "badge badge-success";
-  if (status === "abandoned" || status === "moved") return "badge badge-muted";
-  return "badge badge-accent";
+/** Same stripe language as Threads: open work carries the accent, finished work goes quiet. */
+const STATUS_TONE: Record<TaskRecord["status"], string> = {
+  open: "var(--accent)",
+  done: "var(--success)",
+  abandoned: "transparent",
+  moved: "transparent",
+};
+
+/** Consecutive records that share a day, so the list reads as one group per day. */
+function groupByDay(records: readonly TaskRecord[]): Array<{ date: string; label: string; records: TaskRecord[] }> {
+  const groups: Array<{ date: string; label: string; records: TaskRecord[] }> = [];
+  for (const record of records) {
+    const last = groups.at(-1);
+    if (last?.date === record.date) last.records.push(record);
+    else groups.push({ date: record.date, label: record.dayLabel, records: [record] });
+  }
+  return groups;
 }
 
 function summarizeDay(day: TaskDay): TaskDay {
@@ -122,6 +137,7 @@ function TaskRow({
   onReactivate,
   onDelete,
   showDetailsButton,
+  showDay,
 }: {
   record: TaskRecord;
   onToggle: () => void;
@@ -130,24 +146,20 @@ function TaskRow({
   onReactivate: () => void;
   onDelete: () => void;
   showDetailsButton?: boolean;
+  /** Search results mix days, so each row says its own; day groups say it once in the head. */
+  showDay: boolean;
 }) {
   const { task, status } = record;
+  const meta = [
+    status,
+    showDay ? record.dayLabel : null,
+    task.due ? `due ${task.due}` : null,
+    status === "moved" && task.movedToDate ? `continued on ${formatMovedToDate(task.movedToDate)}` : null,
+    status === "moved" && task.endReason === "legacy-moved" ? "ended when the later copy was removed" : null,
+  ].filter(Boolean).join(" · ");
 
   return (
-    <div className="card group" style={{ padding: "8px 10px" }}>
-      <div className="mb-1 flex flex-wrap items-center gap-2 px-2">
-        <span className={statusBadgeClass(status)}>{status}</span>
-        <span className="text-xs text-text-subtle">{record.dayLabel}</span>
-        {task.due ? <span className="text-xs text-text-muted">Due {task.due}</span> : null}
-      </div>
-        {status === "moved" && task.movedToDate ? (
-          <span className="text-xs text-text-muted">
-            Continued on {formatMovedToDate(task.movedToDate)}
-          </span>
-        ) : null}
-        {status === "moved" && task.endReason === "legacy-moved" ? (
-          <span className="text-xs text-text-muted">Ended when the later copy was removed</span>
-        ) : null}
+    <li className="group" data-history-status={status} style={{ boxShadow: `inset 3px 0 0 ${STATUS_TONE[status]}` }}>
       <TaskItem
         task={task}
         date={record.date}
@@ -159,7 +171,8 @@ function TaskRow({
         onAbandon={onAbandon}
         onReactivate={onReactivate}
       />
-    </div>
+      <p className="m-0 pb-2 pl-[42px] pr-3 text-[11px] text-text-subtle">{meta}</p>
+    </li>
   );
 }
 
@@ -172,10 +185,18 @@ export default function TasksPage({ embedded = false, query: sharedQuery, filter
   attentionIds?: ReadonlySet<string>;
   profile?: string;
 } = {}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [localQuery, setQuery] = useState("");
   const query = sharedQuery ?? localQuery;
-  const [filter, setFilter] = useState<StatusFilter>("all");
-  const pageKey = `${query}\0${date ?? ""}\0${profile ?? ""}`;
+  const filter: StatusFilter = FILTERS.find((value) => value === searchParams.get("status")) ?? "all";
+  const pageKey = `${query}\0${date ?? ""}\0${profile ?? ""}\0${filter}`;
+  const setFilter = (value: StatusFilter) => {
+    const url = new URL(window.location.href);
+    if (value === "all") url.searchParams.delete("status");
+    else url.searchParams.set("status", value);
+    router.replace(url.pathname + url.search + url.hash, { scroll: false });
+  };
   const [pagination, setPagination] = useState({ page: 1, key: pageKey });
   const page = pagination.key === pageKey ? pagination.page : 1;
   const setPage = (next: number | ((current: number) => number)) => setPagination((current) => ({ key: pageKey, page: typeof next === "function" ? next(current.key === pageKey ? current.page : 1) : next }));
@@ -219,7 +240,9 @@ export default function TasksPage({ embedded = false, query: sharedQuery, filter
         score: q ? paletteCommandScore(q, [...taskSearchParts(record), ...(noteTags.data?.tags[record.task.id] ?? []).map((tag) => `#${tag}`), ...(byTask.get(record.task.id)?.tags ?? []).map((tag) => `#${tag}`)]) : 1,
       }))
       .filter((record) => !q || record.score > 0)
-      .sort(compareTaskRecords);
+      .sort(compareTaskRecords)
+      // Without a search the list is grouped by day, so days must be contiguous; sort is stable, so each day keeps the order above.
+      .sort((a, b) => q ? 0 : b.date.localeCompare(a.date));
   }, [datedRecords, filter, query, filters, byTask, noteTags.data?.tags, attentionIds]);
 
   const patchTask = async (
@@ -293,7 +316,7 @@ export default function TasksPage({ embedded = false, query: sharedQuery, filter
   return (
     <div className={embedded ? undefined : "page-wrapper"}>
       {!embedded ? <BootScreen state={boot} /> : null}
-      <div className="page-header">
+      {!embedded ? <div className="page-header">
         <div>
           <Heading className="page-title">History</Heading>
           <div className="text-xs flex flex-wrap gap-x-3 text-text-subtle">
@@ -307,12 +330,12 @@ export default function TasksPage({ embedded = false, query: sharedQuery, filter
         <Link href="/review" className="btn btn-ghost" style={{ fontSize: 12, padding: "4px 10px" }}>
           Weekly review <ArrowRight size={12} aria-hidden />
         </Link>
-      </div>
+      </div> : null}
 
       {error && <FetchError message="Couldn't load task history." onRetry={() => void mutate()} />}
       {noteTags.error ? <FetchError message="Couldn't load task-note tags. Tag results may be incomplete." onRetry={() => void noteTags.mutate()} /> : null}
 
-      <div className="card card-body mb-4 space-y-3">
+      <div className="mb-4 space-y-3">
         {sharedQuery === undefined ? <InlineSearch
           id="tasks-search"
           label="Search tasks"
@@ -324,28 +347,16 @@ export default function TasksPage({ embedded = false, query: sharedQuery, filter
           }}
         /> : null}
 
-        <div className="flex flex-wrap gap-1">
-          {FILTERS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => {
-                setFilter(value);
-                setPage(1);
-              }}
-              className="px-3 py-1.5 text-xs font-medium rounded-md transition-colors"
-              style={{
-                background: filter === value ? "var(--accent-dim)" : "var(--bg-elevated)",
-                color: filter === value ? "var(--accent-text, var(--accent))" : "var(--text-muted)",
-                border: filter === value ? "1px solid color-mix(in oklab, var(--accent) 30%, transparent)" : "1px solid var(--border-muted)",
-              }}
-              aria-pressed={filter === value}
-            >
-              {value === "all" ? "All" : value[0].toUpperCase() + value.slice(1)}
-              <span className="ml-1 badge badge-muted" style={{ fontSize: 12 }}>{counts[value]}</span>
-            </button>
-          ))}
-        </div>
+        <ToggleGroup<StatusFilter>
+          aria-label="Task status"
+          size="md"
+          value={filter}
+          onChange={(value) => {
+            setFilter(value);
+            setPage(1);
+          }}
+          options={FILTERS.map((value) => ({ value, label: `${value === "all" ? "All" : value[0].toUpperCase() + value.slice(1)} (${counts[value]})` }))}
+        />
       </div>
 
       {isLoading && !data && <SkeletonRows count={5} height={40} variant="list" />}
@@ -387,11 +398,16 @@ export default function TasksPage({ embedded = false, query: sharedQuery, filter
             </div>
           </div>
 
-          <div className="space-y-2">
-            {visibleRecords.map((record) => (
+          <div className="thread-groups">
+            {(query.trim() ? [{ date: "results", label: "Results", records: visibleRecords }] : groupByDay(visibleRecords)).map((group) => (
+              <section key={group.date} className="thread-group" aria-label={group.label}>
+                <h3 className="thread-group-head">{group.label}<span className="thread-count">{group.records.length}</span></h3>
+                <ul className="thread-list">
+            {group.records.map((record) => (
               <TaskRow
                 key={`${record.date}-${record.task.id}`}
                 record={record}
+                showDay={!!query.trim()}
                 showDetailsButton={embedded}
                 onToggle={() => patchTask(
                   record,
@@ -437,6 +453,9 @@ export default function TasksPage({ embedded = false, query: sharedQuery, filter
                 )}
                 onDelete={() => deleteTask(record)}
               />
+            ))}
+                </ul>
+              </section>
             ))}
           </div>
         </>

@@ -57,7 +57,7 @@ export function KeyboardShortcuts() {
           l: "/calendar",
           j: "/work?tab=jira",
           d: "/datadog",
-          t: "/work?tab=tasks",
+          t: "/work",
           w: "/work",
           p: "/prs",
         };

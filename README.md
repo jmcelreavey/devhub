@@ -162,7 +162,7 @@ Found a bug, or something confusing? [Open an issue](https://github.com/jmcelrea
 
 ## Run it from source
 
-For contributors, or if you'd rather not use the installer. You need Node 22.14 or later, npm 10 or 11, and Git.
+For contributors, or if you'd rather not use the installer. You need Node 22.23.5 or later, npm 10, and Git.
 
 ```bash
 git clone https://github.com/jmcelreavey/devhub.git

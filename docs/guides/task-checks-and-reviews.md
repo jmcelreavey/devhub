@@ -55,4 +55,4 @@ The inbox puts unread updates first. **Mark read** saves the seen revision. **En
 
 Use `tasks_workflow_get` with a task ID to read its current revision, checks, reviews, proposals and updates, or omit it for the inbox. `tasks_workflow_review` records a real completed independent review against that revision. A `409` means refresh and check what changed, not silently resubmit.
 
-No MCP tool in this group approves a publication proposal. Human decisions remain in Task workflows. The existing `tasks_implement_review` tool starts the assigned reviewer; it doesn't record a passing verdict by itself. See [MCP server](../architecture/mcp-server.md#durable-task-evidence).
+No MCP tool in this group approves a publication proposal. Human decisions remain in Task workflows. The existing `tasks_implement_review` tool starts the assigned reviewer; it doesn't record a passing verdict by itself. See [MCP server](../architecture/mcp-server.md#writes-and-agent-runs).

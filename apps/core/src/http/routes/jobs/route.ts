@@ -1,6 +1,5 @@
 import { listJobs, createJob, getWakeState } from "../../../lib/scheduler";
 import { getAllowedScripts, type AllowedScript } from "../../../lib/runs/runner";
-import { listAgentProviders } from "../../../lib/agent-runs/providers";
 import { listPaseoProviders } from "../../../lib/paseo/providers";
 import { parseBody, requireDashboardAuth, withErrorHandler } from "../../../lib/api-utils";
 import { httpAction } from "../../../lib/actions/http";
@@ -8,12 +7,14 @@ import { jobsCreate, jobsList } from "../../../../../../packages/shared/actions/
 import { JobCreateSchema, jobApproved } from "./schema";
 
 
-/** Agent jobs run in Paseo; the CLI list only stands in while its daemon is down. */
+/** Provider availability comes from the runtime that will execute the job. */
 async function jobProviders(): Promise<{ id: string; label: string; installed: boolean }[]> {
   try {
     return (await listPaseoProviders()).map((p) => ({ id: p.id, label: p.label, installed: p.ready }));
-  } catch {
-    return listAgentProviders().providers.map(({ spec, binPath }) => ({ id: spec.id, label: spec.label, installed: binPath !== null }));
+  } catch (error) {
+    // Local script jobs remain usable while the agent runtime is disconnected.
+    console.warn("[jobs] Could not list Paseo providers:", error);
+    return [];
   }
 }
 

@@ -7,6 +7,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { existingNoteFilePath, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import { createHash } from "node:crypto";
 import { blocksToSearchText } from "../notes/review-index";
 import { getTaskProfileOverview } from "../../domains/tasks/profiles";
@@ -27,6 +28,7 @@ import { fetchMyGithubPrs,readGithubPrsListCache,type GithubPrRow } from "./prs"
 import { reviewNotePathForPr } from "./review-requested-sort";
 import { getNotesDir } from "../notes/dir";
 import { pMap } from "../p-limit";
+import { withMutex } from "../atomic-write";
 import { prNotePath } from "../../../../../packages/shared/ui-lib/pr-note";
 import { agentReviewPrompt, agentReviewSessionTitle } from "../../../../../packages/shared/ui-lib/github/review-prompt";
 
@@ -110,8 +112,10 @@ async function probeDraftViaGh(row: GithubPrRow): Promise<boolean> {
 
 /** Review-requested rows for the endpoint and the poller alike. */
 export async function loadAutoReviewQueue(): Promise<Pick<RunAutoPrReviewOptions, "reviews" | "probeDraft">> {
-  const reviews = readGithubPrsListCache()?.reviews ?? (await fetchMyGithubPrs()).reviews;
-  return { reviews, probeDraft: probeDraftViaGh };
+  const payload = readGithubPrsListCache() ?? await fetchMyGithubPrs();
+  // An incomplete search is not an authoritative queue for pruning review receipts.
+  if (payload.sourceErrors?.reviews) throw new Error(payload.sourceErrors.reviews);
+  return { reviews: payload.reviews, probeDraft: probeDraftViaGh };
 }
 
 function skipEntry(row: GithubPrRow, reason: AutoReviewSkipReason): AutoReviewSkipped {
@@ -212,9 +216,10 @@ export const MAX_AUTO_REVIEW_ATTEMPTS = 3;
 export async function startPrReviewAgent(opts: {
   row: GithubPrRow;
   notePath: string;
+  manual?: boolean;
 }): Promise<{ runId?: string; sessionId?: string; artifactToken?: string }> {
   const prior = getAutoPrReviewRecord(opts.row.url);
-  const attempt = prior && shouldRetryAutoReview(prior) ? (prior.attempts ?? 1) + 1 : prior ? prior.attempts ?? 1 : 1;
+  const attempt = (prior?.attempts ?? 0) + 1;
   // The dispatch receipt survives a restart, so the expected note receipt must too.
   const artifactToken = prior?.attempts === attempt && prior.artifactToken ? prior.artifactToken
     : createHash("sha256").update(`pr-review:${opts.row.url}:${attempt}`).digest("hex");
@@ -228,7 +233,7 @@ export async function startPrReviewAgent(opts: {
     prompt: `${prompt}\n\nWrite the complete review via notes MCP to path: ${opts.notePath}. End the saved note with "Review receipt: ${artifactToken}". This receipt ties the saved review to this attempt; the run is incomplete without it.`,
     title,
     cwd: getNotesDir(),
-    unattendedReason: "auto PR review is switched on",
+    unattendedReason: opts.manual ? "the user explicitly queued this PR review" : "auto PR review is switched on",
     requestId: `pr-review:${opts.row.url}:${attempt}`,
     activity: { source: "auto-review", action: "pr-review", prUrl: opts.row.url, headSha: opts.row.headSha, repoName: opts.row.repo, notePath: opts.notePath },
   });
@@ -239,14 +244,14 @@ export async function startPrReviewAgent(opts: {
 export function hasSavedAutoReview(record: Partial<AutoPrReviewRecord>): boolean {
   if (!record.notePath || !record.startedAt) return false;
   const root = getNotesDir();
-  const file = path.resolve(root, record.notePath.replace(/\.json$/, "") + ".json");
+  const file = path.resolve(root, existingNoteFilePath(root, record.notePath));
   if (!file.startsWith(path.resolve(root) + path.sep)) return false;
   try {
     if (!fs.realpathSync(file).startsWith(fs.realpathSync(root) + path.sep)) return false;
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size > 2_000_000) return false;
     if (!record.artifactToken && stat.mtimeMs < Date.parse(record.startedAt)) return false;
-    const blocks: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    const blocks = parseNoteFile(fs.readFileSync(file, "utf8"), file);
     if (!Array.isArray(blocks)) return false;
     const text = blocksToSearchText(blocks);
     if (record.artifactToken && !text.includes(record.artifactToken)) return false;
@@ -268,7 +273,7 @@ export function shouldRetryAutoReview(
   if ((record.attempts ?? 1) >= MAX_AUTO_REVIEW_ATTEMPTS) return false;
   if (hasSavedAutoReview(record)) return false;
   const state = readRun(record.runId)?.status.state;
-  return state === "failed" || state === "cancelled" || (state === "succeeded" || !state);
+  return !state || ["completed", "succeeded", "failed", "cancelled"].includes(state);
 }
 
 export interface RunAutoPrReviewOptions {
@@ -283,6 +288,7 @@ export interface RunAutoPrReviewOptions {
   /** Override concurrency (else env, capped 1–2). */
   concurrency?: number;
   allowlist?: ReadonlySet<string> | null;
+  targetUrl?: string;
   /** Injected for tests. */
   startReview?: typeof startPrReviewAgent;
   /** Injected for tests. */
@@ -294,24 +300,34 @@ export interface RunAutoPrReviewOptions {
  * Callers load review-requested rows (already skip-until-updated filtered).
  */
 export async function runAutoPrReview(opts: RunAutoPrReviewOptions): Promise<AutoReviewResult> {
+  return withMutex("pr-review-pass", () => runReviewPass(opts));
+}
+
+async function runReviewPass(opts: RunAutoPrReviewOptions): Promise<AutoReviewResult> {
   const dryRun = opts.dryRun === true;
   const workProfile = getTaskProfileOverview().active ?? "default";
-  const ownedRepos = readAutoPrReviewPrefs().ownedOnly
+  const ownedRepos = !opts.targetUrl && readAutoPrReviewPrefs().ownedOnly
     ? new Set(listOwnedRepos().map((repo) => repo.fullName.toLowerCase()))
     : null;
-  const allowlist = opts.allowlist === undefined ? parseAutoReviewAllowlist() : opts.allowlist;
+  const allowlist = opts.targetUrl ? null : opts.allowlist === undefined ? parseAutoReviewAllowlist() : opts.allowlist;
   const concurrency = opts.concurrency ?? autoReviewConcurrency();
+  const reviews = opts.targetUrl ? opts.reviews.filter((row) => row.url === opts.targetUrl) : opts.reviews;
 
-  await pruneStaleAutoPrReviews(opts.reviews);
+  if (!opts.targetUrl && !dryRun) await pruneStaleAutoPrReviews(opts.reviews);
 
-  const retryFailed = opts.retryFailed ?? ((record: AutoPrReviewRecord) => shouldRetryAutoReview(record));
+  const retryFailed = opts.retryFailed ?? ((record: AutoPrReviewRecord) => {
+    if (!opts.targetUrl) return shouldRetryAutoReview(record);
+    if (hasSavedAutoReview(record)) return false;
+    const state = record.runId ? readAgentRun(record.runId)?.status.state : undefined;
+    return !state || ["completed", "succeeded", "failed", "cancelled"].includes(state);
+  });
   const retryNotePaths = new Set<string>();
   const priorByUrl = new Map(
-    opts.reviews
+    reviews
       .map((r) => {
         const rec = getAutoPrReviewRecord(r.url);
         if (rec && retryFailed(rec)) {
-          if (rec.notePath) retryNotePaths.add(`${rec.notePath.replace(/\.json$/, "")}.json`);
+          if (rec.notePath) retryNotePaths.add(existingNoteFilePath(getNotesDir(), rec.notePath));
           return null;
         }
         return rec ? ([r.url, rec] as const) : null;
@@ -325,7 +341,7 @@ export async function runAutoPrReview(opts: RunAutoPrReviewOptions): Promise<Aut
   const probed = new Set<string>();
   const select = () =>
     selectAutoReviewCandidates({
-      reviews: opts.reviews,
+      reviews,
       draftUrls,
       allowlist,
       ownedRepos,
@@ -373,7 +389,7 @@ export async function runAutoPrReview(opts: RunAutoPrReviewOptions): Promise<Aut
   await pMap(toStart, concurrency, async (candidate) => {
     const { row, notePath } = candidate;
     try {
-      const { runId, sessionId, artifactToken } = await startReview({ row, notePath });
+      const { runId, sessionId, artifactToken } = await startReview({ row, notePath, manual: Boolean(opts.targetUrl) });
       await recordAutoPrReviewStart({
         workProfile,
         artifactToken,
@@ -386,6 +402,7 @@ export async function runAutoPrReview(opts: RunAutoPrReviewOptions): Promise<Aut
         runId,
         sessionId,
         notePath,
+        manual: Boolean(opts.targetUrl),
       });
       started.push({
         repo: row.repo,

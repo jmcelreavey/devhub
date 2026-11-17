@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -22,6 +23,10 @@ const directRegistrations: Record<string, string> = {
 };
 
 const httpClassifications: Record<string, string> = {
+  "GET /api/tasks/webpage": "Serves sandboxed HTML or a portable download using an unguessable report capability; it is a browser document rather than an MCP result.",
+  "PATCH /api/skills/upstream": "Local management of installed skill sources is deliberately unavailable to MCP workers.",
+  "GET /api/status/mobile": "Phone pairing status uses local management or paired-phone authentication; there is no MCP action for pairing credentials.",
+  "POST /api/status/mobile": "Enabling, pairing and revoking phones requires local management; MCP workers cannot manage phone access.",
   "GET /api/docs/[...path]": "The HTTP vault reads asynchronously; docs_read requires synchronous storage and returns an MCP-shaped result.",
   "GET /api/notes/[...path]": "The HTTP vault reads asynchronously; notes_read requires synchronous storage and returns an MCP-shaped result.",
   "PUT /api/docs/[...path]": "The HTTP writer enforces expectedModified and returns 428 for unversioned updates; docs_write does neither.",
@@ -31,7 +36,6 @@ const httpClassifications: Record<string, string> = {
   "DELETE /api/docs/[...path]": "This method deletes directories and accepts expectedModified; docs_delete supports neither and uses synchronous reads.",
   "DELETE /api/notes/[...path]": "This method deletes directories and accepts expectedModified; notes_delete supports neither and uses synchronous reads.",
   "PATCH /api/docs/[...path]": "The shared vault factory renames files and directories with nullable revision checks; there is no corresponding docs rename action.",
-  "PATCH /api/notes/[...path]": "The HTTP rename accepts nullable revisions and handles same-path moves; notes_rename requires synchronous file reads and a different revision contract.",
 };
 
 interface Contract {
@@ -45,12 +49,9 @@ function isContract(value: unknown): value is Contract {
   return value !== null && typeof value === "object" && "input" in value && "handler" in value;
 }
 
-function routeFiles(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) return routeFiles(file);
-    return entry.isFile() && entry.name === "route.ts" ? [file] : [];
-  });
+async function routeFiles(cwd: string): Promise<string[]> {
+  const { stdout } = await execExternal("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps/core/src/http/routes"], { cwd });
+  return [...new Set(stdout.split("\0").filter((file) => file.endsWith("/route.ts")))].map((file) => path.join(cwd, file)).filter((file) => fs.existsSync(file));
 }
 
 it("classifies the exported actions and registers their MCP names", () => {
@@ -106,6 +107,25 @@ function isActionImport(source: ts.SourceFile, specifier: string): boolean {
   return specifier.startsWith("@contracts/actions/") || path.resolve(path.dirname(source.fileName), specifier).startsWith(actionDir);
 }
 
+function isHttpAdapterImport(source: ts.SourceFile, specifier: string): boolean {
+  return specifier === "@devhub/core/lib/actions/http" || path.resolve(path.dirname(source.fileName), specifier) === path.join(root, "apps/core/src/lib/actions/http");
+}
+
+/** Recognise the shared factory only while it directly forwards its own action to the real adapter. */
+function forwardsHttpAction(source: ts.SourceFile, name: string): boolean {
+  const adapters = new Set(source.statements.flatMap((statement) => {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !isHttpAdapterImport(source, statement.moduleSpecifier.text) || statement.importClause?.isTypeOnly) return [];
+    const bindings = statement.importClause?.namedBindings;
+    return bindings && ts.isNamedImports(bindings) ? bindings.elements.filter((item) => !item.isTypeOnly && (item.propertyName?.text ?? item.name.text) === "httpAction").map((item) => item.name.text) : [];
+  }));
+  const factory = source.statements.find((statement): statement is ts.FunctionDeclaration => ts.isFunctionDeclaration(statement) && statement.name?.text === name && !!statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword));
+  if (!factory || factory.parameters.length !== 1 || !ts.isIdentifier(factory.parameters[0].name) || factory.body?.statements.length !== 1) return false;
+  const parameter = factory.parameters[0].name.text, returned = factory.body.statements[0];
+  if (adapters.has(parameter) || !ts.isReturnStatement(returned) || !returned.expression || !ts.isCallExpression(returned.expression)) return false;
+  const call = returned.expression;
+  return ts.isIdentifier(call.expression) && adapters.has(call.expression.text) && !!call.arguments[0] && ts.isIdentifier(call.arguments[0]) && call.arguments[0].text === parameter;
+}
+
 // Follow local helpers so a contract used by GET cannot classify a sibling POST.
 // Only an action passed to the real HTTP adapter or invoked via .handler counts.
 function actionCalls(source: ts.SourceFile, entry: ts.Node): Set<string> {
@@ -117,8 +137,9 @@ function actionCalls(source: ts.SourceFile, entry: ts.Node): Set<string> {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     const moduleName = statement.moduleSpecifier.text;
     const actionImport = isActionImport(source, moduleName);
-    const httpAdapterImport = moduleName === "@devhub/core/lib/actions/http" ||
-      path.resolve(path.dirname(source.fileName), moduleName) === path.join(root, "apps/core/src/lib/actions/http");
+    const httpAdapterImport = isHttpAdapterImport(source, moduleName);
+    const batchAdapterFile = path.join(root, "apps/core/src/lib/orchestration-batches/http");
+    const batchAdapterImport = path.resolve(path.dirname(source.fileName), moduleName) === batchAdapterFile;
     const bindings = statement.importClause?.namedBindings;
     if (!bindings || !ts.isNamedImports(bindings)) continue;
     for (const item of bindings.elements) {
@@ -133,6 +154,10 @@ function actionCalls(source: ts.SourceFile, entry: ts.Node): Set<string> {
         if (entries.length && entries.every((name) => name !== undefined)) contractGroups.set(item.name.text, entries as string[]);
       }
       if (httpAdapterImport && imported === "httpAction") adapters.add(item.name.text);
+      if (batchAdapterImport && imported === "batchHttp") {
+        const factory = ts.createSourceFile(batchAdapterFile + ".ts", fs.readFileSync(batchAdapterFile + ".ts", "utf8"), ts.ScriptTarget.Latest, true);
+        if (forwardsHttpAction(factory, imported)) adapters.add(item.name.text);
+      }
     }
   }
   function index(node: ts.Node) {
@@ -254,9 +279,7 @@ function checkContractImports(source: ts.SourceFile, relative: string): void {
   }
 }
 
-it("classifies each tracked dashboard HTTP method and uses imported contracts", async () => {
-  const { stdout } = await execExternal("git", ["ls-files", "-z", "--", "apps/core/src/http/routes"], { cwd: root });
-  const tracked = new Set(stdout.split("\0"));
+it("classifies each tracked or untracked nonignored dashboard HTTP method and uses imported contracts", async () => {
   const methods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
   const seenClassifications = new Set<string>();
   const definitions = actions as Record<string, unknown>;
@@ -264,9 +287,8 @@ it("classifies each tracked dashboard HTTP method and uses imported contracts", 
   const factory = ts.createSourceFile(factoryFile, fs.readFileSync(factoryFile, "utf8"), ts.ScriptTarget.Latest, true);
   checkContractImports(factory, "apps/core/src/lib/vault/create-vault-routes.ts");
 
-  for (const file of routeFiles(routesDir)) {
+  for (const file of await routeFiles(root)) {
     const relative = path.relative(root, file).split(path.sep).join("/");
-    if (!tracked.has(relative)) continue;
     const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
     checkContractImports(source, relative);
     const routePath = path.relative(routesDir, path.dirname(file)).split(path.sep).join("/");
@@ -336,6 +358,38 @@ it("classifies each tracked dashboard HTTP method and uses imported contracts", 
     }
   }
   expect([...seenClassifications].sort()).toEqual(Object.keys(httpClassifications).sort());
+});
+
+it("inventories new nonignored route files before staging", async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-route-inventory-"));
+  try {
+    await execExternal("git", ["init"], { cwd });
+    const routes = path.join(cwd, "apps/core/src/http/routes");
+    for (const name of ["new", "ignored"]) {
+      fs.mkdirSync(path.join(routes, name), { recursive: true });
+      fs.writeFileSync(path.join(routes, name, "route.ts"), "export const GET = () => new Response();");
+    }
+    fs.writeFileSync(path.join(routes, "readme.ts"), "Unrelated file");
+    fs.writeFileSync(path.join(cwd, ".gitignore"), "apps/core/src/http/routes/ignored/\n");
+    expect(await routeFiles(cwd)).toEqual([path.join(routes, "new/route.ts")]);
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("recognises a shared HTTP factory only when it forwards the caller's action", () => {
+  const factory = (body: string) => ts.createSourceFile("factory.ts", `import { httpAction as adapt } from "@devhub/core/lib/actions/http"; export function batchHttp(action) { ${body} }`, ts.ScriptTarget.Latest, true);
+  expect(forwardsHttpAction(factory("return adapt(action, {});"), "batchHttp")).toBe(true);
+  expect(forwardsHttpAction(factory("return adapt(otherAction, {});"), "batchHttp")).toBe(false);
+  expect(forwardsHttpAction(factory("void action; return () => new Response();"), "batchHttp")).toBe(false);
+  expect(forwardsHttpAction(factory("return fake(action, {});"), "batchHttp")).toBe(false);
+  const source = ts.createSourceFile("route.ts", `
+    import { workOrchestrationsRead } from "@contracts/actions/orchestration-batches";
+    import { batchHttp as adapt } from ${JSON.stringify(path.join(root, "apps/core/src/lib/orchestration-batches/http"))};
+    export const GET = adapt(workOrchestrationsRead);
+    export const POST = () => new Response();
+  `, ts.ScriptTarget.Latest, true);
+  const handlers = source.statements.flatMap((statement) => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : []);
+  expect([...actionCalls(source, handlers[0].initializer!)]).toEqual(["workOrchestrationsRead"]);
+  expect([...actionCalls(source, handlers[1].initializer!)]).toEqual([]);
 });
 
 it("does not classify a sibling method or a metadata-only action import", () => {

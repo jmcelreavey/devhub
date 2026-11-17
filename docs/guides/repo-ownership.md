@@ -116,7 +116,7 @@ This is a lightweight nudge, not a full brief — use `ownership_brief` or the p
 | `GET/POST /api/own/<owner>/<name>/digest` | Catch-up digest (`?since=recent` or explicit SHA); `POST` generates AI summary |
 | `POST /api/own/<owner>/<name>/blast` | Co-change companions and historical reviewers for paths (truncates at 300 paths; returns `truncated`, `analysedPaths`) |
 
-MCP tools: `owned_repos`, `repo_owner_brief`, `repo_pr_radar`, `repo_who_owns`, `repo_knowledge_gaps`. See [MCP server — Triage owned repos](../architecture/mcp-server.md#triage-owned-repos-from-an-agent).
+MCP tools: `owned_repos`, `repo_owner_brief`, `repo_pr_radar`, `repo_who_owns`, `repo_knowledge_gaps`. See [MCP tool lookup](../architecture/mcp-server.md#look-up-the-current-tools).
 
 ## Agents and skills
 
@@ -126,5 +126,3 @@ MCP tools: `owned_repos`, `repo_owner_brief`, `repo_pr_radar`, `repo_who_owns`, 
 
 - **Radar → Dependency divergence** links into owned repos when version skew matters across your estate.
 - **Repos** sorts sibling checkouts by recent git activity (`mtimeMs`) so clones you touched lately appear first — separate from ownership, but useful when jumping from Own into local work.
-
-Implementation history and design notes: [Repo ownership plan (archived)](../archive/repo-ownership-plan.md).

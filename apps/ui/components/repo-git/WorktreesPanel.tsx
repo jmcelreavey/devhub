@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, LockOpen, Plus, RefreshCw, Trash2, Unlink } from "lucide-react";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { FetchError } from "@/components/ui/FetchError";
 import { useConfirm, usePrompt } from "@/components/shell/ConfirmDialog";
 import { useToast } from "@/lib/hooks/use-toast";
 import type { Worktree } from "../../../../packages/shared/ui-lib/repos/worktree-parsers";
-import { fetchGitJson, repoApi } from "./shared";
+import { fetchGitJson, markGitMutation, repoApi } from "./shared";
 import { isWorktreeCleanupReady, type WorktreeInfo } from "../../../../packages/shared/ui-lib/repos/worktree-info";
 import { WorktreeSchedule } from "./WorktreeSchedule";
 import { WorktreeDetails, WorktreeStatus, formatWorktreeSize } from "./WorktreeDetails";
@@ -44,10 +44,18 @@ export function WorktreesPanel({
   const [selected, setSelected] = useState<string[]>([]);
   const [includeIgnored, setIncludeIgnored] = useState(false);
 
+  const hasData = useRef(false);
   const refresh = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
+      // The bare list is one local git call. Sizes and merge evidence need
+      // disk scans and GitHub (seconds), so they fill in behind it instead of
+      // holding the whole tab on a skeleton.
+      if (!hasData.current) {
+        setData(await fetchGitJson<WorktreesPayload>(repoApi(repoName, "/worktrees")));
+        hasData.current = true;
+      }
       setData(await fetchGitJson<WorktreesPayload>(repoApi(repoName, "/worktrees?details=1")));
       setSelected([]);
       setIncludeIgnored(false);
@@ -69,6 +77,7 @@ export function WorktreesPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
+      markGitMutation();
       const json = (await res.json()) as { error?: string; code?: string };
       return { ok: res.ok, code: json.code, error: json.error };
     },
@@ -124,6 +133,7 @@ export function WorktreesPanel({
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entries: entries.map(({ path, head }) => ({ path, head })), confirmed: true, includeIgnored, mergedOnly: true }),
       });
+      markGitMutation();
       const result = await response.json() as { removed: string[]; errors: { path: string; error: string }[]; error?: string };
       if (!response.ok) throw new Error(result.error || "Could not remove checkouts");
       if (result.removed.length) toast.success(`Removed ${result.removed.length} checkout(s)`);

@@ -11,7 +11,7 @@ import { JiraKeyChip } from "@/components/jira/JiraKeyChip";
 import { useLive } from "@/lib/hooks/use-fetch";
 import { useToast } from "@/lib/hooks/use-toast";
 import { JIRA_KEY_RE, todayISO } from "@/lib/utils";
-import { creationParentForLinkedIssue, issueTypeForParent } from "../../../../packages/shared/ui-lib/jira/issue-type";
+import { creationParentForLinkedIssue, inferIssueTypeFromText, resolveCreationIssueType } from "../../../../packages/shared/ui-lib/jira/issue-type";
 import { openInBrowser } from "@/lib/desktop/bridge";
 import type { JiraMeta } from "../../../core/src/lib/jira/client";
 import type { JiraTicketDraftResult } from "@shared/jira/draft-types";
@@ -60,6 +60,8 @@ export function AddToJiraModal({ open, task, date, generateOnOpen = false, onClo
   const [draftAttempt, setDraftAttempt] = useState(generateOnOpen ? 1 : 0);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [draftWarnings, setDraftWarnings] = useState<string[]>([]);
+  const [issueTypeChoice, setIssueTypeChoice] = useState<"Task" | "Bug">(() => inferIssueTypeFromText(task.text));
+  const issueTypeTouchedRef = useRef(false);
   const [progress, setProgress] = useState<Record<DraftStepId, DraftStepView> | null>(() => (generateOnOpen ? freshDraftSteps() : null));
   const [elapsedMs, setElapsedMs] = useState(0);
   const [streamedDescription, setStreamedDescription] = useState("");
@@ -116,6 +118,7 @@ export function AddToJiraModal({ open, task, date, generateOnOpen = false, onClo
           setDescription(event.draft.description);
           setInitialDescription(event.draft.description);
           setDraftWarnings(event.draft.warnings ?? []);
+          setIssueTypeChoice((current) => issueTypeTouchedRef.current ? current : inferIssueTypeFromText(task.text, event.draft.summary, event.draft.description));
           setStreamedDescription("");
           setProgress(null);
           return;
@@ -159,7 +162,7 @@ export function AddToJiraModal({ open, task, date, generateOnOpen = false, onClo
     }
     void loadDraft();
     return () => controller.abort();
-  }, [open, draftAttempt, task.id, taskDate]);
+  }, [open, draftAttempt, task.id, task.text, taskDate]);
 
   const generateDraft = () => {
     setInitialDescription(description);
@@ -203,7 +206,7 @@ export function AddToJiraModal({ open, task, date, generateOnOpen = false, onClo
   const { data: meta, isLoading: metaLoading, error: metaError, mutate: retryMeta } = useLive<JiraMeta>(open ? `/api/jira/meta?${metaParams.toString()}` : null, { refreshInterval: 0 });
 
   const willRemoveLink = !!linkedKey && parentMode !== "linked";
-  const issueTypeName = creationParentKey ? issueTypeForParent(creationParent?.issuetype) : "Task";
+  const issueTypeName = resolveCreationIssueType({ parentIssueType: creationParent?.issuetype, hasParent: Boolean(creationParentKey), requested: issueTypeChoice, text: `${task.text}\n${summary}\n${description}` });
   const parentMissing = !!resolvedParentKey && !parentLoading && !parent?.key;
   const summaryValid = summary.trim().length > 0 && summary.trim().length <= 255;
   const descriptionValid = description.trim().length > 0 && description.trim().length <= 5_000;
@@ -256,6 +259,7 @@ export function AddToJiraModal({ open, task, date, generateOnOpen = false, onClo
           summary: trimmedSummary,
           description: trimmedDescription,
           parentKey: creationParentKey,
+          issuetypeName: issueTypeName,
           assignToMe: true,
           sprintId: includeSprint ? meta?.sprint?.id ?? null : null,
         }),
@@ -296,6 +300,7 @@ export function AddToJiraModal({ open, task, date, generateOnOpen = false, onClo
     projectKey,
     description,
     creationParentKey,
+    issueTypeName,
     includeSprint,
     meta,
     onCreated,
@@ -458,7 +463,32 @@ export function AddToJiraModal({ open, task, date, generateOnOpen = false, onClo
           </div>
           <dl className="space-y-1.5 text-xs">
             <MetaRow label="Project" value={projectKey} />
-            <MetaRow label="Type" value={issueTypeName} />
+            <MetaRow
+              label="Type"
+              value={
+                issueTypeName === "Sub-task" ? (
+                  "Sub-task"
+                ) : (
+                  <label className="inline-flex items-center gap-1.5">
+                    <span className="sr-only">Issue type</span>
+                    <select
+                      className="rounded border bg-transparent px-1.5 py-0.5 text-xs"
+                      style={{ borderColor: "var(--border-muted)" }}
+                      value={issueTypeName}
+                      disabled={creating}
+                      onChange={(event) => {
+                        const next = event.target.value === "Bug" ? "Bug" : "Task";
+                        issueTypeTouchedRef.current = true;
+                        setIssueTypeChoice(next);
+                      }}
+                    >
+                      <option value="Task">Task</option>
+                      <option value="Bug">Bug</option>
+                    </select>
+                  </label>
+                )
+              }
+            />
             <MetaRow
               label="Parent"
               value={

@@ -4,6 +4,7 @@ import { mutate } from "swr";
 import { TASK_AGENT_RUNS_KEY } from "@/lib/tasks/use-task-agent-runs";
 import { ORCHESTRATIONS_KEY } from "@/lib/storyboard/use-orchestrations";
 import type { OrchestrationSummary } from "../../../../packages/shared/ui-lib/storyboard/orchestration";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 export interface OrchestratePostResult {
   ok: boolean;
@@ -20,7 +21,7 @@ export async function postOrchestrate(body: Record<string, unknown>): Promise<Or
     const response = await fetch("/api/storyboard/orchestrate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, idempotencyKey: crypto.randomUUID().replaceAll("-", "") }),
+      body: JSON.stringify({ ...body, idempotencyKey: randomUUID().replaceAll("-", "") }),
     });
     const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) return { ok: false, error: String(json.error ?? "The orchestrator did not accept that.") };

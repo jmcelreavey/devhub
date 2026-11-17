@@ -1,5 +1,11 @@
 // Initialise core services before accepting requests.
 export async function register() {
+  const { publishRuntimeAccess } = await import("./lib/plugins/runtime-access");
+  const { buildRuntimeInfo } = await import("./lib/dashboard-runtime");
+  // A secondary gets its own port-scoped credential without taking over discovery.
+  try { publishRuntimeAccess(buildRuntimeInfo().baseUrl); }
+  catch { console.warn("[plugins] Could not publish local runtime access; MCP clients need an API secret."); }
+
   const { ensureTasksMigrated } = await import("./domains/tasks/storage");
   // Awaited before the server accepts requests, so the first Today
   // render sees migrated items rather than an empty list. A failure must not
@@ -31,6 +37,10 @@ export async function register() {
     startAgentCliUpdates();
     const { startPendingPaseoRestart } = await import("./lib/paseo/pending-restart");
     startPendingPaseoRestart();
+    // A dashboard rebuild restages the bootstrap script but does not patch the
+    // live Paseo page; do that here without restarting the daemon.
+    const { startPaseoBootstrapEnsure } = await import("./lib/paseo/ensure-bootstrap");
+    startPaseoBootstrapEnsure();
     const { startScheduler } = await import("./lib/scheduler");
     startScheduler();
     // Same single-owner rule: it writes the shared task sidecars.
@@ -43,6 +53,8 @@ export async function register() {
     // Storyboard auto mode: advances tasks the user started on auto (persisted, so it resumes after a restart).
     const { startStoryboardAutoTicker } = await import("./lib/storyboard/auto-ticker");
     startStoryboardAutoTicker();
+    const { startWorktreeSweep } = await import("./lib/storyboard/cleanup-work");
+    startWorktreeSweep();
   } else if (checkout) {
     console.info("[scheduler] disabled for checkout dev — set DEVHUB_SCHEDULER=1 to run scheduled jobs");
   } else {

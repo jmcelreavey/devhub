@@ -6,9 +6,11 @@ import type { PublicRuntimeTheme } from "../../../../packages/shared/ui-lib/plug
 import { getGraphiteBootstrapScript } from "../graphite-theme";
 import { getThemeEffectsBootstrapScript, getThemeEffects, THEME_EFFECTS, type ThemeEffectsDeclaration } from "../theme-effects";
 import {
-  getHollowAttributeBootstrapScript, getHollowSeasonBootstrapScript, HOLLOW_PRESET_ID,
-  HOLLOW_SEASON_KEY, overrideHollowSeason, parseHollowNow, parseHollowSeason, resolveHollowSeason,
+  CHRISTMAS_PRESET_ID, CHRISTMAS_SEASON_KEY, getHollowAttributeBootstrapScript,
+  getHollowSeasonBootstrapScript, HOLLOW_PRESET_ID, HOLLOW_SEASON_KEY, overrideSeasonalTheme,
+  parseHollowNow, parseHollowSeason, resolveChristmasSeason, resolveHollowSeason,
 } from "../hollow-theme";
+import { applySeasonalPreset } from "./seasonal-ambiance";
 
 export type { ThemeMode } from "./presets-types";
 
@@ -128,7 +130,7 @@ export type ThemePresetId = string;
 
 export function getThemePresets(runtime: PublicRuntimeTheme[] = getRuntimeThemes()): ThemePresetMeta[] {
   const ids = new Set(runtime.map(theme => theme.id));
-  return [...THEME_PRESETS.filter(theme => !ids.has(theme.id)), ...runtime.map(theme => ({
+  return [...THEME_PRESETS.filter(theme => !ids.has(theme.id)), ...runtime.map(theme => applySeasonalPreset({
     id: theme.id, label: theme.label, description: theme.description, availability: theme.availability,
     darkSwatch: theme.dark.bg, lightSwatch: theme.light.bg, darkAccent: theme.dark.accent, lightAccent: theme.light.accent,
     effects: getThemeEffects(runtime)[theme.id],
@@ -235,13 +237,16 @@ export function syncSeasonalTheme(): void {
       preset: storedPreset(savedPreset, [...validIds], sanitizePreset(null, now)),
       mode: sanitizeModeSetting(localStorage.getItem(THEME_MODE_KEY)),
     };
-    const result = resolveHollowSeason(
-      now, current,
-      parseHollowSeason(localStorage.getItem(HOLLOW_SEASON_KEY), [...validIds]),
-      validIds.has(HOLLOW_PRESET_ID),
-      savedPreset !== null,
-    );
-    if (result.state) localStorage.setItem(HOLLOW_SEASON_KEY, JSON.stringify(result.state));
+    const hasSavedChoice = savedPreset !== null;
+    const seasons = [
+      [HOLLOW_SEASON_KEY, validIds.has(HOLLOW_PRESET_ID), resolveHollowSeason],
+      [CHRISTMAS_SEASON_KEY, validIds.has(CHRISTMAS_PRESET_ID), resolveChristmasSeason],
+    ] as const;
+    let result = { selection: current, state: null as ReturnType<typeof resolveHollowSeason>["state"] };
+    for (const [key, available, resolve] of seasons) {
+      result = resolve(now, result.selection, parseHollowSeason(localStorage.getItem(key), [...validIds]), available, hasSavedChoice);
+      if (result.state) localStorage.setItem(key, JSON.stringify(result.state));
+    }
     localStorage.setItem(THEME_PRESET_KEY, result.selection.preset);
     localStorage.setItem(THEME_MODE_KEY, result.selection.mode);
     const active = getThemeSelectionFromDom();
@@ -332,11 +337,15 @@ export function applyThemeSelection(
   if (persist) {
     try {
       const validIds = validPresetIds();
-      const savedSeason = parseHollowSeason(localStorage.getItem(HOLLOW_SEASON_KEY), [...validIds]);
-      const seasonal = presetChanged
-        ? overrideHollowSeason(parseHollowNow(window.location.search, new Date()), savedSeason)
-        : savedSeason;
-      if (seasonal) localStorage.setItem(HOLLOW_SEASON_KEY, JSON.stringify(seasonal));
+      const date = parseHollowNow(window.location.search, new Date());
+      for (const [key, inSeason] of [
+        [HOLLOW_SEASON_KEY, date.getMonth() === 9],
+        [CHRISTMAS_SEASON_KEY, date.getMonth() === 11],
+      ] as const) {
+        const savedSeason = parseHollowSeason(localStorage.getItem(key), [...validIds]);
+        const seasonal = presetChanged ? overrideSeasonalTheme(date, savedSeason, inSeason) : savedSeason;
+        if (seasonal) localStorage.setItem(key, JSON.stringify(seasonal));
+      }
       localStorage.setItem(THEME_MODE_KEY, mode);
       const savedPreset = localStorage.getItem(THEME_PRESET_KEY);
       const preservePreset = options?.preserveUnavailablePreset && savedPreset

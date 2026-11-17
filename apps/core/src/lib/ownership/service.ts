@@ -10,13 +10,13 @@ import { summarizeChecks, summarizeWorkflowRuns, type WorkflowRun } from "../git
 import { analyzeChangeImpact } from "../repos/change-impact";
 import { runGitRepoAsync } from "../git/repo-local";
 import { getNotesDir } from "../notes/dir";
-import { getGithubLogin } from "../standup/github-merged";
 import { pMap } from "../p-limit";
 import { ttlCached, type TtlPromiseEntry } from "../ttl-cache";
 import { codeownersForPath, deriveDomains, domainForPath, readCodeowners } from "./domains";
 import { prRadarCounts } from "../../../../../packages/shared/ui-lib/ownership/index-view";
 import { attentionSummary, type AttentionSummary } from "../../../../../packages/shared/ui-lib/ownership/obligations";
 import { readLearnedDomains, remoteDefaultBranch, resolveOwnedRepo, resolveOwnedRepos } from "./owned-repos";
+import { loadRemotePrRows, type GhPrRow } from "./remote-pr-rows";
 import { deriveTeams, needsChurnInference, teamForDomains } from "./teams";
 import type {
   DomainContribution,
@@ -41,21 +41,6 @@ export class OwnedRepoNotFoundError extends Error {
   }
 }
 
-interface GhPrRow {
-  number?: number;
-  title?: string;
-  url?: string;
-  author?: { login?: string; name?: string; is_bot?: boolean };
-  createdAt?: string;
-  updatedAt?: string;
-  isDraft?: boolean;
-  files?: { path?: string; additions?: number; deletions?: number }[];
-  latestReviews?: { author?: { login?: string }; state?: string }[];
-  reviewDecision?: string;
-  reviewRequests?: { login?: string; name?: string; slug?: string }[];
-  statusCheckRollup?: { conclusion?: string; status?: string; state?: string }[];
-}
-
 interface ParsedCommit {
   sha: string;
   subject: string;
@@ -68,7 +53,6 @@ interface DigestCache extends RepoDigest {
   fullName: string;
 }
 
-const PR_TTL_MS = 2 * 60_000;
 const OBLIGATION_TTL_MS = 60_000;
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -124,29 +108,10 @@ function mapPr(
   };
 }
 
-type PrCacheEntry = { expiresAt: number; rows: GhPrRow[]; login: string | null };
 const ownershipCache = globalThis as typeof globalThis & {
-  __devhubOwnershipPrCache?: Map<string, PrCacheEntry>;
   __devhubOwnershipRemoteObligations?: Map<string, TtlPromiseEntry<RemoteObligations>>;
   __devhubOwnershipRemoteProbe?: Map<string, string>;
 };
-const prCache = ownershipCache.__devhubOwnershipPrCache ??= new Map<string, PrCacheEntry>();
-
-async function loadRemotePrRows(fullName: string): Promise<{ rows: GhPrRow[]; login: string | null }> {
-  const key = fullName.toLowerCase();
-  const cached = prCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached;
-  const [login, result] = await Promise.all([
-    getGithubLogin(),
-    execGh([
-      "pr", "list", "--repo", fullName, "--state", "open", "--limit", "100", "--json",
-      "number,title,url,author,createdAt,updatedAt,isDraft,files,latestReviews,reviewDecision,reviewRequests,statusCheckRollup",
-    ]),
-  ]);
-  const data = { rows: parseJsonArray<GhPrRow>(result.stdout), login };
-  prCache.set(key, { expiresAt: Date.now() + PR_TTL_MS, ...data });
-  return data;
-}
 
 export async function loadRemotePrRadar(fullName: string): Promise<RepoPrRadarRow[]> {
   const { rows, login } = await loadRemotePrRows(fullName);

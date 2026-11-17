@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "@/lib/navigation";
 import { mutate } from "swr";
-import { Bot, Copy, ExternalLink, FilePen, FileText, Link2, ListPlus, MessageSquare, RefreshCw } from "lucide-react";
+import { Bot, CheckCircle2, Copy, ExternalLink, FilePen, FileText, Link2, ListPlus, MessageSquare, RefreshCw } from "lucide-react";
 import { chatAboutTicket } from "@/lib/agent/chat-about";
 import type { JiraTicket } from "../../../core/src/lib/jira/client";
 import { copyTextAndToast } from "@/lib/pr-slack";
@@ -31,6 +31,9 @@ import { JiraBoardAction } from "./JiraBoardAction";
 import { useTaskDetail } from "@/components/storyboard/TaskDetailProvider";
 import { useLive } from "@/lib/hooks/use-fetch";
 import type { TaskProfileOverview } from "@shared/tasks/profile-types";
+import { useJiraLinkedTask } from "@/components/jira/useJiraLinkedTask";
+import { openNoteInPanel } from "@/lib/notes/open-in-panel";
+import { LinkedPrPills } from "@/components/github/LinkedPrPills";
 
 function ticketNotePath(key: string): string {
   return `tickets/${key}`;
@@ -53,8 +56,9 @@ export function useJiraTicketMenu(ticket: JiraTicket, onTransitioned?: () => voi
   const move = useJiraTransition();
   const router = useRouter();
   const detail = useTaskDetail();
-  const profile = useLive<TaskProfileOverview>(boardIntake ? "/api/tasks/profiles" : null);
-  const profileId = profile.data ? profile.data.active ?? "legacy" : undefined;
+  const linked = useJiraLinkedTask(ticket.key);
+  const profile = useLive<TaskProfileOverview>("/api/tasks/profiles");
+  const profileId = linked.profileId ?? (profile.data ? profile.data.active ?? "legacy" : undefined);
   const [transitionOpen, setTransitionOpen] = useState(false);
   const menu = useContextMenu<JiraTicket>();
   const notePath = ticketNotePath(ticket.key);
@@ -67,18 +71,14 @@ export function useJiraTicketMenu(ticket: JiraTicket, onTransitioned?: () => voi
   } | null>(null);
 
   const createTask = async (action: "create" | "plan" | "implement") => {
-    if (creatingTask || (boardIntake && (!profileId || profile.error))) return;
+    if (creatingTask || !profileId || profile.error) return;
     setCreatingTask(true);
     try {
       const date = todayISO();
-      const res = await fetch(boardIntake ? "/api/tasks/jira-intake" : action === "plan" ? "/api/tasks/capture" : "/api/tasks", {
+      const res = await fetch("/api/tasks/jira-intake", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(boardIntake ? { key: ticket.key, summary: ticket.summary, url: ticket.url, profile: profileId } : {
-          text: `${ticket.key} ${ticket.summary}`,
-          date,
-          links: [{ kind: "jira", id: ticket.key, label: ticket.key, href: ticket.url }],
-        }),
+        body: JSON.stringify({ key: ticket.key, summary: ticket.summary, url: ticket.url, profile: profileId }),
       });
       if (!res.ok) throw new Error("Task creation failed");
       const body = (await res.json()) as Task | { task: Task; date: string; created?: boolean };
@@ -88,8 +88,8 @@ export function useJiraTicketMenu(ticket: JiraTicket, onTransitioned?: () => voi
       void mutate((key) => typeof key === "string" && key.startsWith("/api/tasks"));
       void mutate("/api/sidebar/counts");
       if (boardIntake) void mutate((key) => typeof key === "string" && key.startsWith("/api/storyboard"));
-      toast.success(alreadyLinked ? `${ticket.key} is already on the board` : `Task created from ${ticket.key}`, {
-        action: { label: boardIntake ? "Open task" : "View tasks", onClick: () => boardIntake ? detail?.openTask(task.id) : router.push("/work?tab=tasks") },
+      toast.success(alreadyLinked ? `${ticket.key} already has a task` : `Task created from ${ticket.key}`, {
+        action: { label: "Open task", onClick: () => detail ? detail.openTask(task.id) : linked.openTask() },
       });
       if (action !== "create") setTaskAction({ task, date: taskDate, action });
     } catch {
@@ -177,12 +177,19 @@ export function useJiraTicketMenu(ticket: JiraTicket, onTransitioned?: () => voi
       {
         id: "task",
         label: "Task",
-        items: [
+        items: linked.task ? [
+          {
+            id: "open-task",
+            label: "Open task",
+            icon: <ListPlus size={12} aria-hidden />,
+            onSelect: () => linked.openTask(),
+          },
+        ] : [
           {
             id: "create-task",
             label: creatingTask ? "Creating task…" : boardIntake ? "Add to board" : "Create task",
             icon: <ListPlus size={12} aria-hidden />,
-            disabled: creatingTask,
+            disabled: creatingTask || !profileId || !!profile.error,
             onSelect: () => void createTask("create"),
           },
           {
@@ -190,7 +197,7 @@ export function useJiraTicketMenu(ticket: JiraTicket, onTransitioned?: () => voi
             label: "Write plan with Agent…",
             description: "Create a task and open planning",
             icon: <FilePen size={12} aria-hidden />,
-            disabled: creatingTask,
+            disabled: creatingTask || !profileId || !!profile.error,
             onSelect: () => void createTask("plan"),
           },
           {
@@ -198,7 +205,7 @@ export function useJiraTicketMenu(ticket: JiraTicket, onTransitioned?: () => voi
             label: "Implement with Agent…",
             description: "Create a task and open implementation",
             icon: <Bot size={12} aria-hidden />,
-            disabled: creatingTask,
+            disabled: creatingTask || !profileId || !!profile.error,
             onSelect: () => void createTask("implement"),
           },
         ],
@@ -251,7 +258,7 @@ export function useJiraTicketMenu(ticket: JiraTicket, onTransitioned?: () => voi
     </>
   );
 
-  return { menu, groups, noteExists, menuUi };
+  return { menu, groups, noteExists, menuUi, linked };
 }
 
 /** Dashboard rows share the full ticket list's layout and actions. */
@@ -273,6 +280,7 @@ export function JiraTicketRow({
   showDetails = false,
   onTransitioned,
   boardIntake = false,
+  openOnRowClick = false,
 }: {
   ticket: JiraTicket;
   density?: "compact" | "comfortable";
@@ -281,11 +289,27 @@ export function JiraTicketRow({
   showDetails?: boolean;
   onTransitioned?: () => void;
   boardIntake?: boolean;
+  /** Clicking the row body opens the linked task, or the ticket's note, in the side panel. Links and buttons keep their own click. */
+  openOnRowClick?: boolean;
 }) {
-  const { menu, noteExists, menuUi } = useJiraTicketMenu(ticket, onTransitioned, boardIntake);
+  const { menu, noteExists, menuUi, linked } = useJiraTicketMenu(ticket, onTransitioned, boardIntake);
+  const rowBind = menu.bindRow(ticket);
+  const openRow = !openOnRowClick ? null : linked.task ? linked.openTask : noteExists ? () => openNoteInPanel(ticketNotePath(ticket.key)) : null;
 
   return (
-    <div className={styles.row} data-density={density} role="listitem" {...menu.bindRow(ticket)}>
+    <div
+      className={styles.row}
+      data-density={density}
+      data-openable={openRow ? true : undefined}
+      role="listitem"
+      {...rowBind}
+      onClick={(event) => {
+        rowBind.onClick(event);
+        // A long-press that just opened the menu cancels this click.
+        if (!openRow || event.defaultPrevented || (event.target as Element).closest("a, button")) return;
+        openRow();
+      }}
+    >
       <a
         href={ticket.url}
         target="_blank"
@@ -344,6 +368,23 @@ export function JiraTicketRow({
             {formatUpdatedShort(ticket.updatedAt)}
           </time>
         ) : null}
+        {linked.task ? (
+          <a
+            className={styles.workLink}
+            data-done={linked.task.done || undefined}
+            href={linked.href ?? undefined}
+            title={linked.task.done ? "Open completed task" : "Open linked task"}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              linked.openTask();
+            }}
+          >
+            {linked.task.done ? <CheckCircle2 size={10} aria-hidden /> : null}
+            {linked.task.done ? "Task done" : linked.boardStatus ? `Task · ${linked.boardStatus}` : "Task linked"}
+          </a>
+        ) : null}
+        <LinkedPrPills className={styles.prs} links={linked.task?.links} prUrl={linked.pr?.href} prState={linked.pr?.state} />
         <span className={styles.status}>
           <JiraStatusPill ticketKey={ticket.key} status={ticket.status} onChanged={onTransitioned} />
         </span>

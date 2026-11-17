@@ -61,6 +61,7 @@ describe("suggestWorkItemTitles", () => {
 
   it("does not send a selected model to a fallback provider", async () => {
     vi.mocked(detectAiProviderAvailability).mockResolvedValueOnce({
+      paseo: true,
       "cursor-cli": true, "chatgpt-cli": false, "antigravity-cli": false, opencode: false, api: false,
     });
     await expect(suggestWorkItemTitles("Android testing", source, undefined, {

@@ -4,6 +4,7 @@
  */
 
 import { lastTerminalBlock } from "@/lib/terminal/capture";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 /** HTML5 DnD type for terminal selection → Agent tab/composer. */
 export const TERMINAL_SELECTION_MIME = "application/x-devhub-terminal-selection";
@@ -38,8 +39,7 @@ export function isTerminalSelectionDrag(): boolean {
 }
 
 export function newTerminalBlockId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return `block-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return randomUUID();
 }
 
 /** Snapshot the buffer so we can slice output after the command finishes. */

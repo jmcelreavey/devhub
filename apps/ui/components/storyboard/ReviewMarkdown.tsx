@@ -1,6 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { openAgentHrefInPanel } from "@/lib/agent-handoff";
+import { openNoteHrefInPanel, wantsFullPage } from "@/lib/notes/open-in-panel";
 import { DocMermaid } from "@/components/docs/DocMermaid";
 import { safeLinkHref } from "@shared/task-note/meta.ts";
 import styles from "./TaskDetailPanel.module.css";
@@ -15,7 +17,10 @@ function inline(text: string): ReactNode[] {
     if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return <em key={index}>{part.slice(1, -1)}</em>;
     const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
     const href = link ? safeLinkHref(link[2]!) : undefined;
-    if (link && href) return <a key={index} href={href} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+    if (link && href) return <a key={index} href={href} target="_blank" rel="noopener noreferrer" onClick={(event) => {
+      if (wantsFullPage(event)) return;
+      if (openAgentHrefInPanel(href) || openNoteHrefInPanel(href)) event.preventDefault();
+    }}>{link[1]}</a>;
     return part;
   });
 }

@@ -67,6 +67,7 @@ export interface AgentRunWorktree {
 }
 
 export interface AgentRunSpec {
+  batchId?: string;
   id: string;
   schemaVersion?: 2;
   /** Records without this field were launched by the legacy terminal runner. */
@@ -101,6 +102,7 @@ export interface AgentRunSpec {
 }
 
 export interface AgentRunStatus {
+  actualRuntime?: { provider: string; model: string; effort: string; verifiedAt: string };
   state: AgentRunState;
   updatedAt: number;
   eventCount: number;

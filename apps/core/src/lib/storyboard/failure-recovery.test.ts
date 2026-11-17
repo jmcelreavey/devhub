@@ -28,7 +28,9 @@ describe("failure recovery", () => {
     expect(mocks.acknowledge).not.toHaveBeenCalled(); expect(mocks.resume).not.toHaveBeenCalled();
   });
   it("resumes the exact manual run with guidance and its task date", async () => {
-    await recoverFailure({ taskId: "task", key: "failure-1", action: "resume", guidance: "Use the saved checkout" }, "http://fixture");
+    const run = { id: "retry-run", state: "running" };
+    mocks.resume.mockResolvedValue({ run });
+    expect(await recoverFailure({ taskId: "task", key: "failure-1", action: "resume", guidance: "Use the saved checkout" }, "http://fixture")).toEqual({ run });
     expect(mocks.resume).toHaveBeenCalledWith({ taskId: "task", date: "2026-10-18", origin: "http://fixture", retryRunId: "failed", guidance: "Use the saved checkout" });
   });
   it("retries auto through its existing phase operation and returns deferred execution", async () => {
@@ -37,6 +39,14 @@ describe("failure recovery", () => {
     expect(await recoverFailure({ taskId: "task", key: "failure-1", action: "resume", guidance: "Retry the review" }, "http://fixture")).toEqual({ execute });
     expect(mocks.retry).toHaveBeenCalledWith(expect.objectContaining({ action: "retry", taskId: "task", guidance: "Retry the review" }), { origin: "http://fixture" });
     expect(execute).not.toHaveBeenCalled(); expect(mocks.resume).not.toHaveBeenCalled();
+  });
+  it("retries the failed follow-up when the original auto workflow finished", async () => {
+    mocks.board.mockReturnValue({ cards: [{ ...card, auto: { phase: "ready", status: "ready-for-review" } }] });
+    const run = { id: "resolve-again", state: "running" };
+    mocks.resume.mockResolvedValue({ run });
+    expect(await recoverFailure({ taskId: "task", key: "failure-1", action: "retry" }, "http://fixture")).toEqual({ run });
+    expect(mocks.resume).toHaveBeenCalledWith({ taskId: "task", date: "2026-10-18", origin: "http://fixture", retryRunId: "failed", guidance: undefined });
+    expect(mocks.retry).not.toHaveBeenCalled();
   });
   it("requires guidance for a guided resume", async () => {
     await expect(recoverFailure({ taskId: "task", key: "failure-1", action: "resume" }, "http://fixture")).rejects.toMatchObject({ status: 400 });

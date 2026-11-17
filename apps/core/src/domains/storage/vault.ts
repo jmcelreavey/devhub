@@ -1,5 +1,5 @@
 import { createFileContentStorage } from "../../../../../packages/shared/storage/file-content.ts";
-import { searchNotes, type SearchResult as SharedSearchResult } from "../../../../../packages/shared/notes-search/search.ts";
+import { searchNotes, type SearchNotesOptions, type SearchResult as SharedSearchResult } from "../../../../../packages/shared/notes-search/search.ts";
 import { readNoteAssetBytes, assertNoteAssetRelPath } from "../../../../../packages/shared/notes-assets/server.ts";
 import type { VaultCodec } from "../../../../../packages/shared/vault/vault-codec.ts";
 import {
@@ -31,11 +31,12 @@ export class VaultStorage extends BaseVaultStorage {
     return readNoteAssetBytes(this.root, relPath);
   }
 
-  search(query: string, options?: { includeTldraw?: boolean }): SearchResult[] | TextSearchResult[] {
+  search(query: string, options?: SearchNotesOptions): SearchResult[] | TextSearchResult[] {
     if (this.codec.extension !== ".json") {
-      return this.searchText(query);
+      return this.searchText(query, options?.limit, options?.includePath);
     }
     return searchNotes(this.confined(this.root), query, {
+      ...options,
       includeTldraw: options?.includeTldraw ?? true,
     });
   }

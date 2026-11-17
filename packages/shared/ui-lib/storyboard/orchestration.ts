@@ -158,6 +158,18 @@ function safeBaselineIssue(issue: string): string {
   return `${prefix}${safePreviewReason(detail)} Capture it manually against the base checkout.`;
 }
 
+/** Keep saved validation diagnostics in the record, rather than printing their JSON in task rows. */
+export function orchestrationFailureReason(reason: string): string {
+  if (!reason.trimStart().startsWith("[")) return reason;
+  try {
+    const issues: unknown = JSON.parse(reason);
+    if (Array.isArray(issues) && issues.length && issues.every((issue: unknown) => issue !== null && typeof issue === "object" && "code" in issue && typeof issue.code === "string" && "path" in issue && Array.isArray(issue.path) && "message" in issue && typeof issue.message === "string")) {
+      return "DevHub hit a validation error. Check the task logs, then retry.";
+    }
+  } catch { /* Ordinary failure messages are not JSON. */ }
+  return reason;
+}
+
 export function summariseOrchestration(record: OrchestrationRecord, latestRunStatus?: TaskAgentRunStatus): OrchestrationSummary {
   const skipped = record.auto?.verify?.qaSkipped;
   const safeSkipped = skipped ? safeNoPreview(skipped) : undefined;
@@ -173,7 +185,7 @@ export function summariseOrchestration(record: OrchestrationRecord, latestRunSta
     ...(record.questions.some((question) => question.kind === "repo" && question.state === "open") ? { waitingOnRepo: true as const } : {}),
     runCount: record.runIds.length,
     ...(record.terminal?.prUrl ? { prUrl: record.terminal.prUrl } : {}),
-    ...(lastError ? { lastError } : {}),
+    ...(lastError ? { lastError: orchestrationFailureReason(lastError) } : {}),
     ...(latestRunStatus ? { latestRunStatus } : {}),
     ...(stableCheckout(record) ? { checkout: { mode: record.checkout!.mode, reason: record.checkout!.reason } } : {}),
     ...(record.repo?.name ? { repoName: record.repo.name } : {}),
@@ -186,7 +198,7 @@ export function summariseOrchestration(record: OrchestrationRecord, latestRunSta
         phase: record.auto.phase,
         round: record.auto.round,
         maxRounds: record.auto.maxRounds,
-        ...(record.auto.waiting ? { waiting: { kind: record.auto.waiting.kind, reason: record.auto.waiting.reason } } : {}),
+        ...(record.auto.waiting ? { waiting: { kind: record.auto.waiting.kind, reason: orchestrationFailureReason(record.auto.waiting.reason) } } : {}),
         runs: record.auto.runs.slice(-24).map((run) => ({ runId: run.runId, phase: run.phase, round: run.round, attempt: run.attempt, at: run.at, ...(run.tier ? { tier: run.tier } : {}), ...(run.tierReason ? { tierReason: run.tierReason } : {}) })),
         ...(record.auto.ui ? { ui: record.auto.ui } : {}),
         ...(record.auto.preview ? { preview: { ...record.auto.preview, reason: safePreviewReason(record.auto.preview.reason) } } : {}),
@@ -201,6 +213,16 @@ export function summariseOrchestration(record: OrchestrationRecord, latestRunSta
 /** Stopped orchestrations stay on disk for the record but no longer claim the task. */
 export function isOrchestrating(status: OrchestrationStatus): boolean {
   return status !== "stopped";
+}
+
+/** Auto is in flight (not finished, stopped, or waiting only as a completed review). */
+export function isActiveOrchestration(status: OrchestrationStatus): boolean {
+  return status === "starting" || status === "running" || status === "needs-you" || status === "paused" || status === "paused-manual";
+}
+
+/** A finished auto cycle can be started again from the board as a new plan or implement run. */
+export function canRestartFinishedAuto(status: OrchestrationStatus): boolean {
+  return status === "ready-for-review" || status === "pr-created" || status === "stopped";
 }
 
 /**
@@ -243,13 +265,14 @@ export function orchestrationChip(summary: OrchestrationSummary): { label: strin
     case "ready-for-review":
       return { label: "Ready for review", kind: "ready", detail: "Auto mode finished. Check what review and QA actually covered before relying on it." };
     case "running":
-      if (summary.auto) return { label: "On auto", kind: "running", detail: `On auto · ${AUTO_PHASE_LABEL[summary.auto.phase]}${summary.auto.round ? ` · fix round ${summary.auto.round}/${summary.auto.maxRounds}` : ""}` };
+      // The Auto switch sits right beside this chip, so name the phase instead of saying "auto" twice.
+      if (summary.auto) return { label: AUTO_PHASE_LABEL[summary.auto.phase], kind: "running", detail: `On auto · ${AUTO_PHASE_LABEL[summary.auto.phase]}${summary.auto.round ? ` · fix round ${summary.auto.round}/${summary.auto.maxRounds}` : ""}` };
       // Phase 1 does not advance steps by itself: once the step's run settles, say so instead of "On auto".
       if (summary.latestRunStatus && !["queued", "running"].includes(summary.latestRunStatus)) {
         return { label: `${step} ${summary.latestRunStatus}`, kind: summary.latestRunStatus === "done" ? "ready" : "paused", detail: `${step} run ${summary.latestRunStatus}. Review it on Storyboard; automatic step advance is not built yet.` };
       }
       return { label: "On auto", kind: "running", detail: `On auto · ${step}` };
     default:
-      return { label: "On auto", kind: "running", detail: `${ORCHESTRATION_STATUS_LABEL[summary.status]} · ${step}` };
+      return { label: summary.auto ? AUTO_PHASE_LABEL[summary.auto.phase] : "On auto", kind: "running", detail: `${ORCHESTRATION_STATUS_LABEL[summary.status]} · ${step}` };
   }
 }

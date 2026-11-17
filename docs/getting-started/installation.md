@@ -75,7 +75,7 @@ npm run doctor
 npm install
 ```
 
-The root install installs every workspace together. Dashboard `postinstall` (`apps/ui/scripts/postinstall.ts`) bootstraps `apps/ui/.env.local` from `.env.example`, creates notes archive dirs, wires `.githooks/pre-push`. Postinstall is skipped in CI or when `DEVHUB_SKIP_POSTINSTALL` is set — use the [full bootstrap](#full-bootstrap) in that case.
+The root install installs every workspace together. Dashboard `postinstall` (`apps/core/src/scripts/postinstall.ts`) bootstraps `apps/ui/.env.local` from `.env.example`, creates notes archive dirs, wires `.githooks/pre-push`. Postinstall is skipped in CI or when `DEVHUB_SKIP_POSTINSTALL` is set — use the [full bootstrap](#full-bootstrap) in that case.
 
 ## Run The Dashboard
 

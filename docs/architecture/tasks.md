@@ -90,7 +90,7 @@ At startup `apps/core/src/instrumentation.ts` **awaits** the import before the H
 
 ## The local day
 
-`todayISO()` is the **local** calendar day, and there is one implementation (`shared/tasks/dates.ts`; `apps/ui/lib/utils.ts` re-exports it). Complete and abandon set `endDate` from it, so finishing a task at 00:30 local time lands on today, not yesterday. The same helper names the daily note (`daily/YYYY-MM-DD`), so in the hour after local midnight the daily note and "today" agree instead of pointing at yesterday's UTC date.
+`todayISO()` is the **local** calendar day, and there is one implementation (`packages/shared/tasks/dates.ts`; `apps/ui/lib/utils.ts` re-exports it). Complete and abandon set `endDate` from it, so finishing a task at 00:30 local time lands on today, not yesterday. The same helper names the daily note (`daily/YYYY-MM-DD`), so in the hour after local midnight the daily note and "today" agree instead of pointing at yesterday's UTC date.
 
 ## Two machines
 

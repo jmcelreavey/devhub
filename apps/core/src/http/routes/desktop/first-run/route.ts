@@ -6,10 +6,12 @@ import { detectElectronInstall, readMigrationRecord } from "../../../../lib/desk
 import { readSetupProgress, saveSetupProgress } from "../../../../lib/setup/first-run";
 import { SaveSetupProgressSchema } from "../../../../../../../packages/shared/ui-lib/setup/progress";
 import { configuredJiraDomain } from "../../../../lib/jira/env";
+import { isPhoneRequest } from "../../../../lib/phone/sessions";
 
 
 
-export const GET = withErrorHandler(async () => {
+export const GET = withErrorHandler(async (request: Request) => {
+  if (isPhoneRequest(request)) return Response.json({ desktop: false, completed: true, jiraDomain: configuredJiraDomain() }, { headers: { "Cache-Control": "no-store" } });
   return await desktopFirstRunRead.handler({}, { execute: readFirstRun }) as Response;
 });
 

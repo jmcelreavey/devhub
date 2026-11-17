@@ -35,7 +35,7 @@ export function SearchResultList({ files, query, semantic = false }: SearchResul
       {files.map((file) => {
         const cat = searchCategoryFromPath(file.path);
         const Icon = cat.icon;
-        const displayPath = file.path.replace(/\.json$/, "");
+        const displayPath = file.path.replace(/\.(?:json|md)$/, "");
         const href = searchFileHref(file.path);
 
         return (

@@ -75,8 +75,9 @@ export default function RuntimePage({ name, initialPage = "", initialSearch = ""
   }, [endpoint, request, runtime, revision]);
 
   return <div className="page-wrapper space-y-4">
-    {runtime && runtime.pages.length > 1 ? <nav aria-label={`${name} pages`} className="flex gap-4 overflow-x-auto border-b border-border">
+    {runtime && (runtime.pages.length > 1 || runtime.capabilities?.database) ? <nav aria-label={`${name} pages`} className="flex gap-4 overflow-x-auto border-b border-border">
       {runtime.pages.map(item => <Link key={item.path} href={runtimePageHref(name, item.path)} aria-current={page === item.path ? "page" : undefined} className={`shrink-0 border-b-2 px-1 py-2 text-sm ${page === item.path ? "border-accent font-medium text-text" : "border-transparent text-text-muted hover:text-text"}`}>{item.label}</Link>)}
+    {runtime.capabilities?.database ? <Link href="/db" className="shrink-0 border-b-2 border-transparent px-1 py-2 text-sm text-text-muted hover:text-text">Database client</Link> : null}
     </nav> : null}
     {error || catalogError ? <FetchError message={error || catalogError?.message || "Couldn’t load this page"} onRetry={() => { setError(null); setHtml(null); void mutate(); setAttempt(n => n + 1); }} />
       : runtime && !runtime.pages.length ? <EmptyState title="No pages available" subtitle="This plugin has no pages." />

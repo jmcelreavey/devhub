@@ -1,0 +1,126 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { execExternal } from "../exec-external";
+import { mutateOrchestration, newOrchestration, readOrchestration } from "../storyboard/orchestration-store";
+import { newAutoState } from "../storyboard/auto-mode";
+import { readWorkflow, updateWorkflow } from "../workflows/store";
+import { executeNativeBuild, readNativeBuildLease, recoverNativeBuildLease, validateNativeVerification } from "./native-work";
+import { reservePaseoNativeDevice, releasePaseoNativeDevice } from "../paseo/device-lease";
+
+vi.mock("../exec-external", () => ({ execExternal: vi.fn() }));
+vi.mock("../paseo/device-lease", () => ({ reservePaseoNativeDevice: vi.fn(), releasePaseoNativeDevice: vi.fn() }));
+let root: string, batchId: string;
+const policy = { version: 1 as const, device: { kind: "ios-simulator" as const, id: "owned-fixture" } };
+const bound = 'xcodebuild -destination "id=$DEVHUB_NATIVE_DEVICE_ID" -derivedDataPath "$DEVHUB_NATIVE_OUTPUT_DIR"';
+beforeEach(async () => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "devhub-native-lease-"))); batchId = randomUUID();
+  vi.stubEnv("NOTES_DIR", root); vi.stubEnv("DEVHUB_AGENT_RUNS_DIR", path.join(root, "runs")); vi.stubEnv("DEVHUB_STORAGE_SQLITE", "0");
+  await mutateOrchestration("task", null, () => ({ ...newOrchestration({ taskId: "task", taskDate: "2026-11-09" }), batchId, auto: newAutoState("http://fixture.invalid", false, false) }));
+});
+afterEach(() => { vi.restoreAllMocks(); vi.resetAllMocks(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
+it("requires the actual native invocation to bind the leased device and output exactly once", () => {
+  const check = (command: string) => validateNativeVerification([{ name: "ci", command, packageId: "." }], policy);
+  expect(check(bound)).toBe(true);
+  expect(check(bound + ' -project ios/App.xcodeproj -scheme App build CODE_SIGNING_ALLOWED=NO')).toBe(true);
+  for (const command of [bound + ' -exportPath /tmp/foreign -exportArchive', bound + ' archive', bound + ' OTHER_OUTPUT_DIR=/tmp/foreign', bound.replace('"$DEVHUB_NATIVE_OUTPUT_DIR"', "'$DEVHUB_NATIVE_OUTPUT_DIR'")]) expect(() => check(command)).toThrow();
+  for (const command of ['echo DEVHUB_NATIVE_DEVICE_ID DEVHUB_NATIVE_OUTPUT_DIR; expo run:ios', bound + ' -destination "id=foreign-simulator"', bound + ' -derivedDataPath /unrelated/output', bound.replace('$DEVHUB_NATIVE_OUTPUT_DIR', '$DEVHUB_NATIVE_OUTPUT_DIR/../../foreign'), bound + ' -archivePath /tmp/foreign-output archive', bound + ' SYMROOT=/tmp/foreign', 'xcodebuild -destination "id=foreign" -derivedDataPath "$DEVHUB_NATIVE_OUTPUT_DIR"']) expect(() => check(command)).toThrow("unresolved device/output");
+});
+it("does not treat a missing native-checks policy as a gap when scripts look native", () => {
+  const graph = [{ name: "e2e", command: "xcrun simctl boot booted && expo run:ios", packageId: "." }];
+  expect(validateNativeVerification(graph)).toBe(false);
+  expect(validateNativeVerification(graph, undefined)).toBe(false);
+  expect(validateNativeVerification([{ name: "ci", command: "npm test", packageId: "." }])).toBe(false);
+  expect(() => validateNativeVerification(graph, policy)).toThrow();
+});
+it("does not launch native work when Paseo cannot reserve the selected device", async () => {
+  vi.mocked(execExternal).mockResolvedValue({ stdout: JSON.stringify({ devices: { fixture: [{ udid: policy.device.id, isAvailable: true }] } }), stderr: "" });
+  vi.mocked(reservePaseoNativeDevice).mockRejectedValueOnce(new Error("Device belongs to another workspace"));
+  await expect(executeNativeBuild({ batchId, taskId: "task", cwd: root, policy }, "must-not-launch", [], {})).rejects.toThrow("belongs to another workspace");
+  expect(execExternal).toHaveBeenCalledTimes(1);
+  expect(releasePaseoNativeDevice).toHaveBeenCalledWith(expect.objectContaining({ taskId: "task", device: policy.device }));
+});
+it("serializes fake native commands, persists exact generation/device/output identity and cancels only the current owner", async () => {
+  let release!: () => void, starts = 0, active = 0, peak = 0;
+  const signal = new AbortController();
+  vi.mocked(execExternal).mockImplementation(async (file, args, options) => {
+    if (file === "xcrun") return { stdout: JSON.stringify({ devices: { fixture: [{ udid: policy.device.id, isAvailable: true }] } }), stderr: "" };
+    if (file === "ps") return { stdout: "Mon Nov  9 12:00:00 2026  654321 fake-native", stderr: "" };
+    if (file === "lsof") return { stdout: "p654321\nn" + root, stderr: "" };
+    starts++; active++; peak = Math.max(peak, active); options!.onSpawn!(654321);
+    expect(options!.env).toMatchObject({ DEVHUB_NATIVE_DEVICE_ID: policy.device.id, DEVHUB_NATIVE_OUTPUT_DIR: expect.stringContaining("outputs") });
+    await new Promise<void>((resolve) => { release = resolve; options!.signal!.addEventListener("abort", () => { active--; resolve(); }, { once: true }); });
+    if (!options!.signal!.aborted) active--;
+    return { stdout: "fake native receipt", stderr: "" };
+  });
+  vi.spyOn(process, "kill").mockImplementation(() => true);
+  const owner = { batchId, taskId: "task", cwd: root, policy };
+  const first = executeNativeBuild(owner, "fake-native", [], { signal: signal.signal });
+  await vi.waitFor(() => expect(readNativeBuildLease()?.process?.pid).toBe(654321));
+  const lease = readNativeBuildLease()!;
+  expect(lease).toMatchObject({ batchId, taskId: "task", generation: expect.any(String), cwd: root, device: policy.device, state: "running", process: { cwd: root, group: 654321, start: expect.any(String), command: "fake-native" } });
+  await recoverNativeBuildLease("another-batch", "task", true);
+  expect(signal.signal.aborted).toBe(false);
+  const second = executeNativeBuild(owner, "fake-native", [], {});
+  signal.abort(); await first;
+  await vi.waitFor(() => expect(starts).toBe(2)); release(); await second;
+  expect(peak).toBe(1);
+  expect(readNativeBuildLease()?.state).toBe("finished");
+  expect(fs.existsSync(path.join(root, ".config/native-builds/receipts", lease.id + ".json"))).toBe(true);
+  expect(process.kill).not.toHaveBeenCalledWith(-654321, "SIGKILL");
+});
+it("retains an orphan lease when native descendants outlive their leader or identity is unknown", async () => {
+  const file = path.join(root, ".config/native-builds/lease.json"); fs.mkdirSync(path.dirname(file), { recursive: true });
+  const id = randomUUID();
+  fs.writeFileSync(file, JSON.stringify({ id, batchId, taskId: "task", ownerPid: 111111, pid: 222222, state: "running", cwd: root, generation: readOrchestration("task")!.auto!.cycleId, startedAt: new Date().toISOString(), output: path.join(root, ".config/native-builds/outputs", id), device: policy.device, command: "fake" }));
+  vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("gone"), { code: "ESRCH" }); });
+  vi.mocked(execExternal).mockResolvedValue({ stdout: "222222\n", stderr: "" });
+  await expect(recoverNativeBuildLease(batchId, "task", true)).rejects.toThrow("group remains");
+  expect(readNativeBuildLease()?.state).toBe("running");
+  expect(process.kill).not.toHaveBeenCalledWith(-222222, "SIGKILL");
+  vi.mocked(execExternal).mockResolvedValue({ stdout: "333333\n", stderr: "" });
+  await recoverNativeBuildLease(batchId, "task", true);
+  expect(readNativeBuildLease()?.state).toBe("interrupted");
+});
+it("records and cancels a real owned harmless process through the normal runner with a fake device", async () => {
+  const actual = await vi.importActual<typeof import("../exec-external")>("../exec-external");
+  vi.mocked(execExternal).mockImplementation((file, args, options) => file === "xcrun" ? Promise.resolve({ stdout: JSON.stringify({ devices: { fixture: [{ udid: policy.device.id, isAvailable: true }] } }), stderr: "" }) : actual.execExternal(file, args, options));
+  const controller = new AbortController();
+  const running = executeNativeBuild({ batchId, taskId: "task", cwd: root, policy }, process.execPath, ["-e", "setInterval(()=>{},1000)"], { signal: controller.signal, env: { PATH: process.env.PATH }, timeoutMs: 10000 });
+  const outcome = running.catch((error: unknown) => error);
+  await vi.waitFor(() => expect(readNativeBuildLease()?.process?.start).toBeTruthy(), { timeout: 5000 });
+  const lease = readNativeBuildLease()!;
+  expect(lease.process).toMatchObject({ pid: lease.pid, group: lease.pid, cwd: root });
+  await recoverNativeBuildLease(batchId, "task", true);
+  await outcome;
+  expect(readNativeBuildLease()).toMatchObject({ id: lease.id, state: "interrupted", device: policy.device, output: lease.output });
+  expect(() => process.kill(lease.pid!, 0)).toThrow();
+});
+it("keeps a long-held native waiter durably queued and cancels it without launching or affecting the owner", async () => {
+  let release!: () => void;
+  vi.mocked(execExternal).mockImplementation(async (file) => {
+    if (file === "xcrun") return { stdout: JSON.stringify({ devices: { fixture: [{ udid: policy.device.id, isAvailable: true }] } }), stderr: "" };
+    await new Promise<void>((resolve) => { release = resolve; });
+    return { stdout: "owned fake job", stderr: "" };
+  });
+  const owner = { batchId, taskId: "task", cwd: root, policy };
+  const first = executeNativeBuild(owner, "first-fake", [], {});
+  await vi.waitFor(() => expect(readNativeBuildLease()?.state).toBe("reserved"));
+  await updateWorkflow("task", undefined, (workflow) => { workflow.checks.push({ id: "queued", runId: "fixture", fingerprint: "fixture", command: "native fixture", startedAt: new Date().toISOString(), outcome: "running", exitCode: null, executionStarted: false, ownerPid: process.pid }); return "Owned native check prepared"; });
+  const signal = new AbortController();
+  const queued = vi.fn(async () => { await updateWorkflow("task", undefined, (workflow) => { workflow.checks[0].detail = "Queued for the native device/build slot"; return "Queued"; }); });
+  const second = executeNativeBuild({ ...owner, onQueued: queued }, "second-fake", [], { signal: signal.signal });
+  const outcome = second.catch((error: unknown) => error);
+  await vi.waitFor(() => expect(readWorkflow("task").checks[0].detail).toContain("Queued"));
+  const time = Date.now(); vi.spyOn(Date, "now").mockReturnValue(time + 21_000);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  expect(readWorkflow("task").checks[0]).toMatchObject({ executionStarted: false, outcome: "running" });
+  expect(queued).toHaveBeenCalledTimes(1);
+  signal.abort(); expect(await outcome).toMatchObject({ name: "AbortError" });
+  expect(vi.mocked(execExternal).mock.calls.some(([file]) => file === "second-fake")).toBe(false);
+  expect(readNativeBuildLease()?.state).toBe("reserved");
+  release(); await first;
+  expect(readNativeBuildLease()?.state).toBe("finished");
+});

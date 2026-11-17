@@ -28,9 +28,11 @@ export interface InFlightCall {
 }
 
 export interface CompletedCall {
+  id: number;
   command: string;
   cwd?: string;
   label?: string;
+  startedAt: number;
   durationMs: number;
   ok: boolean;
   timedOut: boolean;
@@ -39,6 +41,7 @@ export interface CompletedCall {
 
 /** Keep the slowest recent calls, not every call — this is a diagnostic, not a log. */
 const SLOW_CALL_CAPACITY = 50;
+const RECENT_CALL_CAPACITY = 200;
 
 /** Below this a call is uninteresting; it would just crowd out the real offenders. */
 const SLOW_CALL_THRESHOLD_MS = 1_000;
@@ -48,6 +51,17 @@ const globalStore = globalThis as typeof globalThis & { __devhubExecRegistry?: {
 const state: NonNullable<typeof globalStore.__devhubExecRegistry> = globalStore.__devhubExecRegistry ??= { inFlight: new Map(), slowCalls: [], nextId: 1 };
 const { inFlight, slowCalls } = state;
 const notices = globalStore.__devhubExecNotices ??= new Map();
+const recentStore = globalThis as typeof globalThis & { __devhubRecentExecCalls?: CompletedCall[]; __devhubExecRefresh?: ReturnType<typeof setTimeout> };
+const recentCalls = recentStore.__devhubRecentExecCalls ??= [];
+
+function scheduleExecRefresh(): void {
+  if (recentStore.__devhubExecRefresh) return;
+  recentStore.__devhubExecRefresh = setTimeout(() => {
+    recentStore.__devhubExecRefresh = undefined;
+    emitCoreEvent("exec");
+  }, IN_FLIGHT_NOTICE_DELAY_MS);
+  recentStore.__devhubExecRefresh.unref?.();
+}
 
 /**
  * Anything token-shaped never reaches the diagnostic surface. Args come from
@@ -67,7 +81,10 @@ const SECRET_ARG = /^(gh[pousr]_|github_pat_|xox[baprs]-|sk-|ey[A-Za-z0-9_-]{10,
 const DB_URI = /^(postgres(?:ql)?|mongodb(?:\+srv)?|mysql|mariadb|redis|rediss):\/\/(?:[^@/]*@)?([^/?#]*)/i;
 
 export function redactArgs(args: readonly string[]): string[] {
+  let secretValue = false;
   return args.map((arg) => {
+    if (secretValue) { secretValue = false; return "‹redacted›"; }
+    if (/^--[a-z-]*(?:token|password|secret|key)$/i.test(arg)) { secretValue = true; return arg; }
     if (SECRET_ARG.test(arg)) return "‹redacted›";
     const uri = arg.match(DB_URI);
     if (uri) return `${uri[1]}://‹redacted›@${uri[2]}/…`;
@@ -115,20 +132,28 @@ export function endExternalCall(id: number, outcome: { ok: boolean; timedOut: bo
   notices.delete(id);
   const durationMs = Date.now() - call.startedAt;
   // Service lifetime is not command latency. Their owner reports health separately.
-  const recorded = outcome.timedOut || (!call.managedService && durationMs >= SLOW_CALL_THRESHOLD_MS);
+  const completed: CompletedCall = {
+    id: call.id,
+    command: call.command,
+    cwd: call.cwd,
+    label: call.label,
+    startedAt: call.startedAt,
+    durationMs,
+    ok: outcome.ok,
+    timedOut: outcome.timedOut,
+    finishedAt: Date.now(),
+  };
+  const recorded = outcome.timedOut || (!call.managedService && (!outcome.ok || durationMs >= SLOW_CALL_THRESHOLD_MS));
+  if (!call.managedService || outcome.timedOut) {
+    recentCalls.unshift(completed);
+    if (recentCalls.length > RECENT_CALL_CAPACITY) recentCalls.length = RECENT_CALL_CAPACITY;
+    scheduleExecRefresh();
+  }
   if (recorded) {
-    slowCalls.unshift({
-      command: call.command,
-      cwd: call.cwd,
-      label: call.label,
-      durationMs,
-      ok: outcome.ok,
-      timedOut: outcome.timedOut,
-      finishedAt: Date.now(),
-    });
+    slowCalls.unshift(completed);
     if (slowCalls.length > SLOW_CALL_CAPACITY) slowCalls.length = SLOW_CALL_CAPACITY;
   }
-  if (notice?.announced || recorded) emitCoreEvent("exec");
+  if (notice?.announced || recorded) scheduleExecRefresh();
 }
 
 /** Oldest first — a wedged call is the one that has been running longest. */
@@ -141,11 +166,18 @@ export function listSlowCalls(limit = 20): CompletedCall[] {
   return [...slowCalls].sort((a, b) => b.durationMs - a.durationMs).slice(0, limit);
 }
 
+export function listRecentCalls(limit = RECENT_CALL_CAPACITY): CompletedCall[] {
+  return recentCalls.slice(0, limit);
+}
+
 /** Tests only. */
 export function resetExecRegistry(): void {
   for (const notice of notices.values()) clearTimeout(notice.timer);
   notices.clear();
   inFlight.clear();
   slowCalls.length = 0;
+  recentCalls.length = 0;
+  clearTimeout(recentStore.__devhubExecRefresh);
+  recentStore.__devhubExecRefresh = undefined;
   state.nextId = 1;
 }

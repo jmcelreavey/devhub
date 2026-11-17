@@ -5,9 +5,10 @@ const TASK_MENU_SECTIONS = [
   { id: "task", label: "Task", items: ["complete", "complete-merged", "reopen", "reopen-feedback", "follow-up", "reactivate", "edit", "add-note", "note", "open", "timer", "upstart"] },
   { id: "agent", label: "Agent", items: ["chat-agent", "plan-agent", "mark-ready", "implement-agent", "start-auto", "start-auto-without-review", "start-auto-tiers", "resume-agent", "auto-mode", "mark-draft"] },
   { id: "recovery", label: "Recovery", items: ["failure-retry", "failure-guidance", "failure-logs", "failure-clear"] },
-  { id: "review", label: "Review", items: ["workflow", "copy-plan", "storyboard", "copy-slack", "dismiss-attention"] },
+  { id: "review", label: "Review", items: ["workflow", "copy-plan", "storyboard", "open-pr", "open-checks", "copy-slack", "dismiss-attention"] },
   { id: "jira", label: "Jira", items: ["open-jira", "generate-jira", "jira", "update-jira-status"] },
-  { id: "danger", items: ["abandon-closed", "abandon", "delete"] },
+  // Everything destructive sits together at the bottom, including the board's discard.
+  { id: "danger", items: ["reset-discard", "abandon-closed", "abandon", "delete"] },
 ];
 
 export function groupTaskMenu(groups: ContextMenuGroup[]): ContextMenuGroup[] {

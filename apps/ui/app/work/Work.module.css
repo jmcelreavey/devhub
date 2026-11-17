@@ -1,14 +1,59 @@
+/* Title, tabs, the board's status and the overflow menu on one row; the rule under it is the tab line. */
+.header {
+  container: workheader / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 24px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.title {
+  margin: 0;
+  padding: 8px 0 10px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
 .tabs {
   display: flex;
   gap: 24px;
-  margin-bottom: 24px;
-  border-bottom: 1px solid var(--border-muted);
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
 }
 
-.tabHint {
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+  padding: 6px 0;
+}
+
+.headerSlot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.headerSlot[hidden] {
   display: none;
+}
+
+/* The board's status stays on one line while the header has room for it. */
+.headerSlot > div {
+  flex-wrap: nowrap;
+  margin-left: 0;
+}
+
+.headerRight :global(.btn) {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
 .tab {
@@ -36,8 +81,17 @@
 }
 
 .count {
-  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--warning);
   font-size: 11px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -45,6 +99,26 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.reviewGroup {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.reviewGroup .prHead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 4px;
+}
+
+.prHead > p,
+.prLinks {
+  grid-column: 1 / -1;
+}
+
+.prLinks {
+  margin: 0;
+  min-width: 0;
 }
 
 .queueHeader {
@@ -80,20 +154,93 @@
   max-width: none;
 }
 
-@media (max-width: 600px) {
+/* The header's own width picks the layout, because a docked panel narrows it before the viewport does.
+   Short of room for one row, the tabs drop to their own line so they still sit on the rule. */
+@container workheader (max-width: 820px) {
   .tabs {
-    margin-bottom: 4px;
-  }
-
-  .tab {
-    padding: 10px 0;
-  }
-
-  .tabHint {
-    display: block;
-    margin: 0 0 20px;
-    color: var(--text-muted);
-    font-size: 11px;
-    text-align: right;
+    order: 3;
+    flex-basis: 100%;
   }
 }
+
+/* A phone: the status no longer fits beside the title either, so it goes under the tabs, where the board's toolbar starts. */
+@container workheader (max-width: 560px) {
+  .header {
+    border-bottom: 0;
+  }
+
+  .headerRight {
+    display: contents;
+  }
+
+  .reports {
+    order: 2;
+    margin-left: auto;
+    align-self: center;
+  }
+
+  .tabs {
+    border-bottom: 1px solid var(--border-muted);
+  }
+
+  .headerSlot {
+    order: 4;
+    flex-basis: 100%;
+    padding-top: 12px;
+  }
+
+  .headerSlot > div {
+    flex-wrap: wrap;
+  }
+}
+
+.boardSkeleton {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.boardSkeletonCol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .boardSkeleton {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .boardSkeleton {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.headerActions { display: flex; align-items: center; gap: 8px; }
+.reports { position: relative; }
+.reports summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+.reports summary::-webkit-details-marker { display: none; }
+.reportsMenu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 11rem;
+  display: grid;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-menu, 0 8px 24px rgba(0,0,0,.24));
+}
+.reportsMenu a {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+  text-decoration: none;
+}
+.reportsMenu a:hover, .reportsMenu a:focus-visible { background: var(--bg-muted); }

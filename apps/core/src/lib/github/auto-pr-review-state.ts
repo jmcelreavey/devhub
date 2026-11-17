@@ -32,6 +32,7 @@ export interface AutoPrReviewRecord {
   attempts?: number;
   /** Unique receipt the agent must include in the saved note. */
   artifactToken?: string;
+  manual?: boolean;
 }
 
 /**
@@ -63,14 +64,12 @@ interface AutoPrReviewFile {
   reviews: Record<string, AutoPrReviewRecord>;
 }
 
-const EMPTY: AutoPrReviewFile = { version: 1, reviews: {} };
-
 function filePath(): string {
   return path.join(checkoutStateDir() ?? profileStateDir(), "auto-pr-reviews.json");
 }
 
 function readAll(): Record<string, AutoPrReviewRecord> {
-  return safeReadJSON<AutoPrReviewFile>(filePath(), EMPTY).reviews ?? {};
+  return safeReadJSON<AutoPrReviewFile>(filePath(), { version: 1, reviews: {} }).reviews ?? {};
 }
 
 /**
@@ -98,7 +97,7 @@ export function listAutoPrReviewRecords(): AutoPrReviewRecord[] {
 export async function recordAutoPrReviewStart(
   row: Pick<
     AutoPrReviewRecord,
-    "url" | "updatedAt" | "headSha" | "repo" | "number" | "title" | "runId" | "sessionId" | "notePath" | "workProfile" | "artifactToken"
+    "url" | "updatedAt" | "headSha" | "repo" | "number" | "title" | "runId" | "sessionId" | "notePath" | "workProfile" | "artifactToken" | "manual"
   >,
 ): Promise<void> {
   await updateAll((reviews) => {
@@ -118,6 +117,7 @@ export async function recordAutoPrReviewStart(
       ...(row.notePath ? { notePath: row.notePath } : {}),
       attempts,
       ...(row.artifactToken ? { artifactToken: row.artifactToken } : {}),
+      ...(row.manual || prev?.manual ? { manual: true } : {}),
     };
     return true;
   });
@@ -134,7 +134,7 @@ export async function pruneStaleAutoPrReviews(
   await updateAll((reviews) => {
     let dirty = false;
     for (const url of Object.keys(reviews)) {
-      if (!liveUrls.has(url)) {
+      if (!reviews[url]?.manual && !liveUrls.has(url)) {
         delete reviews[url];
         dirty = true;
       }

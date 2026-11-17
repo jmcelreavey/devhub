@@ -11,6 +11,7 @@ import fs from "node:fs";
 import { ContentConflictError, type ContentStorage } from "../../../../packages/shared/storage/content.ts";
 import { createFileContentStorage } from "../../../../packages/shared/storage/file-content.ts";
 import path from "node:path";
+import { existingNoteFilePath, isNoteFile, parseNoteFile } from "../../../../packages/shared/vault/note-codec.ts";
 import { readTaskNoteWithMigration } from "../../../../packages/shared/task-note/sections.ts";
 import { TaskNoteNotFoundError, describeTaskNote } from "../../../../packages/shared/task-note/update.ts";
 import { agentCallerFromEnv } from "../../../../packages/shared/task-note/agent-updates.ts";
@@ -117,10 +118,10 @@ export interface NotePills {
 
 /** Same destinations as the GUI pills (TaskNoteVisual). */
 export function readNotePills(notesDir: string, notePath: string): NotePills | null {
-  const rel = notePath.replace(/\.json$/, "");
-  const file = path.join(notesDir, `${rel}.json`);
+  const rel = notePath.replace(/\.(?:json|md)$/, "");
+  const file = path.join(notesDir, existingNoteFilePath(notesDir, rel));
   if (!path.resolve(file).startsWith(path.resolve(notesDir) + path.sep) || !fs.existsSync(file)) return null;
-  const view = readTaskNoteWithMigration(JSON.parse(fs.readFileSync(file, "utf8")) as unknown[]);
+  const view = readTaskNoteWithMigration(parseNoteFile(fs.readFileSync(file, "utf8"), file) as unknown[]);
   const meta = view.meta ?? {};
   const titleTags = [...(view.title ?? "").matchAll(/#([\w-]+)/g)].map((m) => m[1]);
   const tags = [...new Set([...(meta.tags ?? []), ...titleTags])];
@@ -128,8 +129,8 @@ export function readNotePills(notesDir: string, notePath: string): NotePills | n
     notePath: rel,
     title: view.title,
     ...(meta.status ? { status: meta.status, statusHref: `/notes/${rel}` } : {}),
-    tags: tags.map((tag) => ({ tag, href: `/work?tab=tasks&tag=${encodeURIComponent(tag)}` })),
-    links: (meta.links ?? []).map((link) => ({ kind: link.kind, label: link.label, href: link.href ?? `/work?tab=tasks&q=${encodeURIComponent(link.id || link.label)}` })),
+    tags: tags.map((tag) => ({ tag, href: `/work?tag=${encodeURIComponent(tag)}` })),
+    links: (meta.links ?? []).map((link) => ({ kind: link.kind, label: link.label, href: link.href ?? `/work?q=${encodeURIComponent(link.id || link.label)}` })),
     models: (meta.models ?? []).map((model) => ({ model, href: "/storyboard?settings=model-tiers" })),
   };
 }
@@ -140,7 +141,7 @@ export function notesByTag(notesDir: string, rawTag: string): Array<{ notePath: 
   if (!fs.existsSync(dir)) return [];
   const out: Array<{ notePath: string; title: string; status?: string; mtime: number }> = [];
   for (const name of fs.readdirSync(dir)) {
-    if (!name.endsWith(".json")) continue;
+    if (!isNoteFile(name)) continue;
     try {
       const pills = readNotePills(notesDir, `task-notes/${name}`);
       if (pills?.tags.some((t) => t.tag.toLowerCase() === tag)) {

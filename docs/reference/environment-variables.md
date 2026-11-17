@@ -1,6 +1,6 @@
 ---
 title: Environment variables
-description: "Every variable DevHub reads: paths, ports, integrations and secrets."
+description: "Common configuration for paths, ports, integrations and secrets."
 order: 2
 icon: KeyRound
 tags: [reference]
@@ -30,7 +30,6 @@ Most values live in the dashboard's local environment file and can be edited fro
 | `UPSTARTS_DIR`                 | Optional override for per-repo Upstart scripts (default: `REPO_ROOT/upstarts`)                                                                                                                                                                                                                                                                                                        |
 | `REPO_ROOT`                    | DevHub repository root                                                                                                                                                                                                                                                                                                                                                                |
 | `DEVHUB_REPOS_DIR`             | Directory scanned for sibling git repos on **Repos** (default: parent of `REPO_ROOT`, or the code folder chosen in `/setup`). Saved via `POST /api/setup/save` as `reposDir`.                                                                                                                                                                                                          |
-| `NEXT_PUBLIC_REPO_ROOT`        | Browser-visible checkout path for terminal handoffs and Upstart script paths. Set to the same path as `REPO_ROOT` in `apps/ui/.env.local`; postinstall doesn't populate it. Paseo review runs get their notes location from the server-side MCP config.                                                                                     |
 | `PORT` | Dashboard port. Unsupervised checkout dev defaults to `1437` (including WSL); shell-supervised and installed/start use `1337`. Explicit settings win. |
 | `DEVHUB_MCP_HTTP_PORT` | Port for the HTTP MCP entry: `1440` for unsupervised checkout dev, `1340` otherwise. |
 | `DEVHUB_MCP_HTTP_HOST`          | Bind address for the HTTP MCP entry (default `127.0.0.1`)                                                                                                                                                                                                                                                                                                                             |
@@ -105,7 +104,7 @@ See [Sharing notes and docs](../guides/sharing.md) for gist vs one-time behaviou
 
 ## Notes and Repo Learning AI (Optional)
 
-These variables configure the HTTP AI provider in `apps/ui/lib/ai/provider.ts`. BlockNote's in-editor AI uses it directly. Repo Learning can instead use a local CLI selected under **Setup → AI Provider**.
+These variables configure the HTTP AI provider in `apps/core/src/lib/ai/provider.ts`. BlockNote's in-editor AI uses it directly. Repo Learning can instead use a local CLI selected under **Setup → AI Provider**.
 
 Set `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` in `apps/ui/.env.local` for HTTP mode. OpenAI endpoints use the OpenAI SDK adapter; other endpoints use the OpenAI-compatible adapter.
 
@@ -182,12 +181,11 @@ See [Terminal and agent CLI](../guides/terminal-and-agent-cli.md). Coding chats 
 | `DEVHUB_TERMINAL_LOG_DIR`               | `<tmpdir>/devhub-terminal-logs` | Per-session PTY output logs for **Copy all output** (`GET /api/terminal/log`)                                                                                                  |
 | `DEVHUB_TERMINAL_PASTE_DIR`             | `<tmpdir>/devhub-terminal-paste` | Where images pasted or dropped into the dock are written; the absolute path is typed at the prompt. |
 | `DEVHUB_TERMINAL_SHELL_INTEGRATION`     | on                              | Set `0` to stop injecting OSC 133 prompt marks into zsh. Block cards need them. |
-| `DEVHUB_AGENT_CLI`                      | `cursor`                        | Default agent for DevHub launches (auto-review, schedules, `agent_dispatch`) until one is picked on Agents → Connection: a Paseo provider id such as `cursor`, `claude`, `codex` (`chatgpt` works as an alias) or `opencode`. Prefer `DEVHUB_AI_PROVIDER`. Saving a provider from `/setup` writes both. |
-| `DEVHUB_AI_PROVIDER`                    | unset (auto)                    | Provider for in-app generation: `cursor-cli`, `chatgpt-cli`, `antigravity-cli`, `opencode`, or `api`. Unset = first available in that order, then `AI_API_KEY`. Configure from `/setup` → AI Provider. |
-| `DEVHUB_AI_MAX_CONCURRENT`              | `3`                             | Process-wide cap on concurrent agent CLI / `generateAiText` runs. Extra jobs queue; wait time is **not** counted against a job's timeout. Set `1` on a small machine. |
-| `DEVHUB_AGENT_OPENCODE_MODEL`           | —                               | Optional `provider/model` override for OpenCode runs; blank uses the `model` in `opencode.json`                                                                        |
-| `DEVHUB_AGENT_CURSOR_MODEL`             | `cursor-grok-4.5-high`          | CLI model id when Cursor is the one-shot provider. Paseo launches map it to Cursor's ACP form (e.g. `grok-4.6[effort=high,fast=true]`) and use `grok-4.6[effort=high]` when unset. |
-| `DEVHUB_AGENT_ANTIGRAVITY_MODEL`        | —                               | Optional `agy --model` override when Antigravity CLI is selected                                                                                                                |
+| `DEVHUB_AGENT_CLI` | `cursor` | Fallback Paseo provider until a default is saved under Agents → Connection. `chatgpt` is an alias for `codex`. |
+| `DEVHUB_AI_PROVIDER` | `paseo` | In-app generation follows the shared Paseo default. Set `api` to use the HTTP settings instead. Configure under Setup → AI Provider. Legacy global CLI choices resolve to Paseo. |
+| `DEVHUB_AI_MAX_CONCURRENT` | `3` | Process-wide cap on concurrent text-generation jobs. Extra jobs queue; queue time is outside the job timeout. |
+| `DEVHUB_AGENT_OPENCODE_MODEL` | Local OpenCode config | Fallback model when an OpenCode launch has no selected model. |
+| `DEVHUB_AGENT_CURSOR_MODEL` | Provider default | Fallback Cursor model ID when no model is selected. Prefer saving the model under Agents → Connection. |
 | `DEVHUB_OPENCODE_BINARY`                | —                               | Override path to the `opencode` binary                                                                                                                                         |
 | `DEVHUB_SIGN_IDENTITY`                  | —                               | Code-signing identity for the desktop scripts. Overrides the local certificate; set this to an Apple Developer ID when you have one. See [macOS permissions](../guides/macos-permissions.md). |
 
@@ -219,7 +217,9 @@ Poller defaults until the first save from `/prs`; after that `notes/.config/auto
 
 ## DevHub MCP: Agents, Toolsets, History
 
-The DevHub MCP's `agent_*` tools hand work to the managed **Paseo** daemon (Agents). Each dispatch creates a conversation with **YOLO** permissions and the defaults in [Agents (Paseo)](../guides/paseo-agents.md) (Cursor + Grok unless overridden). No terminal tab opens. Providers include Claude Code, Codex, OpenCode and ACP agents such as Cursor and Copilot. Availability comes from the connected daemon. DevHub injects its MCP server at dispatch; harnesses load the user's remaining MCP configuration.
+The DevHub MCP's `agent_*` tools dispatch work to the managed **Paseo** daemon. Runs use the provider and model selected under **Agents → Connection**, unless the caller supplies an override. No terminal tab opens. Provider availability comes from the connected daemon; see [Agents (Paseo)](../guides/paseo-agents.md).
+
+For the installed app, set these limits in `~/Library/Application Support/DevHub/config/.env.local` (or the file selected by `DEVHUB_ENV_FILE`), then restart DevHub. Checkout runs read `apps/ui/.env.local`. Nesting depth is separate from simultaneous capacity: `DEVHUB_AGENT_MAX_RUNS` and the batch's concurrency setting control how many workers can run at once.
 
 | Variable                      | Default                                 | Purpose                                                                                                                                                           |
 | ----------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -229,7 +229,7 @@ The DevHub MCP's `agent_*` tools hand work to the managed **Paseo** daemon (Agen
 | `DEVHUB_AGENT_MAX_COST_USD`   | `25`                                    | Refuse **new** dispatches once finished runs today have recorded this much USD. `0` disables. Mid-run cost is not enforced. |
 | `DEVHUB_AGENT_MAX_TURNS`      | `200`                                   | Default turn cap for leftover CLI runners. Paseo dispatch **rejects** `maxTurns` (`400`) — use the assistant's own controls. `0` disables. |
 | `DEVHUB_AGENT_MAX_SECONDS`    | `1800`                                  | Wall-clock kill for leftover CLI runners. Paseo agents are not killed by this cap. `0` disables. |
-| `DEVHUB_AGENT_MAX_DEPTH`      | `1`                                     | How deep dispatch may nest. `1` means an agent that was itself dispatched cannot dispatch another. The implement flow's assigned reviewer (`tasks_implement_review`) may start one level deeper; nothing can start under it. |
+| `DEVHUB_AGENT_MAX_DEPTH`      | `2`                                     | Delegation nesting limit. A dispatched coordinator can start a specialist; that specialist cannot dispatch another regular agent. The assigned reviewer (`tasks_implement_review`) retains its separate guard against review-on-review calls. Set `1` to prevent ordinary delegation from dispatched agents. |
 | `DEVHUB_AGENT_DEFAULT_WORKTREE` | `1`                                   | Isolated git worktree on dispatch unless the caller sets `worktree: false`. `0` restores editing `cwd` by default. |
 | `DEVHUB_AGENT_ALLOWED_ROOTS`  | `$HOME`                                 | Colon-separated directories a dispatch `cwd` must sit under (`~` allowed). Unset keeps the historical home-wide rule. |
 | `DEVHUB_AGENT_TRUST_ALL`      | unset                                   | Leftover CLI dock-consent bypass. Paseo dispatch does not show a first-run dock chip. |
@@ -259,7 +259,7 @@ DevHub's agent work runs in [Paseo](../guides/paseo-agents.md). The defaults sui
 
 ## 1Password Fallback (Optional)
 
-Used by `apps/ui/scripts/op-secrets.ts` at dev/start to fill missing secrets into `apps/ui/.env.local`.
+Used by `apps/core/src/scripts/op-secrets.ts` at dev/start to fill missing secrets into `apps/ui/.env.local`.
 
 | Variable               | Default  | Purpose                                                                                                                                                                                                                     |
 | ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -295,7 +295,7 @@ Optional overrides for install, verify, and emergency pushes. These are not need
 
 | Variable                     | Default | Purpose                                                                                                                                                                                                                                                                                                                     |
 | ---------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEVHUB_SKIP_POSTINSTALL`    | —       | Set to any truthy value to skip `apps/ui/scripts/postinstall.ts` (also skipped when `CI` is set). Postinstall bootstraps `.env.local`, notes archive dirs, and git hooks — use `bash scripts/install.sh` for the full bootstrap when postinstall is disabled. |
+| `DEVHUB_SKIP_POSTINSTALL`    | —       | Set to any truthy value to skip `apps/core/src/scripts/postinstall.ts` (also skipped when `CI` is set). Postinstall bootstraps `.env.local`, notes archive dirs, and git hooks — use `bash scripts/install.sh` for the full bootstrap when postinstall is disabled. |
 | `DEVHUB_SKIP_VERIFY`         | `0`     | Set to `1` to bypass all pre-push checks, including the leak scan. Emergency only — fix and re-run the checks before merging. |
 | `DEVHUB_PREPUSH`             | —       | Content sync sets this to `content` to skip checks other than the leak scan when every pushed commit touches only the content folders (same list as `CONTENT_SYNC_PATHS`). |
 | `DEVHUB_DIST_DIR` | — | Overrides the Vite build output directory; the default is `apps/ui/dist`. |

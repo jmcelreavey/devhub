@@ -1,0 +1,3 @@
+The vercel-react-native-skills skill is copied from
+https://github.com/vercel-labs/agent-skills (MIT License, as stated in that
+repository's README). Upstream did not ship a separate LICENSE file at the pin below.

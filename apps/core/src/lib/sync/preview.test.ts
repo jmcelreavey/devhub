@@ -1,15 +1,16 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildSyncPreview } from "./preview";
-import { SKILL_SYNC_EXCLUDE_TOOLS_ENV } from "./skills";
+import { SKILL_SYNC_EXCLUDE_TOOLS_ENV, verifySync } from "./skills";
 
 describe("buildSyncPreview", () => {
   const prevHome = process.env.HOME;
   const prevExcludedTools = process.env[SKILL_SYNC_EXCLUDE_TOOLS_ENV];
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevExcludedTools === undefined) delete process.env[SKILL_SYNC_EXCLUDE_TOOLS_ENV];
@@ -58,6 +59,25 @@ describe("buildSyncPreview", () => {
     const codex = preview.targets.find((targetPreview) => targetPreview.tool === "codex");
 
     expect(codex?.prunes).toEqual(["old"]);
+  });
+
+  it("does not keep reporting deliberately parked defaults as missing", async () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-preview-defaults-"));
+    process.env.HOME = repo;
+    vi.stubEnv("AI_TOOLS_SYNC", "0");
+    try {
+      fs.mkdirSync(path.join(repo, "skills/shared/project-graveyard"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "skills/shared/project-graveyard/SKILL.md"), "parked\n");
+      const target = path.join(repo, ".codex/skills/project-graveyard");
+      fs.mkdirSync(target, { recursive: true });
+      fs.writeFileSync(path.join(target, "SKILL.md"), "Keep this excluded skill\n");
+      const preview = buildSyncPreview({ kind: "skill", repoRoot: repo, prune: true });
+      expect(preview.targets.flatMap(target => target.writes)).toEqual([]);
+      expect(preview.targets.flatMap(target => target.prunes)).toEqual([]);
+      expect((await verifySync({ repoRoot: repo, emit: () => {} })).missing).toEqual([]);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("omits configured skill-sync targets", () => {

@@ -4,6 +4,7 @@ import { AgentLaunchForm } from "@/components/agents/AgentLaunchSheet";
 import { TASK_AGENT_RUNS_KEY } from "@/lib/tasks/use-task-agent-runs";
 import { useEffect,useRef,useState,type ReactNode } from "react";
 import { mutate } from "swr";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 export type SkillAgentLaunchTarget = string;
 export type AgentStage = "plan" | "implement" | "create-pr";
@@ -29,7 +30,7 @@ export function SkillAgentDialog(props: Props) {
 }
 
 function TaskLaunch(props: Props) {
-  const [requestId] = useState(() => crypto.randomUUID());
+  const [requestId] = useState(() => randomUUID());
   const active = useRef(true);
   useEffect(() => {
     active.current = true;
@@ -44,7 +45,7 @@ function TaskLaunch(props: Props) {
       kind: props.kind,
       stage: props.parentRunId ? "resume" : props.stage ?? (props.kind ? undefined : "implement"),
       parentRunId: props.parentRunId, resumeSessionId: props.resumeSessionId,
-      worktree: props.worktree ?? (!props.parentRunId && props.stage !== "plan"),
+      worktree: props.worktree ?? false,
     }}
     current={() => active.current}
     close={close}

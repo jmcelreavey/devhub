@@ -167,7 +167,7 @@ Agents can share through the dashboard-backed MCP tools (dashboard must be runni
 | `share_one_time` | Burn-after-reading link; passphrase returned once in the tool result |
 | `share_revoke` | `id` for one-time, or `vault`+`path` for a live gist |
 
-`share_one_time` puts the link and password in the same response — deliver them on separate channels. Full inventory and workflows: [MCP Server](../architecture/mcp-server.md#share-a-note-or-doc-from-an-agent).
+`share_one_time` puts the link and password in the same response — deliver them on separate channels. Use the [MCP tool lookup](../architecture/mcp-server.md#look-up-the-current-tools) for current arguments.
 
 ## Related Docs
 

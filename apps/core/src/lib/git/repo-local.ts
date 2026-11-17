@@ -27,6 +27,8 @@ interface GitRepoRunOptions {
   onStderr?: (chunk: Buffer) => void;
   /** Kill the child (and its process group) when the client goes away. */
   signal?: AbortSignal;
+  /** Stdin for the command, e.g. a NUL-separated pathspec list. */
+  input?: string;
 }
 
 /**
@@ -122,6 +124,7 @@ export async function runGitRepoAsync(
       label: `git:${args[0] ?? "?"}`,
       onStderr: opts?.onStderr,
       signal: opts?.signal,
+      input: opts?.input,
     });
     return { stdout, stderr, status: 0 };
   } catch (err: unknown) {

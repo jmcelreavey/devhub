@@ -19,6 +19,7 @@ type NavItem,
 } from "../../../../packages/shared/ui-lib/navigation/nav";
 import { usePluginNav } from "@/lib/hooks/use-plugin-nav";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
+import { SeasonalOrnaments } from "@/components/themes/SeasonalAmbiance";
 import { ChevronLeft,ChevronRight } from "lucide-react";
 import Link from "@/lib/navigation";
 import { usePathname, useSearchParams } from "@/lib/navigation";
@@ -38,7 +39,7 @@ export function CollapsibleSidebar() {
   const setup = useSetupStatus();
 
   const mounted = useClientMounted();
-  const { counts, unseen, calendarRemaining, gitAttention } = useNavBadges();
+  const { counts, unseen, calendarRemaining } = useNavBadges();
   const navCounts = mounted ? counts : undefined;
   const navCalendarRemaining = mounted ? calendarRemaining : 0;
 
@@ -104,7 +105,6 @@ export function CollapsibleSidebar() {
             counts={navCounts}
             unseen={unseen}
             calendarRemaining={navCalendarRemaining}
-            gitAttention={mounted ? gitAttention : 0}
           />
         ))}
         {!collapsed && pluginNav.isLoading && <div className="px-4"><SkeletonRows count={1} height={24} /></div>}
@@ -124,6 +124,7 @@ export function CollapsibleSidebar() {
         )}
       </nav>
 
+      <SeasonalOrnaments hidden={collapsed} />
       <WhatsNewPill compact={collapsed} />
 
       {/* Footer - collapse toggle. Appearance lives in the top bar. */}
@@ -153,7 +154,6 @@ function NavSection({
   counts,
   unseen,
   calendarRemaining,
-  gitAttention,
 }: {
   label: string;
   items: NavItem[];
@@ -162,7 +162,6 @@ function NavSection({
   counts: NavBadges["counts"];
   unseen: NavBadges["unseen"];
   calendarRemaining: number;
-  gitAttention: number;
 }) {
   if (items.length === 0) return null;
   return (
@@ -173,7 +172,7 @@ function NavSection({
         </div>
       )}
       {items.map((item) => {
-        const count = countForItem(item.icon, counts, { calendarRemaining, gitAttention });
+        const count = countForItem(item.icon, counts, { calendarRemaining });
         const hasUnseen = unseenForItem(item.icon, unseen);
         const link = (
           <NavLink

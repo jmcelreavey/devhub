@@ -15,30 +15,30 @@
     "./http/*": "./src/http/*.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.20.1",
-    "@types/pg": "^8.20.0",
-    "@types/ws": "^8.18.1",
-    "playwright": "^1.58.2",
-    "typescript": "^5",
-    "vitest": "^4.1.5"
+    "@types/node": "^22.20.5",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.65.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^3.0.104",
-    "@ai-sdk/openai-compatible": "^2.0.47",
-    "@ai-sdk/provider": "^3.0.0",
-    "@blocknote/xl-ai": "^0.50.0",
+    "@ai-sdk/openai": "^3.0.142",
+    "@ai-sdk/openai-compatible": "^2.0.93",
+    "@ai-sdk/provider": "^3.0.19",
+    "@blocknote/xl-ai": "^0.57.0",
     "@devhub/qa": "0.1.5",
     "@devhub/shared-actions": "file:../../packages/shared",
-    "@getpaseo/client": "0.10.1",
-    "adm-zip": "0.6.0",
-    "ai": "^6.0.190",
-    "cron-parser": "^5.5.0",
-    "googleapis": "^171.4.0",
-    "mongodb": "^6.21.0",
-    "node-pty": "^1.2.0-beta.12",
-    "pg": "^8.21.0",
-    "tsx": "^4.22.3",
-    "ws": "^8.21.0",
-    "zod": "4.4.3"
+    "@getpaseo/client": "0.15.4",
+    "adm-zip": "0.6.1",
+    "ai": "^6.0.331",
+    "cron-parser": "^5.10.5",
+    "googleapis": "^190.0.0",
+    "mongodb": "^7.9.0",
+    "node-pty": "^1.2.0-beta.18",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "ws": "^8.23.0",
+    "zod": "4.6.7"
   }
 }

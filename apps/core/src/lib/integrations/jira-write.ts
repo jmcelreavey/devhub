@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getJiraMeta, invalidateJiraMetaCache, markdownToADF, normalizeTeamValueForWrite } from "../jira/client";
-import { issueTypeForParent } from "../../../../../packages/shared/ui-lib/jira/issue-type";
+import { resolveCreationIssueType } from "../../../../../packages/shared/ui-lib/jira/issue-type";
 import { invalidateJiraTicketsCache } from "../jira/tickets-cache";
 import { invalidateSidebarCountsCache } from "../activity/sidebar-counts-cache";
 import { jiraConnection, jiraRequest, invalidateJiraTransitions } from "./jira-transport";
@@ -43,7 +43,7 @@ async function resolveAssignee(account: string, domain: string, who: string, con
 }
 
 export async function prepareJiraWrite(input: WriteInput, context: IntegrationContext): Promise<PreparedWrite> {
-  if (input.action === "pr.create" || input.action === "pr.update" || input.action === "pr.publish") throw new IntegrationError("unsupported", "Choose a Jira action.");
+  if (input.action === "pr.create" || input.action === "pr.update" || input.action === "pr.publish" || input.action === "pr.merge") throw new IntegrationError("unsupported", "Choose a Jira action.");
   if (input.provider !== "jira") throw new IntegrationError("unsupported", "Choose a Jira action.");
   const domain = jiraConnection(input.account).domain;
   if (input.action === "issue.assign-self") {
@@ -76,7 +76,7 @@ export async function prepareJiraWrite(input: WriteInput, context: IntegrationCo
   const me = await currentUser(input.account, domain, context);
   const actor = me.displayName + " (" + me.accountId + ")";
   const parent = input.parentKey ? z.object({ fields: z.object({ issuetype: z.object({ name: z.string() }), updated: z.string() }) }).parse(await jiraRequest(input.account, "/issue/" + input.parentKey + "?fields=issuetype,updated", context)) : null;
-  const issueType = parent ? issueTypeForParent(parent.fields.issuetype.name) : "Task";
+  const issueType = resolveCreationIssueType({ parentIssueType: parent?.fields.issuetype.name, hasParent: Boolean(input.parentKey), requested: input.issuetypeName, text: `${input.title}\n${input.body}` });
   const fields: Record<string, unknown> = { project: { key: input.projectKey }, issuetype: { name: issueType }, summary: input.title, description: markdownToADF(input.body) };
   if (input.parentKey) fields.parent = { key: input.parentKey };
   if (input.assignToMe) fields.assignee = { accountId: me.accountId };
@@ -94,7 +94,7 @@ export async function prepareJiraWrite(input: WriteInput, context: IntegrationCo
     native: { domain, accountId: me.accountId, parentRevision: parent?.fields.updated ?? null, payload: { fields } } };
 }
 export async function executeJiraWrite(input: WriteInput, prepared: PreparedWrite, context: WriteContext): Promise<WriteReceipt> {
-  if (input.action === "pr.create" || input.action === "pr.update" || input.action === "pr.publish") throw new IntegrationError("unsupported", "Choose a Jira action.");
+  if (input.action === "pr.create" || input.action === "pr.update" || input.action === "pr.publish" || input.action === "pr.merge") throw new IntegrationError("unsupported", "Choose a Jira action.");
   if (input.provider !== "jira" || !context.requestId) throw new IntegrationError("unsupported", "A Jira action is required.");
   try {
     if (input.action === "issue.assign-self" || input.action === "issue.assign") {

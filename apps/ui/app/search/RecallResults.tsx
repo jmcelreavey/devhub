@@ -5,6 +5,7 @@ import Link from "@/lib/navigation";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { EmptyState, FetchError, LoadingLine } from "@/components";
 import type { RecallSourceKind } from "../../../../packages/shared/ui-lib/recall/types";
+import type { SearchDateRange } from "@shared/search-date-range";
 
 interface RecallHit {
   chunk: {
@@ -47,23 +48,28 @@ function relativeDate(ts: number): string {
  * vector+lexical fusion with recency and entity priors — for when you
  * remember the topic, not the phrase.
  */
-export function RecallResults({ query, onOpenRecall }: { query: string; onOpenRecall: () => void }) {
-  const [result, setResult] = useState<(RecallResponse & { query: string }) | null>(null);
-  const [loadingQuery, setLoadingQuery] = useState<string | null>(null);
-  const [requestError, setRequestError] = useState<{ query: string; message: string } | null>(null);
+export function RecallResults({ query, dates = {}, onOpenRecall }: { query: string; dates?: SearchDateRange; onOpenRecall: () => void }) {
+  const { from, to } = dates;
+  const [result, setResult] = useState<(RecallResponse & { requestKey: string }) | null>(null);
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<{ requestKey: string; message: string } | null>(null);
   const runRef = useRef(0);
   const activeQuery = query.trim();
-  const hits = result?.query === activeQuery ? result.hits : null;
-  const corpusSize = result?.query === activeQuery ? result.corpusSize : 0;
-  const error = requestError?.query === activeQuery ? requestError.message : null;
-  const loading = loadingQuery === activeQuery || (activeQuery !== "" && hits === null && !error);
+  const requestKey = JSON.stringify([activeQuery, from, to]);
+  const hits = result?.requestKey === requestKey ? result.hits : null;
+  const corpusSize = result?.requestKey === requestKey ? result.corpusSize : 0;
+  const error = requestError?.requestKey === requestKey ? requestError.message : null;
+  const loading = loadingKey === requestKey || (activeQuery !== "" && hits === null && !error);
 
   const run = useCallback(async (q: string, runId: number) => {
     if (runId !== runRef.current) return;
-    setLoadingQuery(q);
+    const key = JSON.stringify([q, from, to]);
+    setLoadingKey(key);
     setRequestError(null);
     try {
       const params = new URLSearchParams({ q, limit: "20", alpha: "0.55" });
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
       const res = await fetch(`/api/recall?${params}`);
       if (!res.ok) {
         const payload = (await res.json().catch(() => ({}))) as { error?: string };
@@ -71,15 +77,15 @@ export function RecallResults({ query, onOpenRecall }: { query: string; onOpenRe
       }
       const data = (await res.json()) as RecallResponse;
       if (runId !== runRef.current) return;
-      setResult({ query: q, hits: data.hits ?? [], corpusSize: data.corpusSize ?? 0 });
+      setResult({ requestKey: key, hits: data.hits ?? [], corpusSize: data.corpusSize ?? 0 });
     } catch (err) {
       if (runId !== runRef.current) return;
       setResult(null);
-      setRequestError({ query: q, message: err instanceof Error ? err.message : "Recall failed" });
+      setRequestError({ requestKey: key, message: err instanceof Error ? err.message : "Recall failed" });
     } finally {
-      if (runId === runRef.current) setLoadingQuery(null);
+      if (runId === runRef.current) setLoadingKey(null);
     }
-  }, []);
+  }, [from, to]);
 
   useEffect(() => {
     const runId = ++runRef.current;

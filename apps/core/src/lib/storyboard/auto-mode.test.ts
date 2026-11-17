@@ -7,10 +7,12 @@ vi.mock("../paseo/client", () => ({ withPaseo: vi.fn(), openPaseoSession: vi.fn(
 
 import type { AgentRun } from "../agent-runs/store";
 import { execExternal } from "../exec-external";
+import { CLEAN_CHECKOUT_WAIT } from "../agent-runs/task-branch";
 import type { TaskAgentRunStatus } from "../../../../../packages/shared/tasks/agent-runs";
 import type { Task } from "../../../../../packages/shared/tasks/types";
 import type { TaskNoteView } from "../../../../../packages/shared/task-note/sections.ts";
-import { advanceAuto, askBackAuto, newAutoState, rerunVerification, retryAuto, setUiOverride, type AutoDeps } from "./auto-mode";
+import { PluginBusyError } from "../plugins/lock";
+import { advanceAuto, askBackAuto, isCapacityWait, newAutoState, rerunVerification, retryAuto, setUiOverride, type AutoDeps } from "./auto-mode";
 import { autoDeps, setOrchestrationMode, startOrchestration } from "./orchestrator";
 import { summariseOrchestration } from "../../../../../packages/shared/ui-lib/storyboard/orchestration";
 import { interruptedReceipt } from "../qa/interrupted-receipt";
@@ -18,6 +20,7 @@ import { runDir, writeRun } from "../qa/store";
 import { deleteOrchestration, mutateOrchestration, newOrchestration, readOrchestration } from "./orchestration-store";
 import { PREVIEW_OWNERSHIP_REFUSED, type OrchestrationRecord } from "../../../../../packages/shared/ui-lib/storyboard/types";
 import { DEFAULT_MODEL_TIERS } from "../../../../../packages/shared/ui-lib/storyboard/model-tiers-shared";
+import { detectUiChange } from "./ui-detect";
 
 const TASK_ID = "aaaaaaaa-1111-2222-3333-444444444444";
 let root: string;
@@ -34,7 +37,7 @@ interface World {
   noteStatuses: string[];
   heavy: number;
   qaJobs: number;
-  dispatched: Array<{ requestId?: string; action?: string; tier?: string; tierReason?: string; prompt: string }>;
+  dispatched: Array<{ requestId?: string; action?: string; tier?: string; tierReason?: string; prompt: string; resumeSessionId?: string }>;
   failDispatch?: string;
   ui: boolean;
   url: string | null;
@@ -54,7 +57,7 @@ function deps(w: World, patch: Partial<AutoDeps> = {}): AutoDeps {
   return {
     dispatch: vi.fn(async (input) => {
       if (w.failDispatch) throw new Error(w.failDispatch);
-      w.dispatched.push({ requestId: input.requestId, action: input.activity?.action, tier: input.tier, tierReason: input.tierReason, prompt: input.prompt });
+      w.dispatched.push({ requestId: input.requestId, action: input.activity?.action, tier: input.tier, tierReason: input.tierReason, prompt: input.prompt, resumeSessionId: input.resumeSessionId });
       // Same request ID, same run: what makes a lost write safe to replay.
       const existing = input.requestId ? w.byRequest.get(input.requestId) : undefined;
       const id = existing ?? `run-auto${String(++runCounter).padStart(4, "0")}-0000000a`;
@@ -126,7 +129,7 @@ describe("auto mode", () => {
 
   it.each(["plan", "implement", "fix", "draft-pr", "verify"] as const)("does not send effort on legacy %s runs", async (phase) => {
     const state = world({ ui: false });
-    await seed((current) => { current.auto!.phase = phase; if (phase === "plan") current.auto!.attempt = 1; current.tiers = DEFAULT_MODEL_TIERS; });
+    await seed((current) => { current.auto!.phase = phase; if (phase === "plan") current.auto!.attempt = 1; current.tiers = { tiers: { cheap: { provider: "", model: "" }, mid: { provider: "", model: "" }, heavy: { provider: "", model: "" } }, steps: DEFAULT_MODEL_TIERS.steps }; });
     const dependencies = deps(state);
     await advanceAuto(TASK_ID, dependencies, notes);
     expect(dependencies.dispatch).toHaveBeenCalledOnce();
@@ -149,7 +152,7 @@ describe("auto mode", () => {
     const state = world({ ui: false });
     const choice = { provider: "codex", model: "gpt-6-sol", effort: "high" };
     const reviewer = { provider: "claude", model: "opus", effort: "max" };
-    const launchOptions = { instructions: "Keep the CLI stable", worktree: true, stepOverrides: { plan: choice, implement: choice, review: reviewer } };
+    const launchOptions = { outputFormat: "webpage" as const, instructions: "Keep the CLI stable", worktree: true, stepOverrides: { plan: choice, implement: choice, review: reviewer } };
     await seed((current) => { current.launchOptions = launchOptions; current.auto!.phase = phase; current.auto!.attempt = 1; });
     const dependencies = deps(state);
     await advanceAuto(TASK_ID, dependencies, notes);
@@ -158,6 +161,7 @@ describe("auto mode", () => {
     expect(run).toMatchObject(phase === "verify" ? reviewer : choice);
     if (phase !== "verify") expect(run.prompt).toContain("Additional instructions from the user:\nKeep the CLI stable");
     if (phase === "plan" || phase === "implement") expect(run.worktree).toBe(true);
+    expect(run.prompt.includes("/api/tasks/webpage")).toBe(phase !== "verify");
     expect(record().launchOptions).toEqual(launchOptions);
   });
 
@@ -212,11 +216,14 @@ describe("auto mode", () => {
     const dependencies = deps(state, { cleanupWork: vi.fn(async () => undefined) });
 
     await advanceAuto(TASK_ID, dependencies, notes);
-    expect(record().auto).toMatchObject({ phase: "verify", work: { cwd: "/repo/app" }, verify: { qaRunId: expect.any(String) } });
+    expect(record().auto).toMatchObject({ phase: "verify", work: { cwd: "/repo/app" }, verify: { reviewRunId: expect.any(String) } });
     expect(state.dispatched.some((run) => run.action === "create-pr")).toBe(false);
-    expect(dependencies.prepareTaskQa).toHaveBeenCalled();
+    // The reviewer may edit the code, so Jev waits for it.
+    expect(dependencies.prepareTaskQa).not.toHaveBeenCalled();
 
     finishLatest(state);
+    await advanceAuto(TASK_ID, dependencies, notes);
+    expect(dependencies.prepareTaskQa).toHaveBeenCalled();
     finishQa(state, record().auto!.verify!.qaRunId!);
     expect(await advanceAuto(TASK_ID, dependencies, notes)).toEqual([]);
     expect(record().auto!.phase).toBe("ready");
@@ -252,14 +259,14 @@ describe("auto mode", () => {
     expect(w.dispatched.at(-1)!.prompt).toContain("ready for review (not a draft)");
 
     finishLatest(w);
-    const verify = await advanceAuto(TASK_ID, d, notes);
-    expect(verify).toHaveLength(1);
-    expect(record().auto).toMatchObject({ phase: "verify", verify: { reviewRunId: expect.any(String), qaRunId: "qa-2" } });
+    expect(await advanceAuto(TASK_ID, d, notes)).toEqual([]);
+    expect(record().auto).toMatchObject({ phase: "verify", verify: { reviewRunId: expect.any(String) } });
     expect(w.dispatched.at(-1)).toMatchObject({ action: "review" });
+    expect(w.dispatched.at(-1)!.prompt).toContain("push to the same branch so the open PR updates");
 
     finishLatest(w);
-    await advanceAuto(TASK_ID, d, notes);
-    expect(record().auto!.phase).toBe("verify"); // Jev still running
+    expect(await advanceAuto(TASK_ID, d, notes)).toHaveLength(1);
+    expect(record().auto).toMatchObject({ phase: "verify", verify: { reviewDone: true, qaRunId: "qa-2" } }); // Jev still running
     d.cleanupWork = vi.fn(async () => {});
     expect(d.cleanupWork).not.toHaveBeenCalled();
     finishQa(w, "qa-2");
@@ -270,8 +277,141 @@ describe("auto mode", () => {
     expect(d.cleanupWork).toHaveBeenCalledExactlyOnceWith(TASK_ID);
     expect(await advanceAuto(TASK_ID, d, notes)).toEqual([]);
     expect(record()).toMatchObject({ status: "ready-for-review", auto: { phase: "ready" } });
-    expect(w.noteStatuses).toEqual(["in-progress", "in-progress", "draft-pr", "ready-for-review"]);
+    expect(w.noteStatuses).toEqual(["in-progress", "in-progress", "in-progress", "ready-for-review"]);
     expect(d.stopPreview).toHaveBeenCalled();
+  });
+
+  it("completes a direct-push task only after verified work is published", async () => {
+    const w = world({ ui: false });
+    await seed((current) => {
+      current.auto!.pushToMain = true;
+      current.auto!.phase = "verify";
+      current.auto!.work = { cwd: "/repo/app", baseSha: "old-base" };
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: true, qaRunId: "qa-ready" };
+    });
+    finishQa(w, "qa-ready");
+    const publishToDefault = vi.fn(async () => null);
+    const d = deps(w, { publishToDefault });
+
+    await advanceAuto(TASK_ID, d, notes);
+
+    expect(publishToDefault).toHaveBeenCalledOnce();
+    expect(w.noteStatuses.at(-1)).toBe("done");
+    expect(record().auto).toMatchObject({ phase: "ready" });
+    expect(record().auto!.waiting).toBeUndefined();
+    expect(record().lastError).not.toContain("Check the work");
+    await advanceAuto(TASK_ID, d, notes);
+    expect(publishToDefault).toHaveBeenCalledOnce();
+  });
+
+  it("restarts verification after publication rebases the task instead of completing stale work", async () => {
+    const w = world({ ui: false });
+    await seed((current) => {
+      current.auto!.pushToMain = true;
+      current.auto!.phase = "verify";
+      current.auto!.work = { cwd: "/repo/app", baseSha: "old-base" };
+      current.auto!.verify = { reviewRunId: "run-old-review", reviewDone: true, qaRunId: "qa-old" };
+    });
+    finishQa(w, "qa-old");
+    const publishToDefault = vi.fn().mockResolvedValueOnce({ rebasedOnto: "new-base" }).mockResolvedValue(null);
+    const d = deps(w, { publishToDefault });
+
+    await advanceAuto(TASK_ID, d, notes);
+
+    expect(publishToDefault).toHaveBeenCalledOnce();
+    expect(record().auto!.work!.baseSha).toBe("new-base");
+    expect(record().auto!.verify?.reviewRunId).not.toBe("run-old-review");
+    expect(record().auto!.verify?.qaRunId).toBeUndefined();
+    expect(w.dispatched.at(-1)?.action).toBe("review");
+    expect(w.noteStatuses).not.toContain("done");
+    expect(d.stopPreview).toHaveBeenCalled();
+    finishLatest(w);
+    await advanceAuto(TASK_ID, d, notes);
+    expect(publishToDefault).toHaveBeenCalledTimes(2);
+    expect(w.noteStatuses.at(-1)).toBe("done");
+  });
+
+  it("retries completion after a successful push if saving Done fails", async () => {
+    const w = world({ ui: false });
+    await seed((current) => {
+      current.auto!.pushToMain = true;
+      current.auto!.phase = "verify";
+      current.auto!.work = { cwd: "/repo/app", baseSha: "base" };
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: true, qaSkipped: "Not a UI change" };
+    });
+    const publishToDefault = vi.fn(async () => null);
+    const save = vi.fn().mockRejectedValueOnce(new Error("storage unavailable")).mockResolvedValue(undefined);
+    const d = deps(w, { publishToDefault, setNoteStatus: save });
+    await expect(advanceAuto(TASK_ID, d, notes)).rejects.toThrow("storage unavailable");
+    expect(record().auto!.phase).toBe("verify");
+    await advanceAuto(TASK_ID, d, notes);
+    expect(save).toHaveBeenLastCalledWith(task, "2026-10-17", "done");
+    expect(record().auto!.phase).toBe("ready");
+  });
+
+  it.each(["conflicts", "moving branch"])("keeps unpublished work open after %s", async (failure) => {
+    const w = world({ ui: false });
+    await seed((current) => {
+      current.auto!.pushToMain = true;
+      current.auto!.phase = "verify";
+      current.auto!.work = { cwd: "/repo/app", baseSha: "base" };
+      current.auto!.publicationRebases = 2;
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: true, qaSkipped: "Not a UI change" };
+    });
+    const publishToDefault = vi.fn(async () => failure === "conflicts" ? "Conflicts; local work preserved" : { rebasedOnto: "new-base" });
+    const d = deps(w, { publishToDefault });
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().status).toBe("needs-you");
+    expect(w.noteStatuses).not.toContain("done");
+    expect(d.dispatch).not.toHaveBeenCalled();
+    if (failure === "moving branch") {
+      expect(record().auto!.work!.baseSha).toBe("new-base");
+      expect(record().auto!.verify).toEqual({});
+      await retryAuto(TASK_ID, "retry-publication-0001", "http://localhost:1337", notes, () => true);
+      expect(record().auto!.publicationRebases).toBeUndefined();
+    }
+  });
+
+  it("moves the linked Jira ticket to Code Review when a standalone PR is ready", async () => {
+    const w = world();
+    await seed((current) => {
+      current.auto!.createPr = true;
+      current.auto!.phase = "verify";
+      current.auto!.verify = { reviewRunId: "run-review01-0000000a", reviewDone: true, qaRunId: "qa-ready" };
+    });
+    w.runs.set("run-review01-0000000a", "done");
+    finishQa(w, "qa-ready");
+    const transitionJira = vi.fn(async () => undefined);
+    const d = deps(w, {
+      findTask: async () => ({ ...task, jiraKey: "PTF-5509" }),
+      transitionJira,
+      cleanupWork: vi.fn(async () => undefined),
+    });
+    const executes = await advanceAuto(TASK_ID, d, notes);
+    expect(record()).toMatchObject({ status: "ready-for-review", auto: { phase: "ready" } });
+    expect(transitionJira).not.toHaveBeenCalled();
+    await Promise.all(executes.map((fn) => fn()));
+    expect(transitionJira).toHaveBeenCalledExactlyOnceWith("PTF-5509", "publication");
+  });
+
+  it("leaves Jira to the batch publication path", async () => {
+    const w = world();
+    await seed((current) => {
+      current.batchId = "41e2744e-fe2d-42f6-953d-c8716b330585";
+      current.auto!.createPr = true;
+      current.auto!.phase = "verify";
+      current.auto!.verify = { reviewRunId: "run-review01-0000000a", reviewDone: true, qaRunId: "qa-ready" };
+    });
+    w.runs.set("run-review01-0000000a", "done");
+    finishQa(w, "qa-ready");
+    const transitionJira = vi.fn(async () => undefined);
+    const d = deps(w, {
+      findTask: async () => ({ ...task, jiraKey: "PTF-5509" }),
+      transitionJira,
+      finishVerification: async () => "publication",
+    });
+    await advanceAuto(TASK_ID, d, notes);
+    expect(transitionJira).not.toHaveBeenCalled();
   });
 
   it.each(["blocked", "cancelled", "missing receipt", "missing run", "failed without findings", "previously marked done"] as const)("does not pass %s QA and can retry without repeating review", async (outcome) => {
@@ -477,24 +617,48 @@ describe("auto mode", () => {
     expect(dependencies.dispatch).toHaveBeenCalledTimes(1);
   });
 
-  it("loops review/Jev bugs into at most two fix rounds, then waits at the cap; Retry grants one more", async () => {
+  it("stops at Needs you with what the fixing reviewer left, without an implementer fix run; Retry reviews again", async () => {
     const w = world({ url: null });
     await seed((r) => { r.auto!.phase = "verify"; r.auto!.verify = {}; r.auto!.work = { cwd: "/repo/app" }; });
     const d = deps(w);
-    w.bugs = [{ id: "b1", status: "open", title: "Sidebar overlaps the board" }];
-    for (const round of [1, 2]) {
+    await advanceAuto(TASK_ID, d, notes);
+    expect(w.dispatched.at(-1)!.prompt).toContain("fix every must-fix finding yourself");
+    w.bugs = [{ id: "b1", status: "open", title: "Needs a product decision on the sidebar width" }];
+    finishLatest(w); // review: fixed the rest, left one it can't fix
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().auto!.verify).toMatchObject({ reviewDone: true, qaKind: "native", qaRunId: expect.any(String) });
+    expect(w.dispatched.map((run) => run.action)).toEqual(["review", "qa"]);
+    finishLatest(w); // native QA: leftover review bug still needs the user
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record()).toMatchObject({ status: "needs-you", auto: { phase: "verify", round: 0, waiting: { kind: "failure", reason: expect.stringContaining("sidebar width") } } });
+    expect(w.dispatched.map((run) => run.action)).toEqual(["review", "qa"]);
+
+    await retryAuto(TASK_ID, "retry-key-000002", "http://localhost:1337", notes, () => true);
+    w.bugs = [];
+    await advanceAuto(TASK_ID, d, notes);
+    expect(w.dispatched.map((run) => run.action)).toEqual(["review", "qa", "review"]);
+  });
+
+  it("loops Jev bugs into at most two fix rounds, then waits at the cap; Retry grants one more", async () => {
+    const w = world();
+    await seed((r) => { r.auto!.phase = "verify"; r.auto!.verify = {}; r.auto!.work = { cwd: "/repo/app" }; r.auto!.baselineIssue = "not needed"; });
+    const d = deps(w);
+    const reviewThenQa = async () => {
       await advanceAuto(TASK_ID, d, notes);
-      expect(record().auto!.verify).toMatchObject({ qaSkipped: expect.stringContaining("No preview") });
       finishLatest(w); // review
       await advanceAuto(TASK_ID, d, notes);
-      expect(record().auto).toMatchObject({ phase: "fix", round, findings: ["Review: Sidebar overlaps the board"] });
+      finishQa(w, record().auto!.verify!.qaRunId!, 1);
+      await advanceAuto(TASK_ID, d, notes);
+    };
+    for (const round of [1, 2]) {
+      await reviewThenQa();
+      expect(record().auto).toMatchObject({ phase: "fix", round, findings: ["QA: sidebar overlaps the board failed"] });
       expect(w.dispatched.at(-1)!.prompt).toContain(`Fix round ${round} of 2`);
       finishLatest(w); // fix
       await advanceAuto(TASK_ID, d, notes);
       expect(record().auto!.phase).toBe("verify");
     }
-    finishLatest(w); // third review: still a bug
-    await advanceAuto(TASK_ID, d, notes);
+    await reviewThenQa(); // third QA: still a bug
     expect(record()).toMatchObject({ status: "needs-you", auto: { phase: "verify", round: 2, waiting: { kind: "cap" } } });
 
     await retryAuto(TASK_ID, "retry-key-000001", "http://localhost:1337", notes, () => true);
@@ -601,6 +765,64 @@ describe("auto mode", () => {
     expect(record().auto).toMatchObject({ phase: "plan", attempt: 1 });
   });
 
+  // Shipped regression: every answer started a new chat on the heavy tier, as if the run had failed.
+  it("continues the stopped chat on the same tier once its questions are answered", async () => {
+    const w = world({ questions: [{ id: "q1", text: "Which AWS profile?", resolved: false }] });
+    await seed((r) => { r.auto!.phase = "implement"; r.auto!.createPr = true; });
+    const d = deps(w, {
+      runConversation: (runId) => `chat-${runId}`,
+      pickTier: async ({ record: current }) => ({ tier: (current.auto?.tierAttempt ?? current.auto?.attempt ?? 0) > 0 ? "heavy" : "mid", reason: "fixture" }),
+    });
+    await advanceAuto(TASK_ID, d, notes);
+    const asked = finishLatest(w, "paused");
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record()).toMatchObject({ status: "needs-you", auto: { waiting: { kind: "questions" } } });
+    w.questions[0].resolved = true;
+    await advanceAuto(TASK_ID, d, notes);
+    expect(w.dispatched.map((run) => run.tier)).toEqual(["mid", "mid"]);
+    expect(w.dispatched.at(-1)).toMatchObject({ action: "implement", resumeSessionId: `chat-${asked}`, prompt: expect.stringContaining("This continues your earlier run") });
+  });
+
+  // Shipped regression: an implement run ended mid-build with nothing committed, and the PR step failed twice on it.
+  it("sends uncommitted implement work back once before the PR step, then stops at Needs you", async () => {
+    const w = world();
+    await seed((r) => { r.auto!.phase = "implement"; r.auto!.createPr = true; });
+    const d = deps(w, { workChanged: async () => true, uncommittedFiles: async () => ["app/sidebar.tsx"], runConversation: (runId) => `chat-${runId}` });
+    await advanceAuto(TASK_ID, d, notes);
+    const first = finishLatest(w);
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().auto).toMatchObject({ phase: "implement", attempt: 1 });
+    expect(w.dispatched.at(-1)).toMatchObject({ action: "implement", resumeSessionId: `chat-${first}`, prompt: expect.stringContaining("Uncommitted: app/sidebar.tsx") });
+    finishLatest(w);
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record()).toMatchObject({ status: "needs-you", auto: { phase: "implement", waiting: { kind: "failure", reason: expect.stringContaining("asked to commit once already") } } });
+    expect(w.dispatched.map((run) => run.action)).toEqual(["implement", "implement"]);
+  });
+
+  // Shipped regression: Retry on review findings re-reviewed the same code; one task ran nine ten-minute reviews.
+  it("sends unchanged work's review findings to a fix round on Retry, and reviews again only after the code changed", async () => {
+    for (const changedSinceReview of [false, true]) {
+      const w = world({ url: null });
+      let fingerprint = "tree-1";
+      await seed((r) => { r.auto!.phase = "verify"; r.auto!.verify = {}; r.auto!.work = { cwd: "/repo/app" }; });
+      const d = deps(w, { workFingerprint: async () => fingerprint });
+      await advanceAuto(TASK_ID, d, notes);
+      w.bugs = [{ id: "b1", status: "open", title: "Needs a product decision on the sidebar width" }];
+      finishLatest(w); // review
+      await advanceAuto(TASK_ID, d, notes);
+      finishLatest(w); // native QA
+      await advanceAuto(TASK_ID, d, notes);
+      expect(record()).toMatchObject({ status: "needs-you", auto: { findingsFingerprint: "tree-1", waiting: { reason: expect.stringContaining("Retry sends it to a fix round") } } });
+
+      if (changedSinceReview) fingerprint = "tree-2";
+      await retryAuto(TASK_ID, `retry-key-${changedSinceReview}`, "http://localhost:1337", notes, () => true);
+      await advanceAuto(TASK_ID, d, notes);
+      expect(w.dispatched.map((run) => run.action)).toEqual(["review", "qa", changedSinceReview ? "review" : "implement"]);
+      if (!changedSinceReview) expect(record().auto).toMatchObject({ phase: "fix", round: 1, findings: [expect.stringContaining("sidebar width")] });
+      await deleteOrchestration(TASK_ID, notes);
+    }
+  });
+
   it("finishes a report-only implementation without a PR, review or QA", async () => {
     const w = world();
     await seed((r) => { r.auto!.phase = "implement"; });
@@ -610,7 +832,52 @@ describe("auto mode", () => {
     await advanceAuto(TASK_ID, d, notes);
     expect(record()).toMatchObject({ status: "ready-for-review", auto: { phase: "ready" }, lastError: expect.stringContaining("No code changed") });
     expect(w.dispatched.map((entry) => entry.action)).toEqual(["implement"]);
-    expect(w.noteStatuses.at(-1)).toBe("ready-for-review");
+    expect(w.noteStatuses.at(-1)).toBe("done");
+    expect(d.prepareTaskQa).not.toHaveBeenCalled();
+  });
+
+  it("does not complete unchanged work with an unresolved bug", async () => {
+    const w = world({ bugs: [{ id: "bug", status: "open", title: "Delivery is unverified" }] });
+    await seed((r) => { r.auto!.phase = "implement"; });
+    const d = deps(w, { workChanged: async () => false });
+    await advanceAuto(TASK_ID, d, notes);
+    finishLatest(w, "done");
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().status).toBe("needs-you");
+    expect(w.noteStatuses).not.toContain("done");
+  });
+
+  it("does not complete unchanged work after switching to Manual during the diff check", async () => {
+    const w = world();
+    await seed((r) => { r.auto!.phase = "implement"; });
+    const d = deps(w, { workChanged: async () => {
+      await mutateOrchestration(TASK_ID, null, (r) => ({ ...r!, status: "paused-manual" }), notes);
+      return false;
+    } });
+    await advanceAuto(TASK_ID, d, notes);
+    finishLatest(w, "done");
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().status).toBe("paused-manual");
+    expect(w.noteStatuses).not.toContain("done");
+  });
+
+  it("persists completion in the task, note and workflow for work without a PR", async () => {
+    vi.stubEnv("NOTES_DIR", notes);
+    vi.stubEnv("TASKS_DIR", path.join(root, "tasks"));
+    vi.stubEnv("DEVHUB_CONFIG_DIR", path.join(root, "config"));
+    try {
+      const storage = await import("../../domains/tasks/storage");
+      const { readWorkflow } = await import("../workflows/store");
+      const { updateTaskNoteSections } = await import("../../domains/tasks/task-note-sections");
+      const saved = await storage.addTask("Verify configuration", "2026-10-17");
+      const actual = autoDeps({} as Parameters<typeof autoDeps>[0], notes);
+      await actual.setNoteStatus(saved, saved.startDate, "done");
+      expect(storage.getTasks().find((item) => item.id === saved.id)?.done).toBe(true);
+      expect(updateTaskNoteSections({ taskId: saved.id }, { op: "read" }).view.meta?.status).toBe("done");
+      expect(readWorkflow(saved.id).status).toBe("complete");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("detects a new untracked UI file as work that needs verification", async () => {
@@ -707,6 +974,20 @@ describe("auto mode", () => {
     expect(state.dispatched.at(-1)?.action).toBe("implement");
   });
 
+  it.each([false, true])("lets an unpaused Auto worker assess the task without a separate planner and preserves an explicit planning pause (%s)", async (pauseAfterPlan) => {
+    const state = world({ ui: false });
+    const auto = deps(state);
+    await startOrchestration({ action: "start", taskId: TASK_ID, taskDate: task.startDate, idempotencyKey: "adaptive-start", cwd: "/repo/app", worktree: false, pauseAfterPlan }, { origin: "http://fixture" }, {
+      dispatch: auto.dispatch,
+      findTask: async () => task,
+      resolveRepos: async () => [],
+      readPlanNote: () => null,
+      auto,
+    }, notes);
+    expect(state.dispatched.map((run) => run.action)).toEqual([pauseAfterPlan ? "plan" : "implement"]);
+    expect(record().launchOptions?.skipPlan === true).toBe(!pauseAfterPlan);
+  });
+
   it.each([false, true])("keeps the initial shared plan local unless publishing is enabled (%s)", async (createPr) => {
     const state = world();
     const dispatch = deps(state).dispatch;
@@ -718,7 +999,7 @@ describe("auto mode", () => {
       readPlanNote: () => null,
     }, notes);
     const request = vi.mocked(dispatch).mock.calls[0][0];
-    expect(request).toMatchObject({ worktree: false, prepareCheckout: createPr });
+    expect(request).toMatchObject({ worktree: false });
     if (!createPr) {
       expect(request.prompt).toContain("Do not fetch, clone, switch branches, stage, commit, push or open a PR.");
       expect(request.prompt).not.toContain("freshly fetched default branch");
@@ -731,7 +1012,7 @@ describe("auto mode", () => {
     const dependencies = deps(state);
     await advanceAuto(TASK_ID, dependencies, notes);
     const request = vi.mocked(dependencies.dispatch).mock.calls[0][0];
-    expect(request).toMatchObject({ worktree: false, prepareCheckout: false });
+    expect(request).toMatchObject({ worktree: false });
     if (phase === "plan") {
       expect(request.prompt).toContain("Do not fetch, clone, switch branches, stage, commit, push or open a PR.");
     } else {
@@ -741,21 +1022,101 @@ describe("auto mode", () => {
     }
   });
 
-  it("prepares an explicitly shared checkout once and preserves partial implementation on retry", async () => {
+  it("treats a plugin settings lock as a queue wait, not Needs you", () => {
+    expect(isCapacityWait(new PluginBusyError())).toBe(true);
+    expect(isCapacityWait(new Error("Plugin settings are busy. Try again."))).toBe(true);
+  });
+
+  it("uses a worktree instead of queueing when the main checkout cannot be borrowed", async () => {
     const w = world();
-    await seed((r) => { r.auto!.phase = "implement"; r.auto!.createPr = true; r.launchOptions = { worktree: false }; });
+    await seed((r) => { r.auto!.phase = "implement"; r.auto!.createPr = true; });
     const d = deps(w, {
-      chooseCheckout: async () => ({ mode: "worktree", reason: "dirty checkout", decidedAt: new Date().toISOString() }),
-      runWork: () => ({ cwd: "/repo/app", baseSha: "prepared-base" }),
+      enterBranch: vi.fn(async () => ({ ok: false as const, wait: `${CLEAN_CHECKOUT_WAIT}: it has changes DevHub doesn't own (theirs.ts).` })),
+      checkoutWriters: () => 0,
     });
     await advanceAuto(TASK_ID, d, notes);
-    expect(d.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ worktree: false, prepareCheckout: true }), { defer: true });
-    expect(vi.mocked(d.dispatch).mock.calls[0][0].inherit).toBeUndefined();
-    finishLatest(w, "failed");
+    expect(record().auto?.waiting).toBeUndefined();
+    expect(d.dispatch).toHaveBeenCalledWith(expect.objectContaining({ worktree: true }), { defer: true });
+    expect(record().checkout).toMatchObject({ mode: "worktree" });
+  });
+
+  it("still queues when another writer is using the shared checkout", async () => {
+    const w = world();
+    await seed((r) => { r.auto!.phase = "implement"; r.auto!.createPr = true; });
+    const enterBranch = vi.fn();
+    const d = deps(w, { enterBranch, checkoutWriters: () => 1 });
     await advanceAuto(TASK_ID, d, notes);
-    await retryAuto(TASK_ID, "retry-shared", "http://localhost:1337", notes, () => true);
+    expect(enterBranch).not.toHaveBeenCalled();
+    expect(record()).toMatchObject({ status: "starting", auto: { waiting: { kind: "queued", reason: "Queued: another agent is working in this checkout. Build starts when it finishes." } } });
+    expect(d.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("queues when entering the task branch hits a plugin settings lock", async () => {
+    const w = world();
+    await seed((r) => { r.auto!.phase = "implement"; r.auto!.createPr = true; });
+    const d = deps(w, { enterBranch: vi.fn(async () => { throw new PluginBusyError(); }) });
     await advanceAuto(TASK_ID, d, notes);
-    expect(d.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ worktree: false, inherit: { baseSha: "prepared-base" } }), { defer: true });
+    expect(record()).toMatchObject({ status: "starting", auto: { waiting: { kind: "queued", reason: "Plugin settings are busy. Try again." } } });
+    expect(d.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("ignores a batch's stale worktree launch flag and uses the shared checkout", async () => {
+    const w = world();
+    await seed((r) => {
+      r.batchId = "41e2744e-fe2d-42f6-953d-c8716b330585";
+      r.auto!.phase = "implement";
+      r.auto!.createPr = false;
+      r.launchOptions = { worktree: true };
+      r.checkout = { mode: "worktree", reason: "isolated worktree requested at launch", decidedAt: new Date().toISOString() };
+    });
+    const d = deps(w, { enterBranch: vi.fn(async () => ({ ok: true as const, branch: "devhub/task-ptf-5373", baseSha: "base-sha" })) });
+    await advanceAuto(TASK_ID, d, notes);
+    expect(vi.mocked(d.dispatch).mock.calls.at(-1)![0]).toMatchObject({ worktree: false, inherit: { baseSha: "base-sha" } });
+    expect(d.enterBranch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an already-created batch worktree so uncommitted work is not abandoned", async () => {
+    const w = world();
+    const worktree = { path: "/tmp/app-PTF-5373-run", branch: "devhub/agent/app-PTF-5373-run", repoRoot: "/repo/app" };
+    await seed((r) => {
+      r.batchId = "41e2744e-fe2d-42f6-953d-c8716b330585";
+      r.auto!.phase = "implement";
+      r.launchOptions = { worktree: true };
+      r.checkout = { mode: "worktree", reason: "isolated worktree requested at launch", decidedAt: new Date().toISOString() };
+      r.auto!.work = { cwd: worktree.path, worktree, baseSha: "base-sha" };
+    });
+    const d = deps(w, { enterBranch: vi.fn(async () => ({ ok: true as const, branch: "devhub/task-ptf-5373", baseSha: "base-sha" })) });
+    await advanceAuto(TASK_ID, d, notes);
+    expect(vi.mocked(d.dispatch).mock.calls.at(-1)![0]).toMatchObject({ cwd: worktree.path, worktree: false, inherit: { worktree, baseSha: "base-sha" } });
+    expect(d.enterBranch).not.toHaveBeenCalled();
+  });
+
+  it("removes empty inherited state when a batch retry needs a fresh isolated checkout", async () => {
+    const w = world();
+    await seed((r) => {
+      r.batchId = "41e2744e-fe2d-42f6-953d-c8716b330585";
+      r.auto!.phase = "implement"; r.auto!.attempt = 1;
+      r.auto!.runs.push({ runId: "run-impl0001-0000000a", phase: "implement", round: 0, attempt: 0, at: new Date().toISOString() });
+    });
+    const d = deps(w, {
+      runWork: () => ({ cwd: "/repo/app", baseSha: "old-base" }),
+      enterBranch: vi.fn(async () => ({ ok: false as const, wait: `${CLEAN_CHECKOUT_WAIT}: the checkout is on another task's branch.` })),
+    });
+    await advanceAuto(TASK_ID, d, notes);
+    const input = vi.mocked(d.dispatch).mock.calls.at(-1)![0];
+    expect(input).toMatchObject({ cwd: "/repo/app", worktree: true });
+    expect(input.inherit).toBeUndefined();
+  });
+
+  it("uses a worktree for a PR Build when the main checkout isn't clean, instead of queueing", async () => {
+    const w = world();
+    await seed((r) => { r.auto!.phase = "implement"; r.auto!.createPr = true; });
+    const wait = "Waiting for a clean checkout on main: it has changes DevHub doesn't own (src/a.ts).";
+    const d = deps(w, { enterBranch: vi.fn(async () => ({ ok: false as const, wait })) });
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().auto?.waiting).toBeUndefined();
+    expect(d.dispatch).toHaveBeenCalledWith(expect.objectContaining({ worktree: true }), { defer: true });
+    expect(record().checkout).toMatchObject({ mode: "worktree" });
   });
 
   it("keeps Build's checkout decision when Build is retried, so the label doesn't flip mid-run", async () => {
@@ -895,6 +1256,147 @@ describe("auto mode", () => {
     expect(d.prepareTaskQa).not.toHaveBeenCalled();
   });
 
+  it("dispatches native QA with action qa when a UI change has no preview, instead of skipping", async () => {
+    const w = world({ url: null });
+    await seed((current) => {
+      current.auto!.phase = "verify";
+      current.auto!.work = { cwd: "/repo/app" };
+      current.auto!.verify = { reviewRunId: "run-rev", reviewDone: true };
+      current.runIds.push("run-rev");
+    });
+    w.runs.set("run-rev", "done");
+    const d = deps(w);
+    await advanceAuto(TASK_ID, d, notes);
+    expect(d.prepareTaskQa).not.toHaveBeenCalled();
+    expect(record().auto!.verify).toMatchObject({ qaRunId: expect.any(String), qaKind: "native" });
+    expect(record().auto!.verify!.qaSkipped).toBeUndefined();
+    expect(w.dispatched.at(-1)).toMatchObject({ action: "qa", requestId: expect.stringMatching(/-qa$/) });
+    expect(w.dispatched.at(-1)!.prompt).toContain("You are the QA phase");
+    expect(w.dispatched.at(-1)!.prompt).toContain("xcrun simctl boot");
+  });
+
+  it("refreshes an obsolete UI classification after its QA worker stops without repeating review", async () => {
+    const w = world({ ui: false, url: null });
+    await seed((current) => {
+      current.auto!.phase = "verify";
+      current.auto!.ui = { detected: true, reason: "changes apps/cms-feedback-api/src/feedback/feedback.controller.ts" };
+      current.auto!.preview = { state: "none", reason: "The managed preview is unavailable." };
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: true, qaRunId: "run-qa", qaKind: "native" };
+      current.runIds.push("run-review", "run-qa");
+    });
+    w.runs.set("run-qa", "running");
+    const finishVerification = vi.fn(async () => "wait" as const);
+    const d = deps(w, {
+      detectUi: async () => detectUiChange({ changedFiles: ["apps/cms-feedback-api/src/feedback/feedback.controller.ts"] }),
+      finishVerification,
+    });
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().auto!.verify?.qaRunId).toBe("run-qa");
+    expect(d.cancelRun).not.toHaveBeenCalled();
+    expect(finishVerification).not.toHaveBeenCalled();
+
+    w.runs.set("run-qa", "done");
+    await advanceAuto(TASK_ID, d, notes);
+    expect(record().auto).toMatchObject({ ui: { detected: false }, verify: { reviewRunId: "run-review", reviewDone: true, qaSkipped: expect.stringContaining("not a UI change") } });
+    expect(record().auto!.verify?.qaRunId).toBeUndefined();
+    expect(record().auto!.verify?.qaDone).toBeUndefined();
+    expect(record().auto!.preview).toBeUndefined();
+    expect(record().runIds).toContain("run-qa");
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(finishVerification).toHaveBeenCalled();
+  });
+
+  it.each(["explicit UI", "open findings", "unfinished review"] as const)("does not discard cached native QA with %s", async (boundary) => {
+    const w = world({ ui: false });
+    if (boundary === "open findings") w.bugs = [{ id: "qa-bug", title: "User save fails", status: "open" }];
+    await seed((current) => {
+      current.auto!.phase = "verify";
+      current.auto!.maxRounds = 0;
+      current.auto!.ui = { detected: true, reason: "old source heuristic", ...(boundary === "explicit UI" ? { override: true } : {}) };
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: boundary !== "unfinished review", qaRunId: "run-qa", qaKind: "native" };
+    });
+    w.runs.set("run-qa", "done");
+    w.runs.set("run-review", "running");
+    const finishVerification = vi.fn(async () => "wait" as const);
+    await advanceAuto(TASK_ID, deps(w, { finishVerification }), notes);
+    expect(record().auto!.verify).toMatchObject({ qaRunId: "run-qa", qaDone: true });
+    expect(record().auto!.verify?.qaSkipped).toBeUndefined();
+    if (boundary === "explicit UI") expect(record().auto!.ui?.override).toBe(true);
+    else if (boundary === "open findings") {
+      expect(record().auto!.waiting?.kind).toBe("cap");
+      expect(finishVerification).not.toHaveBeenCalled();
+    } else {
+      expect(record().auto!.phase).toBe("verify");
+      expect(finishVerification).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(["blocked", "failed"] as const)("rechecks obsolete preview QA while preserving a %s result", async (status) => {
+    const w = world({ ui: false });
+    await seed((current) => {
+      current.auto!.phase = "verify";
+      current.auto!.ui = { detected: true, reason: "old source heuristic" };
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: true, qaRunId: "qa-old", qaKind: "preview" };
+    });
+    const finishVerification = vi.fn(async () => "wait" as const);
+    await advanceAuto(TASK_ID, deps(w, {
+      detectUi: async () => detectUiChange({ changedFiles: ["apps/cms-feedback-api/src/feedback/feedback.controller.ts"] }),
+      qaResult: async () => ({ finished: true, status, bugs: 0, failing: ["Browser unavailable"] }),
+      finishVerification,
+    }), notes);
+    if (status === "blocked") {
+      expect(record().auto!.verify?.qaSkipped).toContain("not a UI change");
+      expect(record().auto!.verify?.qaDone).toBeUndefined();
+      expect(finishVerification).toHaveBeenCalled();
+    } else {
+      expect(record().auto!.verify?.qaRunId).toBe("qa-old");
+      expect(record().auto!.verify?.qaSkipped).toBeUndefined();
+      expect(record().status).toBe("needs-you");
+      expect(finishVerification).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps an explicit UI override set while cached classification is being refreshed", async () => {
+    const w = world({ ui: false });
+    await seed((current) => {
+      current.auto!.phase = "verify";
+      current.auto!.ui = { detected: true, reason: "old source heuristic" };
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: true, qaRunId: "run-qa", qaKind: "native" };
+    });
+    w.runs.set("run-qa", "done");
+    const finishVerification = vi.fn(async () => "wait" as const);
+    await advanceAuto(TASK_ID, deps(w, {
+      detectUi: async () => {
+        await setUiOverride(TASK_ID, true, notes);
+        return detectUiChange({ changedFiles: ["apps/cms-feedback-api/src/feedback/feedback.controller.ts"] });
+      },
+      finishVerification,
+    }), notes);
+    expect(record().auto!.ui).toMatchObject({ detected: false, override: true });
+    expect(record().auto!.verify).toMatchObject({ qaRunId: "run-qa", qaDone: true });
+    expect(record().auto!.verify?.qaSkipped).toBeUndefined();
+  });
+
+  it("keeps cached QA when the current changed-file scan is unavailable", async () => {
+    const w = world({ ui: false });
+    await seed((current) => {
+      current.auto!.phase = "verify";
+      current.auto!.ui = { detected: true, reason: "old source heuristic" };
+      current.auto!.verify = { reviewRunId: "run-review", reviewDone: true, qaRunId: "qa-old", qaKind: "preview" };
+    });
+    const finishVerification = vi.fn(async () => "wait" as const);
+    await advanceAuto(TASK_ID, deps(w, {
+      detectUi: async () => detectUiChange({ changedFiles: null, planPaths: ["packages/utils/src/mongo-errors.ts"] }),
+      qaResult: async () => ({ finished: true, status: "blocked", bugs: 0, failing: [] }),
+      finishVerification,
+    }), notes);
+    expect(record().auto!.ui?.detected).toBe(true);
+    expect(record().auto!.verify?.qaRunId).toBe("qa-old");
+    expect(record().auto!.verify?.qaSkipped).toBeUndefined();
+    expect(record().status).toBe("needs-you");
+    expect(finishVerification).not.toHaveBeenCalled();
+  });
+
   it("stops once for a task ticked done, instead of rewriting the record on every tick", async () => {
     const w = world();
     await seed((r) => { r.auto!.phase = "verify"; r.auto!.verify = {}; r.auto!.work = { cwd: "/repo/app" }; });
@@ -922,6 +1424,33 @@ describe("auto mode", () => {
     expect(d.prepareTaskQa).not.toHaveBeenCalled();
   });
 
+  it("keeps admission contention queued and reuses the same request when it clears", async () => {
+    const w = world({ failDispatch: "Another agent request is starting. Try again in a moment." });
+    await seed((r) => { r.auto!.phase = "implement"; });
+    await advanceAuto(TASK_ID, deps(w), notes);
+    expect(record()).toMatchObject({ status: "starting", auto: { waiting: { kind: "queued" }, attempt: 0 } });
+    w.failDispatch = undefined;
+    await advanceAuto(TASK_ID, deps(w), notes);
+    expect(record().status).toBe("running");
+    expect(record().auto!.attempt).toBe(0);
+  });
+  it("queues a review refused by a full heavy-job pool instead of asking the owner, and recovers one saved as a failure", async () => {
+    const full = "The shared heavy-job pool is full. Wait for an owned job to finish.";
+    const w = world({ failDispatch: full });
+    await seed((r) => { r.auto!.phase = "verify"; r.auto!.verify = {}; r.auto!.work = { cwd: "/repo/app" }; });
+    await advanceAuto(TASK_ID, deps(w), notes);
+    expect(record()).toMatchObject({ status: "starting", auto: { phase: "verify", waiting: { kind: "queued" } } });
+    await mutateOrchestration(TASK_ID, null, (current) => { current!.status = "needs-you"; current!.auto!.waiting = { kind: "failure", reason: `Couldn't start the review: ${full}`, at: new Date().toISOString() }; return current; }, notes);
+    w.failDispatch = undefined;
+    await advanceAuto(TASK_ID, deps(w), notes);
+    expect(record()).toMatchObject({ status: "running", auto: { phase: "verify", verify: { reviewRunId: expect.any(String) } } });
+  });
+  it("recovers admission contention saved as a failure by an older host without raising the attempt", async () => {
+    const w = world();
+    await seed((r) => { r.auto!.phase = "fix"; r.status = "needs-you"; r.auto!.waiting = { kind: "failure", reason: "Couldn't start Fix: Another agent request is starting. Try again in a moment.", at: new Date().toISOString() }; });
+    await advanceAuto(TASK_ID, deps(w), notes);
+    expect(record()).toMatchObject({ status: "running", auto: { phase: "fix", attempt: 0 } });
+  });
   it("retries a dropped Paseo connection for a few minutes before calling the step failed", async () => {
     const w = world({ failDispatch: "Paseo is running but didn't answer in time. Try again in a moment." });
     await seed((r) => { r.auto!.phase = "implement"; });
@@ -974,9 +1503,13 @@ it("starts fresh agent and QA attempts after a reset", async () => {
   await seed((r) => { r.auto!.phase = "verify"; r.auto!.work = { cwd: "/repo/app" }; });
   await advanceAuto(TASK_ID, d, notes);
   const firstReview = record().auto!.verify!.reviewRunId;
+  finishLatest(w);
+  await advanceAuto(TASK_ID, d, notes);
   const firstQaSource = vi.mocked(d.prepareTaskQa).mock.calls[0][0].sourceRunId;
   await deleteOrchestration(TASK_ID, notes);
   await seed((r) => { r.auto!.phase = "verify"; r.auto!.work = { cwd: "/repo/app" }; });
+  await advanceAuto(TASK_ID, d, notes);
+  finishLatest(w);
   await advanceAuto(TASK_ID, d, notes);
   expect(record().auto!.verify!.reviewRunId).not.toBe(firstReview);
   expect(vi.mocked(d.prepareTaskQa).mock.calls[1][0].sourceRunId).not.toBe(firstQaSource);
@@ -1082,5 +1615,55 @@ describe("asking back", () => {
     expect(record()).toMatchObject({ status: "starting", auto: { phase: "plan", attempt: 1, recoveryGuidance: { phase: "plan", attempt: 1 } } });
     expect(record().auto!.recoveryGuidance!.text).toContain("What does Android do today?");
     await expect(askBackAuto(TASK_ID, "again", "ask-key-000000002", notes)).rejects.toThrow(/isn't waiting/);
+  });
+});
+
+describe("starting a finished auto task", () => {
+  it("starts a new cycle from ready-for-review instead of refusing", async () => {
+    const state = world();
+    const firstCycleId = "11111111-1111-4111-8111-111111111111";
+    await seed((current) => {
+      current.status = "ready-for-review";
+      current.auto!.phase = "ready";
+      current.auto!.cycleId = firstCycleId;
+      current.auto!.verify = { qaSkipped: "No code changed" };
+    });
+    const previousRuns = record().auto!.runs.length;
+    const result = await startOrchestration({ action: "start", taskId: TASK_ID, taskDate: task.startDate, idempotencyKey: "restart-after-ready", cwd: "/repo/app" }, { origin: "http://fixture" }, {
+      dispatch: deps(state).dispatch,
+      findTask: async () => task,
+      resolveRepos: async () => [],
+      inspectCheckout: async () => ({ dirty: false, activeRuns: 0 }),
+      readPlanNote: () => null,
+    }, notes);
+    expect(result.runId).toBeTruthy();
+    expect(result.dispatchError).toBeNull();
+    expect(record().status).toBe("running");
+    expect(record().auto!.phase).toBe("plan");
+    expect(record().auto!.cycleId).not.toBe(firstCycleId);
+    expect(record().auto!.verify).toBeUndefined();
+    expect(record().auto!.runs.length).toBeGreaterThan(previousRuns);
+  });
+
+  it("does not start a second cycle while a run is already in flight", async () => {
+    const state = world();
+    const cycleId = "22222222-2222-4222-8222-222222222222";
+    await seed((current) => {
+      current.status = "running";
+      current.auto!.phase = "implement";
+      current.auto!.cycleId = cycleId;
+    });
+    const result = await startOrchestration({ action: "start", taskId: TASK_ID, taskDate: task.startDate, idempotencyKey: "restart-while-running", cwd: "/repo/app" }, { origin: "http://fixture" }, {
+      dispatch: deps(state).dispatch,
+      findTask: async () => task,
+      resolveRepos: async () => [],
+      inspectCheckout: async () => ({ dirty: false, activeRuns: 0 }),
+      readPlanNote: () => null,
+    }, notes);
+    expect(result.runId).toBeNull();
+    expect(record().status).toBe("running");
+    expect(record().auto!.cycleId).toBe(cycleId);
+    expect(record().auto!.phase).toBe("implement");
+    expect(state.dispatched).toHaveLength(0);
   });
 });

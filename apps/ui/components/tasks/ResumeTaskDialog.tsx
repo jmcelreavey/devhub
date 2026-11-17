@@ -182,7 +182,9 @@ function ResumeModeBanner({
 }) {
   const cli = priorLabel ?? "the previous CLI";
   let detail: string;
-  if (followUp) detail = `Picks up your last ${cli} session where it left off.`;
+  // Sessions live on the machine that ran them, so a missing one is expected
+  // when you work across machines; the server starts fresh instead of failing.
+  if (followUp) detail = `Picks up your last ${cli} session where it left off, or starts a new one with the saved context if that session isn't available here.`;
   else if (priorSessionId && !priorSupportsResume) detail = `${cli} can't reopen past sessions, so this starts fresh.`;
   else if (priorSessionId) detail = `Starts fresh. Choose ${cli} to continue the last session instead.`;
   else detail = "Starts a fresh session.";

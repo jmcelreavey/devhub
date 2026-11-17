@@ -174,3 +174,30 @@ export function copySkillForSync(entry: SkillCatalogEntry, targetDir: string): v
   fs.writeFileSync(skillMd, rewriteAiToolsSkillFrontmatterName(content, entry.name), "utf-8");
 }
 
+/** Prepare the complete replacement before moving a user's last working copy. */
+export function replaceSkillForSync(entry: SkillCatalogEntry, targetDir: string): void {
+  fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+  const stage = fs.mkdtempSync(path.join(path.dirname(targetDir), `.${entry.name}-sync-`));
+  const next = path.join(stage, "next"), previous = path.join(stage, "previous");
+  let moved = false, installed = false;
+  try {
+    copySkillForSync(entry, next);
+    let previousExists = false;
+    try { fs.lstatSync(targetDir); previousExists = true; } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    if (previousExists) {
+      fs.renameSync(targetDir, previous);
+      moved = true;
+    }
+    try { fs.renameSync(next, targetDir); installed = true; }
+    catch (error) {
+      if (moved) {
+        try { fs.renameSync(previous, targetDir); moved = false; }
+        catch (restoreError) { throw new AggregateError([error, restoreError], `Skill replacement failed. Your previous copy is preserved at ${previous}.`, { cause: restoreError }); }
+      }
+      throw error;
+    }
+  } finally {
+    // Keep the backup if restoration itself fails; never clean away recovery data.
+    if (!moved || installed) fs.rmSync(stage, { recursive: true, force: true });
+  }
+}

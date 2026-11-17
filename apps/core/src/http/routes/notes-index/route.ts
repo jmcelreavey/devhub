@@ -43,7 +43,8 @@ export const GET = withErrorHandler(async (request: Request) => {
   return await notesIndex.handler(input, { execute: ({ recent }) => {
     const index = getNoteIndex();
     if (recent) {
-      const notes = [...index.notes].sort((a, b) => b.modified - a.modified).slice(0, 6);
+      // Batch receipts are JSON the host writes for itself; a busy batch otherwise fills "recently edited" with them.
+      const notes = index.notes.filter((note) => !note.slug.startsWith("orchestration/")).sort((a, b) => b.modified - a.modified).slice(0, 6);
       return Response.json({ notes });
     }
     const slugs = index.notes.map((note) => note.slug);

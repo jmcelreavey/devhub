@@ -20,7 +20,11 @@ export type ModelTierSettings = z.infer<typeof ModelTierSettingsSchema>;
 export type ModelTierChoice = ModelTierSettings["tiers"][ModelTier];
 
 export const DEFAULT_MODEL_TIERS: ModelTierSettings = {
-  tiers: { cheap: { provider: "", model: "" }, mid: { provider: "", model: "" }, heavy: { provider: "", model: "" } },
+  tiers: {
+    cheap: { provider: "codex", model: "gpt-6.1-sol", effort: "low" },
+    mid: { provider: "codex", model: "gpt-6.1-sol", effort: "low" },
+    heavy: { provider: "codex", model: "gpt-6.1-sol", effort: "high" },
+  },
   steps: { plan: "mid", implement: "mid", verify: "cheap", "draft-pr": "cheap", review: "heavy" },
 };
 

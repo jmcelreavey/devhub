@@ -212,7 +212,7 @@ async function saveSetup(req: Request, input: ReturnType<typeof SetupSaveSchema.
 
     if (provider) {
       overrides.set("DEVHUB_AI_PROVIDER", provider);
-      if (provider === "api") {
+      if (provider === "api" || provider === "paseo") {
         // Keep existing agent CLI for tool jobs; only set the generation preference.
       } else {
         const launch = toAgentLaunchCli(provider);

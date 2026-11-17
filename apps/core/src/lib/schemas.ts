@@ -14,7 +14,7 @@ export const EntityRefSchema = z.object({
   marker: z.string().max(500).optional(),
 });
 
-export const TaskCreateSchema = taskCreate.input.omit({ withNote: true, draft: true }).extend({
+export const TaskCreateSchema = taskCreate.input.omit({ draft: true }).extend({
   text: z.string().min(1, "text is required").max(500),
   due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "due must be YYYY-MM-DD").optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD").optional(),

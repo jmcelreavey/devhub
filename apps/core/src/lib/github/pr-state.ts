@@ -22,6 +22,8 @@ export interface PrState {
   url: string;
   state: "OPEN" | "CLOSED" | "MERGED";
   isDraft: boolean;
+  updatedAt?: string;
+  headSha?: string;
   reviewDecision: string | null;
   reviewCount: number;
   latestReview: { author: string; state: string; submittedAt: string } | null;
@@ -44,6 +46,8 @@ interface GhPrView {
   url?: string;
   state?: string;
   isDraft?: boolean;
+  updatedAt?: string;
+  headRefOid?: string;
   reviewDecision?: string | null;
   reviews?: Array<{ author?: { login?: string } | null; state?: string; submittedAt?: string }>;
   statusCheckRollup?: RollupItem[] | null;
@@ -94,6 +98,8 @@ export function parsePrState(repo: string, number: number, raw: GhPrView): PrSta
     url: raw.url ?? `https://github.com/${repo}/pull/${number}`,
     state: state === "MERGED" || state === "CLOSED" ? state : "OPEN",
     isDraft: raw.isDraft === true,
+    ...(raw.updatedAt ? { updatedAt: raw.updatedAt } : {}),
+    ...(raw.headRefOid ? { headSha: raw.headRefOid } : {}),
     reviewDecision: raw.reviewDecision || null,
     reviewCount: reviews.length,
     latestReview: latest
@@ -113,7 +119,7 @@ export async function fetchPrState(repo: string, number: number): Promise<PrStat
     "--repo",
     repo,
     "--json",
-    "title,url,state,isDraft,reviewDecision,reviews,statusCheckRollup",
+    "title,url,state,isDraft,updatedAt,headRefOid,reviewDecision,reviews,statusCheckRollup",
   ]);
   return parsePrState(repo, number, JSON.parse(stdout) as GhPrView);
 }

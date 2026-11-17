@@ -1,6 +1,7 @@
 /** Lexical TF-IDF ranking over vault text — not embedding/vector search. */
 import fs from "node:fs";
 import path from "node:path";
+import { isNoteFile, parseNoteFile } from "../vault/note-codec.ts";
 import { extractTags } from "../entity-note/index.ts";
 import { detectJsonFileType, extractPlainTextFromBlockNote, extractPlainTextFromTldraw } from "./extract.ts";
 import type { SearchNotesOptions } from "./search.ts";
@@ -36,11 +37,11 @@ function indexVault(root: string, options: SearchNotesOptions): IndexedDoc[] {
       if (entry.name.startsWith(".")) continue;
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) { walk(fullPath); continue; }
-      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      if (!entry.isFile() || !isNoteFile(entry.name)) continue;
       const relPath = path.relative(resolvedRoot, fullPath);
       if (!includePath(relPath)) continue;
       try {
-        const parsed = JSON.parse(fs.readFileSync(fullPath, "utf-8")) as unknown;
+        const parsed = parseNoteFile(fs.readFileSync(fullPath, "utf-8"), fullPath);
         const fileType = detectJsonFileType(parsed);
         let text: string | null = null;
         if (fileType === "tldraw" && includeTldraw) text = extractPlainTextFromTldraw(parsed);

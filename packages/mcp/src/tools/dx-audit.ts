@@ -13,7 +13,7 @@ import { blocksToText } from "../convert.ts";
  * convention. Filesystem-backed: no dashboard required.
  */
 
-const NOTE_RE = /^dx-audit-(.+)-(\d{4}-\d{2}-\d{2})\.json$/;
+const NOTE_RE = /^dx-audit-(.+)-(\d{4}-\d{2}-\d{2})\.(?:json|md)$/;
 
 interface AuditEntry {
   repo: string;
@@ -29,7 +29,7 @@ function listAudits(ctx: Context, repo?: string): AuditEntry[] {
     const m = entry.name.match(NOTE_RE);
     if (!m) continue;
     if (repo && m[1] !== repo) continue;
-    audits.push({ repo: m[1], date: m[2], path: `reviews/${entry.name.replace(/\.json$/, "")}` });
+    audits.push({ repo: m[1], date: m[2], path: `reviews/${entry.name.replace(/\.(?:json|md)$/, "")}` });
   }
   audits.sort((a, b) => (a.date === b.date ? a.repo.localeCompare(b.repo) : b.date.localeCompare(a.date)));
   return audits;

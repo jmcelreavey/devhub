@@ -38,7 +38,7 @@ import {
 } from "./steps";
 import { JevStep } from "./JevStep";
 import { PluginSetupStep } from "./PluginSetupStep";
-import { RuntimeSlots } from "@/components/plugins/RuntimeSlots";
+import { PluginIntegrations } from "@/components/setup/PluginIntegrations";
 import { typesafeKeyFormatError } from "../../../../packages/shared/ui-lib/qa/typesafe-key";
 import {
   Activity,
@@ -130,7 +130,7 @@ const STEPS: Step[] = [
     id: "agent",
     title: "AI Provider",
     icon: <TerminalSquare size={18} />,
-    description: "Cursor / ChatGPT / OpenCode CLI, or optional HTTP API key",
+    description: "Choose your agents and models through Paseo",
     configured: false,
     optional: true,
   },
@@ -205,6 +205,7 @@ export default function SetupPage() {
   const [jiraForm, setJiraForm] = useState({ domain: "", email: "", apiToken: "" });
   const [jevKey, setJevKey] = useState("");
   const [slackConfigured, setSlackConfigured] = useState(false);
+  const [textGenerationLoaded, setTextGenerationLoaded] = useState(false);
   const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [checkConnectionBusy, setCheckConnectionBusy] = useState<
@@ -223,10 +224,8 @@ export default function SetupPage() {
   const [infraChecking, setInfraChecking] = useState(false);
   const [infraForm, setInfraForm] = useState({ scriptsRepoPath: "" });
   const [agentForm, setAgentForm] = useState<{
-    provider: "cursor-cli" | "chatgpt-cli" | "antigravity-cli" | "opencode" | "api" | null;
-    opencodeModel: string;
-    cursorModel: string;
-  }>({ provider: null, opencodeModel: "", cursorModel: "" });
+    provider: "paseo" | "api" | null;
+  }>({ provider: null });
 
 
   /**
@@ -300,15 +299,10 @@ export default function SetupPage() {
           provider: pickInstalledAiProvider({
             saved: data.agentVars.provider,
             installed: {
-              "cursor-cli": data.agentVars.cursorAgentInstalled,
-              "chatgpt-cli": data.agentVars.chatgptCliInstalled === true,
-              "antigravity-cli": data.agentVars.antigravityCliInstalled === true,
-              opencode: data.agentVars.opencodeInstalled === true,
+              paseo: data.agentVars.paseoReady === true,
               api: data.agentVars.apiConfigured === true,
             },
           }),
-          opencodeModel: data.agentVars.opencodeModel,
-          cursorModel: data.agentVars.cursorModel,
         });
       }
       return data;
@@ -924,7 +918,6 @@ export default function SetupPage() {
         </div>
         <ReleaseNotesAbout />
         {progressState.error && <FetchError message={progressState.error} onRetry={progressState.retry} />}
-        <div className="space-y-4 mb-4"><RuntimeSlots context={{ location: "setup" }} /></div>
         {status.datadogStatusError && <FetchError message="Couldn't read Datadog setup. Saved settings are unchanged." onRetry={() => void loadSetupStatus()} />}
         {!datadogAvailable && !status.datadogStatusError && (unavailableRequestedStep === "datadog" || currentStepId === "datadog") && (
           <p role="status" className="mb-4 text-sm text-text-muted">
@@ -1022,6 +1015,8 @@ export default function SetupPage() {
           </div>
           <Link href="/plugins" className="btn btn-ghost shrink-0 text-xs">Manage plugins</Link>
         </div>
+
+        <PluginIntegrations />
 
         {/* Step content card */}
         <div
@@ -1150,22 +1145,18 @@ export default function SetupPage() {
           {step.id === "agent" && (
             <div>
             <PaseoConnection setup />
-            <AgentCliStep
+            <details className="card" onToggle={(event) => { if (event.currentTarget.open) setTextGenerationLoaded(true); }}>
+              <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Text generation settings</summary>
+              {textGenerationLoaded && <div className="card-body border-t border-border"><AgentCliStep
               provider={agentForm.provider}
               onProviderChange={(v) => setAgentForm((prev) => ({ ...prev, provider: v }))}
-              opencodeModel={agentForm.opencodeModel}
-              onOpencodeModelChange={(v) => setAgentForm((prev) => ({ ...prev, opencodeModel: v }))}
-              cursorModel={agentForm.cursorModel}
-              onCursorModelChange={(v) => setAgentForm((prev) => ({ ...prev, cursorModel: v }))}
               availability={{
-                cursorAgentInstalled: status.agentVars?.cursorAgentInstalled === true,
-                chatgptCliInstalled: status.agentVars?.chatgptCliInstalled === true,
-                antigravityCliInstalled: status.agentVars?.antigravityCliInstalled === true,
-                opencodeInstalled: status.agentVars?.opencodeInstalled === true,
+                paseoReady: status.agentVars?.paseoReady === true,
                 apiConfigured: status.agentVars?.apiConfigured === true,
               }}
               desktop={status.desktop === true}
-            />
+            /></div>}
+            </details>
             </div>
           )}
           {step.id === "jev" && (

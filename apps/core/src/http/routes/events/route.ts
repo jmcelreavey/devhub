@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { requireDashboardAuth } from "../../../lib/api-utils";
 import { getCollectionsDir, getDocsDir, getHome, getNotesDir, getRepoRoot, getTasksDir } from "../../../lib/notes/dir";
-import { taskEventStream, type EventRoot } from "@devhub/core/events/task-stream";
+import { isAdvisoryLockPath, taskEventStream, type EventRoot } from "@devhub/core/events/task-stream";
 import { eventStream } from "../../../../../../packages/shared/actions/events";
 import { agentRunsDir, legacyAgentRunsDir } from "../../../lib/agent-runs/paths";
 import { sqliteRunsEnabled } from "@devhub/core/storage/runs";
@@ -33,7 +33,7 @@ function gitEventRoots(repo: string): EventRoot[] {
     path: repo,
     domain: "git",
     optional: true,
-    ignore: (relative) => relative.split(/[\\/]/).some((part) => part === ".git" || part === "node_modules" || part === ".devhub" || part.startsWith(".next")),
+    ignore: (relative) => isAdvisoryLockPath(relative) || relative.split(/[\\/]/).some((part) => part === ".git" || part === "node_modules" || part === ".devhub" || part.startsWith(".next")),
   };
   const metadata = [...new Set([resolveGitDir(repo), resolveCommonDir(repo)].filter((dir): dir is string => dir !== null))];
   return [workingTree, { path: path.join(repo, ".devhub"), files: ["upstart.sh"], domain: "git", optional: true }, ...metadata.map((dir): EventRoot => ({
@@ -172,7 +172,7 @@ export function GET(req: Request): Response {
   }, { execute: () => new Response(taskEventStream([
     { path: getTasksDir(), domain: "tasks" },
     { path: path.dirname(profileFile), files: [path.basename(profileFile)], domain: "tasks" },
-    { path: notesDir, domain: "notes" },
+    { path: notesDir, domain: "notes", ignore: isAdvisoryLockPath },
     ...(db ? dbEventRoots() : []),
     ...gitRepos.flatMap(gitEventRoots),
     ...(allRepos || repos.length ? [
@@ -188,7 +188,7 @@ export function GET(req: Request): Response {
     ...(content ? [
       { path: content, files: [".git"], domain: "git" as const, optional: true },
       ...gitEventRoots(content).slice(1),
-      ...CONTENT_SYNC_PATHS.map((dir) => ({ path: path.join(content, dir), domain: "git" as const, optional: true })),
+      ...CONTENT_SYNC_PATHS.map((dir) => ({ path: path.join(content, dir), domain: "git" as const, optional: true, ignore: isAdvisoryLockPath })),
     ] : []),
     ...(checkoutRequested ? [{ path: getAppDataDir(), files: ["content-repo-path.txt", "repo-path.txt"], domain: "git" as const, reconnect: true, optional: true, validate: () => getCheckoutRoot() === checkout }] : []),
     ...(pluginPaths ? [
@@ -214,8 +214,8 @@ export function GET(req: Request): Response {
     { path: rebuildStateDir(process.env, process.env.HOME), domain: "rebuild" },
     { path: noteMediaDir(), domain: "media" },
     { path: schedulerStateDir(), files: ["jobs.json"], domain: "jobs" },
-    { path: path.join(notesDir, ".config", "storyboard", "orchestrations"), domain: "orchestrations" },
-    { path: path.join(notesDir, ".config", "task-agent-runs"), domain: "orchestrations" },
+    { path: path.join(notesDir, ".config", "storyboard", "orchestrations"), domain: "orchestrations", ignore: isAdvisoryLockPath },
+    { path: path.join(notesDir, ".config", "task-agent-runs"), domain: "orchestrations", ignore: isAdvisoryLockPath },
     { path: getCollectionsDir(), domain: "collections" },
     { path: agentRunsDir(), domain: "runs" },
     ...(legacyRuns ? [{ path: legacyRuns, domain: "runs" as const }] : []),

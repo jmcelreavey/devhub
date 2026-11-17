@@ -1,9 +1,11 @@
 /** Server-owned dispatch. Starting work never opens or targets a user interface. */
 import { agentBudgets,costRefusalMessage,spentToday } from "./budget";
-import { createRunWorktree,gitHead,type AgentWorktreeLabel } from "./git";
+import { createRunWorktree,fetchTaskBase,gitHead,type AgentWorktreeLabel } from "./git";
 import { agentRunTitle } from "./title";
-import { prepareImplementationCheckout, checkoutPreparationPrompt } from "./checkout";
 import { withTaskOwnerNotes } from "../../domains/tasks/owner-notes-server";
+import { withSkillReview } from "../skills/run-guidance";
+import { batchClaim } from "../orchestration-batches/store";
+import { activeTaskProfile } from "../../domains/tasks/profile-request";
 import { parseJiraIssueKey } from "../../../../../packages/shared/ui-lib/entity-note";
 import { ensureTasksMigrated, getTasks } from "../../domains/tasks/storage";
 import { taskStorage } from "../../domains/storage/tasks";
@@ -28,9 +30,10 @@ import { taskTierChoice, type TaskTierChoice } from "../storyboard/task-tiers";
 import { worktreeFingerprint } from "../workflows/fingerprint";
 import { openPaseoSession, paseoUrl } from "../paseo/client";
 import { startPaseoAgent } from "../paseo/dispatch";
+import { freshContinuationPrompt } from "./fresh-continuation";
 import { reconcileCapacityRuns } from "../paseo/lifecycle";
 import { resolvePaseoLaunch } from "../paseo/launch";
-import { preferredPaseoProvider } from "../paseo/managed";
+import { preferredPaseoModel, preferredPaseoProvider } from "../paseo/managed";
 import { listPaseoProviders, thinkingOptionsForModel } from "../paseo/providers";
 import fs from "node:fs";
 import os from "node:os";
@@ -50,6 +53,9 @@ export class AgentDispatchError extends Error {
 }
 
 export interface AgentDispatchInput {
+  /** Server-owned batch claim and fetched base; never accepted from the generic dispatch API. */
+  batchId?: string;
+  baseRef?: string;
   planScope?: { taskId: string; date: string };
   verifiedFreshTask?: { id: string; createdAt: string };
   requestId?: string;
@@ -61,10 +67,8 @@ export interface AgentDispatchInput {
   model?: string;
   /** Reasoning effort. Blank sends the provider default. */
   effort?: string;
-  /** Run in an isolated git worktree instead of the checkout itself. */
+  /** Run in an isolated git worktree instead of the checkout itself (opt-in). */
   worktree?: boolean;
-  /** Auto sets this for fresh checkout launches, never for review/fix continuations. */
-  prepareCheckout?: boolean;
   maxTurns?: number;
   /**
    * Caller's nesting level, forwarded by the MCP server from DEVHUB_AGENT_DEPTH.
@@ -270,16 +274,17 @@ async function finishDispatchedRun(ctx: FinishDispatch): Promise<AgentRun> {
     if (input.resumeSessionId && parent) cwd = validateAgentCwd(parent.spec.cwd);
     let worktree = inherit?.worktree;
     let baseSha = inherit?.baseSha;
-    // Isolation is the default: a caller that means to edit the live checkout
-    // says worktree: false. DEVHUB_AGENT_DEFAULT_WORKTREE=0 restores the old
-    // shared-checkout-by-default behaviour.
-    const wantWorktree = input.worktree ?? envInt("DEVHUB_AGENT_DEFAULT_WORKTREE", 1) !== 0;
+    // The shared checkout is the default; a caller that wants isolation says
+    // worktree: true. DEVHUB_AGENT_DEFAULT_WORKTREE=1 restores worktree-by-default.
+    const wantWorktree = input.worktree ?? envInt("DEVHUB_AGENT_DEFAULT_WORKTREE", 0) !== 0;
     if (!inherit) {
       if (wantWorktree) {
         run = updateAgentRunStatus(run, { startupPhase: "worktree" });
         const worktreeStarted = performance.now();
         try {
-          const created = await createRunWorktree(cwd, id, worktreeLabelForDispatch(input, run.spec.title));
+          const freshTask = input.activity?.taskId && ["plan", "implement"].includes(input.activity.action ?? "");
+          const baseRef = input.baseRef ?? (freshTask ? (await fetchTaskBase(cwd)).sha : undefined);
+          const created = await createRunWorktree(cwd, id, worktreeLabelForDispatch(input, run.spec.title), baseRef);
           worktree = created.worktree;
           baseSha = created.baseSha;
           cwd = created.cwd;
@@ -288,18 +293,7 @@ async function finishDispatchedRun(ctx: FinishDispatch): Promise<AgentRun> {
       } else {
         run = updateAgentRunStatus(run, { startupPhase: "agent" });
         const headStarted = performance.now();
-        const prepare = input.prepareCheckout ?? (input.worktree === false && input.activity?.action === "implement" && !input.parentRunId && !input.resumeSessionId);
-        if (prepare) {
-          const receipt = await prepareImplementationCheckout(cwd, id, {
-            record: (checkoutPreparation) => {
-              run.spec = { ...run.spec, checkoutPreparation };
-              writeRunSpec(run.dir, run.spec);
-            },
-          });
-          baseSha = receipt.baseSha;
-        } else {
-          baseSha = await gitHead(cwd);
-        }
+        baseSha = await gitHead(cwd);
         logAgentTiming("git-head", headStarted, `run=${id}`);
       }
     }
@@ -314,11 +308,21 @@ async function finishDispatchedRun(ctx: FinishDispatch): Promise<AgentRun> {
     if (input.activity?.taskId && isTaskOwnershipBlocked(await taskStorage(getActiveTasksDir()).find(input.activity.taskId))) throw new AgentDispatchError("This task's ownership is pending or handed off and is read-only.", 409);
     if (readAgentRun(id)?.status.state === "cancelled") throw new AgentDispatchError("This run was cancelled before it started.", 409);
     const paseoStarted = performance.now();
+    const taskPrompt = withTaskOwnerNotes(input.prompt, input.activity?.taskId);
     const startedAgent = await startPaseoAgent({
-      run, launch, prompt: withTaskOwnerNotes(run.spec.checkoutPreparation ? `${input.prompt}\n\n${checkoutPreparationPrompt(run.spec.checkoutPreparation)}` : input.prompt, input.activity?.taskId), resumeAgentId: input.resumeSessionId, session,
+      run, launch, prompt: input.planScope ? taskPrompt : withSkillReview(taskPrompt, run.spec.id), resumeAgentId: input.resumeSessionId, session,
+      // Used if Paseo no longer has that chat (deleted, reset, another machine).
+      ...(input.resumeSessionId && !input.activity?.taskId
+        ? { freshPrompt: withSkillReview(freshContinuationPrompt(parent, taskPrompt), run.spec.id) }
+        : {}),
       // Only the send/create can lose its ack. A failed connection or preflight
       // must release capacity instead of leaving an ambiguous active run.
       onSubmission: (messageId) => { assertAgentCanStart(ctx.canStart); run = updateAgentRunStatus(run, { submissionAttemptedAt: Date.now(), messageId }); },
+      ...(input.batchId ? {
+        strictRuntime: { provider: launch.provider, model: input.model!, effort: input.effort! },
+        onCreated: (conversationId: string) => { run = updateAgentRunStatus(run, { conversationId, sessionId: conversationId }); },
+        onRuntime: (actualRuntime: NonNullable<import("./run-files").AgentRunStatus["actualRuntime"]>) => { run = updateAgentRunStatus(run, { actualRuntime }); },
+      } : {}),
     });
     logAgentTiming("paseo", paseoStarted, `run=${id}`);
     const ready = updateAgentRunStatus(run, {
@@ -343,11 +347,11 @@ async function finishDispatchedRun(ctx: FinishDispatch): Promise<AgentRun> {
 export async function dispatchAgentRun(request: AgentDispatchInput, options?: AgentDispatchOptions): Promise<AgentRun> {
   assertAgentCanStart(options?.canStart);
   const dispatchStarted = performance.now();
-  const input = withTaskTier(request);
+  let input = withTaskTier(request);
   await ensureTasksMigrated();
   if (input.activity?.taskId && isTaskOwnershipBlocked(await taskStorage(getActiveTasksDir()).find(input.activity.taskId))) throw new AgentDispatchError("This task's ownership is pending or handed off and is read-only.", 409);
   if (!input.prompt.trim() || input.prompt.length > 32_000) throw new AgentDispatchError("A prompt between 1 and 32,000 characters is required.", 400);
-  const maxDepth = envInt("DEVHUB_AGENT_MAX_DEPTH", 1) + (input.reviewRun ? 1 : 0);
+  const maxDepth = envInt("DEVHUB_AGENT_MAX_DEPTH", 2) + (input.reviewRun ? 1 : 0);
   if (input.depth >= maxDepth) {
     throw new AgentDispatchError(
       `Nested dispatch refused: the caller is already an agent run (depth ${input.depth}, DEVHUB_AGENT_MAX_DEPTH=${maxDepth}).`,
@@ -358,6 +362,7 @@ export async function dispatchAgentRun(request: AgentDispatchInput, options?: Ag
   // Custom Paseo thinking ids and Cursor's effort variants come from the live provider snapshot.
   const requested = (input.provider?.trim() || preferredPaseoProvider()).toLowerCase();
   const providerId = requested === "chatgpt" ? "codex" : requested;
+  const requestedModel = input.model?.trim() || preferredPaseoModel(providerId);
   let providers: Awaited<ReturnType<typeof listPaseoProviders>> | undefined;
   let thinkingOptions: { id: string; label: string }[] | undefined;
   let availableModels: string[] | undefined;
@@ -366,17 +371,19 @@ export async function dispatchAgentRun(request: AgentDispatchInput, options?: Ag
       throw new AgentDispatchError(error instanceof Error ? error.message : "Paseo is unavailable.", 503);
     }
     const provider = providers.find((row) => row.id === providerId);
-    thinkingOptions = thinkingOptionsForModel(providers, providerId, input.model);
+    thinkingOptions = thinkingOptionsForModel(providers, providerId, requestedModel);
     availableModels = provider?.models;
   }
 
   let launch: ReturnType<typeof resolvePaseoLaunch>;
   try {
     launch = resolvePaseoLaunch({
-      provider: input.provider?.trim() || preferredPaseoProvider(), model: input.model, effort: input.effort, thinkingOptions, availableModels, depth: input.depth,
+      provider: providerId, model: requestedModel, effort: input.effort, thinkingOptions, availableModels, depth: input.depth,
       mcpNames: mcpServersForActivity(input.activity?.action) ?? PASEO_DEFAULT_MCP,
-      runtimePlugins: mcpServersForActivity(input.activity?.action) == null,
+      runtimePlugins: !input.batchId && mcpServersForActivity(input.activity?.action) == null,
+      batchId: input.batchId,
       planScope: input.planScope,
+      taskRun: Boolean(input.activity?.taskId),
     });
   } catch (error) { throw new AgentDispatchError(error instanceof Error ? error.message : String(error), 400); }
   let connectionId: string;
@@ -395,7 +402,15 @@ export async function dispatchAgentRun(request: AgentDispatchInput, options?: Ag
   if (input.maxTurns !== undefined) throw new AgentDispatchError("Paseo doesn't support DevHub's max-turns override. Use the agent's own controls in Paseo.", 400);
   const parent = input.parentRunId ? readAgentRun(input.parentRunId) : null;
   if (input.resumeSessionId && (!parent || parent.spec.runtime !== "paseo" || parent.status.connectionId !== connectionId || parent.status.conversationId !== input.resumeSessionId || parent.spec.provider !== launch.provider)) {
-    throw new AgentDispatchError("This session cannot be continued in the current agent runtime. Start a new conversation with its saved handoff.", 400);
+    // The session lives somewhere else: another machine, an earlier Paseo, or
+    // another agent. Start a new one with what DevHub saved instead of refusing.
+    // A task resume prompt already carries the task handoff.
+    console.info(`[agent-dispatch] session ${input.resumeSessionId} is not available here; starting a new session.`);
+    input = {
+      ...input,
+      resumeSessionId: undefined,
+      prompt: input.activity?.taskId ? input.prompt : freshContinuationPrompt(parent, input.prompt),
+    };
   }
 
   const providersStarted = performance.now();
@@ -430,8 +445,14 @@ export async function dispatchAgentRun(request: AgentDispatchInput, options?: Ag
   const dir = agentRunDir(id);
   if (!dir) throw new Error(`Generated an invalid run id: ${id}`);
   let alreadyClaimed = false;
+  await (await import("../qa/service")).qaRunsWithRecovery();
   let run = await withAgentAdmission(async () => {
   assertAgentCanStart(options?.canStart);
+  if (input.activity?.taskId) {
+    const claim = batchClaim(activeTaskProfile(), input.activity.taskId);
+    if (claim && claim !== input.batchId) throw new AgentDispatchError("A batch owns this task. Use its controls instead of starting another run.", 409);
+    if (input.batchId && claim !== input.batchId) throw new AgentDispatchError("The batch claim is no longer valid.", 409);
+  }
   const priorId = input.requestId ? await readAgentRequest(input.requestId) : null;
   assertAgentCanStart(options?.canStart);
   if (priorId) {
@@ -444,6 +465,19 @@ export async function dispatchAgentRun(request: AgentDispatchInput, options?: Ag
     throw new AgentDispatchError("This conversation already has an active DevHub run. Wait for it before continuing.", 409);
   }
   const holding = listCapacityRuns();
+  // Task workers and batch decisions share the same host pool as command groups and QA.
+  if (input.activity?.taskId || input.batchId) {
+    const { activeHeavyJobCount } = await import("../storyboard/heavy-jobs");
+    const { HEAVY_JOB_LIMIT } = await import("../storyboard/auto-mode");
+    if (activeHeavyJobCount() >= HEAVY_JOB_LIMIT) throw new AgentDispatchError("The shared heavy-job pool is full. Wait for an owned job to finish.", 429, "capacity");
+  }
+  if (input.batchId) {
+    const { readBatch } = await import("../orchestration-batches/store");
+    const { batchWorkSlots } = await import("../orchestration-batches/capacity");
+    const { batchConcurrency } = await import("../../../../../packages/shared/ui-lib/storyboard/batches");
+    const batch = readBatch(input.batchId);
+    if (batchWorkSlots(batch) >= batchConcurrency(batch)) throw new AgentDispatchError("Batch worker/check capacity is full. Wait for an owned step to finish.", 429, "capacity");
+  }
   if (holding.length >= maxActive) {
     const counted = holding.map((held) => `${held.spec.title.slice(0, 50)} (${held.status.state})`).join("; ");
     throw new AgentDispatchError(`${maxActive} agent runs are already active: ${counted}. Wait for one, stop it, or clear a stale one.`, 429, "capacity");
@@ -460,6 +494,7 @@ export async function dispatchAgentRun(request: AgentDispatchInput, options?: Ag
   try {
     assertAgentCanStart(options?.canStart);
     return createAgentRun({ id, schemaVersion: 2, runtime: "paseo", requestId: input.requestId,
+      ...(input.batchId ? { batchId: input.batchId } : {}),
       activity: scopedTaskActivity(input) ?? { source: input.scheduledJobId ? "schedule" : input.unattendedReason ? "investigation" : "interactive", action: "agent", jobId: input.scheduledJobId },
       provider: launch.provider, providerLabel: launch.provider, bin: "paseo", args: [], format: "text", cwd,
       title: agentRunTitle(input), prompt: input.prompt, model,

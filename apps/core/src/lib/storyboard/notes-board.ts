@@ -27,7 +27,9 @@ import { extractTags } from "../../../../../packages/shared/entity-note/index.ts
 import { readAgentRun } from "../agent-runs/store";
 import { readAgentNoteUpdates } from "../../../../../packages/shared/task-note/agent-updates.ts";
 import { buildTaskNoteMeta } from "../../../../../packages/shared/task-note/index.ts";
-import { isTaskNoteStatus, safeLinkHref, TASK_NOTE_STATUS_LABEL, TASK_NOTE_STATUSES, type TaskNoteStatus } from "../../../../../packages/shared/task-note/meta.ts";
+import { isTaskNoteStatus, safeLinkHref, TASK_NOTE_STATUS_LABEL, VISIBLE_TASK_NOTE_STATUSES, visibleTaskNoteStatus, type TaskNoteStatus } from "../../../../../packages/shared/task-note/meta.ts";
+import { noteHasPlanOrAcceptanceSection } from "../../domains/tasks/implement-ready";
+import { getNoteIndex } from "../notes/note-index";
 import { inlinePlainText, isTaskNotePath, readTaskNoteWithMigration, type TaskNoteView } from "../../../../../packages/shared/task-note/sections.ts";
 import { itemReadErrors, readItems } from "../../domains/tasks/store";
 import { VAULT_PATHS } from "../../../../../packages/shared/vault/vault-routes.ts";
@@ -44,7 +46,8 @@ import { cardAttention, IDLE_AFTER_MS } from "../../../../../packages/shared/ui-
 import { tierLabel, type ModelTierSettings, type TierStep } from "../../../../../packages/shared/ui-lib/storyboard/model-tiers-shared";
 import { compareCards, type BoardCard, type BoardImage, type NotesBoard, type BoardStep } from "../../../../../packages/shared/ui-lib/storyboard/notes-board-shared";
 import { listOrchestrations } from "./orchestration-store";
-import { AUTO_PHASE_LABEL, summariseOrchestration, type OrchestrationSummary } from "../../../../../packages/shared/ui-lib/storyboard/orchestration";
+import { AUTO_PHASE_LABEL, type OrchestrationSummary } from "../../../../../packages/shared/ui-lib/storyboard/orchestration";
+import { batchChildSummary } from "../orchestration-batches/summary";
 import { columnForPhase } from "../../../../../packages/shared/ui-lib/storyboard/auto-phase";
 import { managedPreviewForTask } from "./preview";
 import type { ExecutionStep } from "../../../../../packages/shared/ui-lib/storyboard/types";
@@ -58,6 +61,7 @@ export interface NoteRead {
   /** Null when the task has no note yet, or the note could not be read (see `error`). */
   view: TaskNoteView | null;
   modified: number | null;
+  hasPlan?: boolean;
   error?: string;
   /** Last image the user pasted anywhere in the note (outside the Screenshots section), for the card thumbnail. */
   pastedImage?: { url: string; caption?: string };
@@ -166,6 +170,7 @@ export interface BoardSources {
   /** Null shows every done card. */
   doneWindowDays: number | null;
   noteFor: (task: Task) => NoteRead;
+  noteExists?: (path: string) => boolean;
   /** Newest first. */
   runsFor: (taskId: string) => BoardRunSource[];
   orchestrations: Map<string, OrchestrationSummary>;
@@ -227,12 +232,12 @@ function noteScreenshot(view: TaskNoteView): BoardCard["screenshot"] {
 function orchestrationColumn(orchestration: OrchestrationSummary): TaskNoteStatus | null {
   if (orchestration.status === "ready-for-review") return "ready-for-review";
   if (orchestration.auto && (orchestration.status === "starting" || orchestration.status === "running")) return columnForPhase(orchestration.auto.phase, orchestration.auto.createPr);
-  const atStep: TaskNoteStatus = orchestration.executionStep === "plan" ? "planning" : orchestration.executionStep === "draft-pr" ? "draft-pr" : "in-progress";
+  const atStep: TaskNoteStatus = orchestration.executionStep === "plan" ? "planning" : "in-progress";
   switch (orchestration.status) {
     case "needs-you":
       return "needs-you";
     case "pr-created":
-      return "draft-pr";
+      return "ready-for-review";
     // No run means the start never dispatched; with runs it is a step waiting on review (QA passed).
     case "paused":
       return orchestration.runCount === 0 ? "blocked" : atStep;
@@ -244,12 +249,12 @@ function orchestrationColumn(orchestration: OrchestrationSummary): TaskNoteStatu
   }
 }
 
-/** A run counts while it is live; an open PR from the implementation means a PR is waiting for review (the column id is still draft-pr). */
+/** A run counts while live; a published implementation PR waits in Ready for review. */
 function runColumn(runs: BoardRunSource[]): TaskNoteStatus | null {
   const latest = runs[0];
   if (latest && isActiveTaskAgentRunStatus(latest.status)) return latest.role === "plan" || latest.role === "discuss" ? "planning" : "in-progress";
   const draftPr = runs.some((run) => (!run.role || run.role === "implement") && run.prUrl && run.prState !== "merged" && run.prState !== "closed");
-  return draftPr ? "draft-pr" : null;
+  return draftPr ? "ready-for-review" : null;
 }
 
 /** Column for work the note says nothing about. The orchestrator knows the step, so it outranks a bare run. */
@@ -272,10 +277,11 @@ function statusFor(
   let jiraDefault: TaskNoteStatus | undefined;
   if (!live && jira) {
     const jiraStatus = jira.status.trim().toLowerCase();
-    if (jira.statusCategory?.trim().toLowerCase() === "done" || ["code review", "review", "in review", "qa", "done", "closed", "resolved"].includes(jiraStatus)) jiraDefault = "done";
+    if (["code review", "review", "in review"].includes(jiraStatus)) jiraDefault = "ready-for-review";
+    else if (jira.statusCategory?.trim().toLowerCase() === "done" || ["qa", "done", "closed", "resolved"].includes(jiraStatus)) jiraDefault = "done";
     else if (["paused", "on hold", "open", "to do", "backlog"].includes(jiraStatus)) jiraDefault = "todo";
   }
-  const status = task.done ? "done" : (recorded ?? jiraDefault ?? auto ?? "todo");
+  const status = task.done ? "done" : visibleTaskNoteStatus(recorded === "draft-pr" ? auto ?? jiraDefault ?? recorded : recorded ?? auto ?? jiraDefault ?? "todo");
   return { status, ...(unknownStatus ? { unknownStatus } : {}), ...(auto ? { autoStatus: auto } : {}) };
 }
 
@@ -405,6 +411,11 @@ export function buildNotesBoard(sources: BoardSources): NotesBoard {
       date: task.startDate,
       notePath: view ? note.notePath : null,
       noteHref: view ? VAULT_PATHS.notes.pageHref(note.notePath) : null,
+      ...(status === "planning" ? (() => {
+        if (note.hasPlan) return { planningNote: { href: VAULT_PATHS.notes.pageHref(note.notePath), label: "View plan" as const } };
+        const discovery = [...links, ...(task.links ?? [])].find((link) => link.kind === "note" && link.id.startsWith("discovery/") && !link.id.includes("..") && sources.noteExists?.(link.id));
+        return discovery ? { planningNote: { href: VAULT_PATHS.notes.pageHref(discovery.id), label: "View discovery" as const } } : {};
+      })() : {}),
       tags,
       links,
       models: meta.models ?? [],
@@ -412,6 +423,7 @@ export function buildNotesBoard(sources: BoardSources): NotesBoard {
       ...(meta.rank ? { rank: meta.rank } : {}),
       ...(jira.length ? { jira } : {}),
       ...(parentJira ? { parentJira } : {}),
+      ...(ownJira && sources.jiraStatusOf?.(ownJira)?.status ? { jiraStatus: sources.jiraStatusOf(ownJira)!.status } : {}),
       summary,
       ...(view?.statusUpdate ? { statusUpdate: view.statusUpdate } : {}),
       ...(view?.latestScreenshot && safeLinkHref(view.latestScreenshot.url) ? { latestScreenshot: { url: view.latestScreenshot.url, caption: view.latestScreenshot.caption, source: "note" as const } } : {}),
@@ -470,7 +482,7 @@ export function buildNotesBoard(sources: BoardSources): NotesBoard {
 
   cards.sort(compareCards);
   return {
-    columns: TASK_NOTE_STATUSES.map((status) => ({ status, label: TASK_NOTE_STATUS_LABEL[status], count: cards.filter((card) => card.status === status).length })),
+    columns: VISIBLE_TASK_NOTE_STATUSES.map((status) => ({ status, label: TASK_NOTE_STATUS_LABEL[status], count: cards.filter((card) => card.status === status).length })),
     cards,
     generatedAt: new Date(now).toISOString(),
     nextChangeAt,
@@ -489,6 +501,7 @@ export function readNotesBoard(options: { doneWindowDays?: number | null; now?: 
   const resolveNote = createTaskNoteResolver();
   const storage = getStorage();
   const notesDir = getNotesDir();
+  const notePaths = new Set(getNoteIndex().notes.map((note) => note.slug));
 
   const noteFor = (task: Task): NoteRead => {
     const notePath = resolveNote(task, task.startDate).notePath;
@@ -500,7 +513,7 @@ export function readNotesBoard(options: { doneWindowDays?: number | null; now?: 
       if (!Array.isArray(file.content)) return { notePath, view: null, modified: file.modified, error: "not a BlockNote note" };
       const noteImages = imageBlocks(file.content);
       const pastedImage = noteImages.at(-1);
-      return { notePath, view: readTaskNoteWithMigration(file.content), modified: file.modified, ...(pastedImage ? { pastedImage, noteImages } : {}) };
+      return { notePath, view: readTaskNoteWithMigration(file.content), hasPlan: noteHasPlanOrAcceptanceSection(blocksToText(file.content)), modified: file.modified, ...(pastedImage ? { pastedImage, noteImages } : {}) };
     } catch (error) {
       return { notePath, view: null, modified: null, error: error instanceof Error ? error.message : String(error) };
     }
@@ -512,7 +525,7 @@ export function readNotesBoard(options: { doneWindowDays?: number | null; now?: 
     errors.push(...listed.errors);
     for (const record of listed.records) {
       const latest = (() => { try { return listTaskAgentRuns(record.taskId, notesDir)[0]?.status; } catch { return undefined; } })();
-      orchestrations.set(record.taskId, summariseOrchestration(record, latest));
+      orchestrations.set(record.taskId, batchChildSummary(record, latest, notesDir));
     }
   } catch (error) {
     errors.push(`orchestrations: ${error instanceof Error ? error.message : String(error)}`);
@@ -544,6 +557,7 @@ export function readNotesBoard(options: { doneWindowDays?: number | null; now?: 
     now: options.now ?? Date.now(),
     doneWindowDays: options.doneWindowDays === undefined ? DONE_WINDOW_DAYS : options.doneWindowDays,
     noteFor,
+    noteExists: (path) => notePaths.has(path),
     runsFor: (taskId) => {
       try {
         if (!runCache.has(taskId)) runCache.set(taskId, listTaskAgentRuns(taskId, notesDir));

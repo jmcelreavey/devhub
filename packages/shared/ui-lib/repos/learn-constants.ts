@@ -2,7 +2,7 @@
 export const REPO_LEARN_TUTOR_START = "[start-tutor-session]";
 
 export const REPO_LEARN_NOT_CONFIGURED_MSG =
-  "No AI provider available. Install cursor-agent, ChatGPT/Codex, or OpenCode — or set AI_API_KEY — then pick a default under Setup → AI Provider.";
+  "Connect Paseo and choose a ready provider under Agents → Connection, or configure the HTTP API under Setup → AI Provider.";
 
 
 export function repoLearnApiPath(repoName: string, suffix = ""): string {

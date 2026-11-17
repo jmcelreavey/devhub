@@ -1,6 +1,10 @@
 "use client";
 
-import { openNoteInPanel, wantsFullPage } from "@/lib/notes/open-in-panel";
+import type { TaskOutputFormat } from "@shared/ui-lib/tasks/output-format";
+
+import { wantsFullPage } from "@/lib/notes/open-in-panel";
+import { requestAgentRun } from "@/lib/agent-handoff";
+import { useTaskDetail } from "@/components/storyboard/TaskDetailProvider";
 import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "@/lib/navigation";
 import { useRouter } from "@/lib/navigation";
@@ -14,7 +18,6 @@ import { PlanTaskDialog } from "@/components/tasks/PlanTaskDialog";
 import { ResumeTaskDialog } from "@/components/tasks/ResumeTaskDialog";
 import { useVaultNoteExists } from "@/components/EntityNoteAction";
 import { taskNotePath } from "../../../../packages/shared/ui-lib/task-note";
-import { vaultNoteHref } from "@/lib/create-vault-note";
 import { usePrStatusMenu } from "@/components/github/PrStatusMenu";
 import { openInBrowser } from "@/lib/desktop/bridge";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -31,7 +34,8 @@ import { AutoModeSwitch, switchAutoMode } from "@/components/storyboard/AutoMode
 import { StartAutoDialog } from "@/components/storyboard/StartAutoDialog";
 import { type ModelTierSettings } from "../../../../packages/shared/ui-lib/storyboard/model-tiers-shared";
 import { saveModelTiers, useModelTiers } from "@/lib/storyboard/use-model-tiers";
-import { canSwitchMode, isManual, isOrchestrating, orchestrationChip, storyboardHrefForTask } from "../../../../packages/shared/ui-lib/storyboard/orchestration";
+import { canSwitchMode, isActiveOrchestration, isManual, orchestrationChip, storyboardHrefForTask } from "../../../../packages/shared/ui-lib/storyboard/orchestration";
+import { collapseTaskRowStage } from "../../../../packages/shared/ui-lib/tasks/row-stage";
 import { ORCHESTRATIONS_KEY, useTaskOrchestration } from "@/lib/storyboard/use-orchestrations";
 import { startAuto } from "@/app/storyboard/board-actions";
 import { runTaskAction, useTaskActionPending } from "@/lib/storyboard/task-action";
@@ -62,6 +66,8 @@ export function useTaskAgentActions({
   onComplete,
   onAbandon,
   onAutoStarted,
+  jiraStatus,
+  hasLinkedPr = false,
 }: {
   task: Task;
   date: string;
@@ -72,9 +78,12 @@ export function useTaskAgentActions({
   onComplete: () => void;
   onAbandon: (reason?: string) => void;
   onAutoStarted?: () => void;
-}): { chip: ReactNode; upstart: ReactNode; menuItems: ContextMenuItem[]; dialogs: ReactNode; startAction?: ContextMenuItem } {
+  jiraStatus?: string;
+  hasLinkedPr?: boolean;
+}): { chip: ReactNode; upstart: ReactNode; menuItems: ContextMenuItem[]; dialogs: ReactNode; startAction?: ContextMenuItem; hideJiraStatus: boolean; hideWorkAction: boolean } {
   const toast = useToast();
   const router = useRouter();
+  const detail = useTaskDetail();
   const taskRepo = repoName || task.links?.find((link) => link.kind === "repo")?.id.split("/").at(-1);
   const upstart = useTaskUpstart(task.id, taskRepo);
   const { latestRun, handoff } = useTaskAgentRuns(task.id, enabled);
@@ -101,7 +110,7 @@ export function useTaskAgentActions({
   const notePath = taskNotePath({ ...task, date });
   const noteExists = useVaultNoteExists(notePath);
   const orchestration = useTaskOrchestration(task.id, enabled);
-  const onAuto = orchestration !== null && isOrchestrating(orchestration.status);
+  const onAuto = orchestration !== null && isActiveOrchestration(orchestration.status);
   // A start that never got a run (no repo found, or Paseo refused) can be retried from the same item.
   const canRetryAuto = onAuto && orchestration.runCount === 0 && (orchestration.status === "paused" || orchestration.status === "needs-you");
   const [startingAuto, setStartingAuto] = useState(false);
@@ -141,7 +150,7 @@ export function useTaskAgentActions({
     }
   };
 
-  const startOnAuto = useCallback((tiers?: ModelTierSettings, saveAsDefaults = false, pauseAfterPlan?: boolean, createPr = false) => runTaskAction(task.id, "start-auto-ui", async () => {
+  const startOnAuto = useCallback((tiers?: ModelTierSettings, saveAsDefaults = false, pauseAfterPlan?: boolean, publish: { createPr: boolean; pushToMain: boolean } = { createPr: false, pushToMain: false }, outputFormat: TaskOutputFormat = "notes") => runTaskAction(task.id, "start-auto-ui", async () => {
     if (pending) return { ok: false };
     setStartingAuto(true);
     try {
@@ -151,7 +160,7 @@ export function useTaskAgentActions({
         ...(repoName ? { repoName } : {}),
         ...(tiers ? { tiers } : {}),
         ...(pauseAfterPlan !== undefined ? { pauseAfterPlan } : {}),
-        createPr,
+        ...publish, outputFormat,
       });
       if (!result.ok) {
         toast.error(result.error ?? "Couldn't start the task on auto");
@@ -263,13 +272,27 @@ export function useTaskAgentActions({
     menuItems.push(item("storyboard", "Open on Storyboard", <LayoutGrid size={12} aria-hidden />, () => router.push(storyboardHrefForTask(task.id))));
   }
   if (enabled) {
-    menuItems.push(item("workflow", "Checks and evidence", <CheckCircle2 size={12} aria-hidden />, () => router.push("/storyboard?task=" + encodeURIComponent(task.id) + "&taskSection=evidence")));
+    menuItems.push(item("workflow", "Checks and evidence", <CheckCircle2 size={12} aria-hidden />, () => {
+      if (detail) detail.openTask(task.id, "evidence");
+      else router.push("/storyboard?task=" + encodeURIComponent(task.id) + "&taskSection=evidence");
+    }));
     menuItems.push(item("copy-plan", "Copy plan as markdown", <ClipboardCopy size={12} aria-hidden />, () => void copyPlan()));
   }
 
   const stop = (e: MouseEvent) => e.stopPropagation();
-  let chip: ReactNode = null;
-  if (agentChip) {
+  const autoMeta = enabled && orchestration ? orchestrationChip(orchestration) : null;
+  const stage = collapseTaskRowStage({
+    jiraStatus,
+    autoLabel: autoMeta?.label,
+    autoKind: autoMeta?.kind,
+    agentKind: agentChip?.kind,
+    agentLabel: agentChip?.label,
+    isAuto: Boolean(orchestration && !isManual(orchestration)),
+    hasLinkedPr,
+  });
+
+  let agentNode: ReactNode = null;
+  if (agentChip && (stage.keepAttentionChip || !stage.hideAgentChip)) {
     const icon = agentChip.kind === "attention" ? <Wrench size={11} aria-hidden /> : <Bot size={11} aria-hidden />;
     const tip = [
       agentChip.detail ?? (agentChip.prUrl ? agentChip.prUrl : `Agent run ${agentChip.runId}`),
@@ -277,7 +300,7 @@ export function useTaskAgentActions({
     ]
       .filter(Boolean)
       .join(" · ");
-    chip = (
+    agentNode = (
       <HoverTip label={tip}>
         {agentChip.kind === "attention" && open ? (
           <button
@@ -315,7 +338,12 @@ export function useTaskAgentActions({
             href={agentChatHrefForRun(agentChip.runId)}
             className="task-agent-chip"
             data-kind={agentChip.kind}
-            onClick={stop}
+            onClick={(event) => {
+              stop(event);
+              if (wantsFullPage(event)) return;
+              event.preventDefault();
+              requestAgentRun(agentChip.runId);
+            }}
             aria-label={`${agentChip.label} — open agent chat`}
           >
             {icon}
@@ -324,56 +352,35 @@ export function useTaskAgentActions({
         )}
       </HoverTip>
     );
-  } else if (isDraft && open) {
-    chip = (
-      <HoverTip label={noteExists ? "Open draft note" : "Captured idea — write a plan before handing it to an agent"} pos="top-end">
-        {noteExists ? (
-          <Link
-            href={vaultNoteHref(notePath)}
-            className="task-agent-chip"
-            data-kind="draft"
-            onClick={(event) => {
-              stop(event);
-              if (wantsFullPage(event)) return;
-              event.preventDefault();
-              openNoteInPanel(notePath);
-            }}
-            aria-label="Open draft note"
-          >
-            <FilePen size={11} aria-hidden />
-            Draft
-          </Link>
-        ) : (
-          <span className="task-agent-chip" data-kind="draft">
-            <FilePen size={11} aria-hidden />
-            Draft
-          </span>
-        )}
+  }
+
+  const stageLabel = stage.stageLabel ?? autoMeta?.label ?? null;
+  const stageKind = stage.stageKind ?? autoMeta?.kind ?? null;
+  let stageNode: ReactNode = null;
+  if (stageLabel && orchestration && (stage.stageLabel || autoMeta)) {
+    stageNode = (
+      <HoverTip label={autoMeta?.detail ?? stageLabel}>
+        <Link
+          href={storyboardHrefForTask(task.id)}
+          className="task-agent-chip"
+          data-kind={stageKind ?? "ready"}
+          onClick={(event) => {
+            stop(event);
+            if (wantsFullPage(event) || !detail) return;
+            event.preventDefault();
+            detail.openTask(task.id);
+          }}
+          aria-label={`${stageLabel} — open task details`}
+        >
+          <Zap size={11} aria-hidden />
+          {stageLabel}
+        </Link>
       </HoverTip>
     );
   }
 
-  const autoChip = enabled && orchestration ? orchestrationChip(orchestration) : null;
-  if (autoChip && orchestration) {
-    chip = (
-      <>
-        <HoverTip label={autoChip.detail}>
-          <Link
-            href={storyboardHrefForTask(task.id)}
-            className="task-agent-chip"
-            data-kind={autoChip.kind}
-            onClick={stop}
-            aria-label={`${autoChip.label} — open on Storyboard`}
-          >
-            <Zap size={11} aria-hidden />
-            {autoChip.label}
-          </Link>
-        </HoverTip>
-        <AutoModeSwitch summary={orchestration} compact />
-        {chip}
-      </>
-    );
-  }
+  const autoSwitch = autoMeta && orchestration && !stage.hideAutoSwitch ? <AutoModeSwitch summary={orchestration} compact /> : null;
+  const chip: ReactNode = stageNode || autoSwitch || agentNode ? <>{stageNode}{autoSwitch}{agentNode}</> : null;
 
   const close = () => setDialog(null);
   const dialogs = (
@@ -384,7 +391,7 @@ export function useTaskAgentActions({
           <ImplementTaskDialog open={dialog === "implement" || dialog === "implement-auto"} autoByDefault={dialog === "implement-auto"} task={task} date={date} cwd={cwd} repoName={repoName} onClose={close} />
           <PlanTaskDialog open={dialog === "plan"} task={task} date={date} cwd={cwd} repoName={repoName} onClose={close} />
           {dialog === "auto" && tierDefaults ? (
-            <StartAutoDialog open settings={tierDefaults} busy={startingAuto} onClose={close} onStart={(tiers, save, pause, createPr) => void startOnAuto(tiers, save, pause, createPr)} />
+            <StartAutoDialog open settings={tierDefaults} busy={startingAuto} onClose={close} onStart={(tiers, save, pause, publish) => void startOnAuto(tiers, save, pause, publish)} />
           ) : null}
           <ResumeTaskDialog
             open={dialog === "resume"}
@@ -402,5 +409,5 @@ export function useTaskAgentActions({
   );
 
   const startAction = !latestRun && !orchestration ? menuItems.find((entry) => entry.id === "start-auto") : undefined;
-  return { chip, upstart: enabled && taskRepo ? <TaskUpstartButton {...upstart} /> : null, menuItems, dialogs, startAction };
+  return { chip, upstart: enabled && taskRepo ? <TaskUpstartButton {...upstart} /> : null, menuItems, dialogs, startAction, hideJiraStatus: stage.hideJiraStatus, hideWorkAction: stage.hideWorkAction };
 }

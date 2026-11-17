@@ -1,11 +1,17 @@
 import { capabilityDigestGenerate } from "../../../../../../../packages/shared/actions/capability";
 import { capabilityDigestRead } from "../../../../../../../packages/shared/actions/capability";
-import { listDigests, readLatestDigest, runDigest } from "../../../../lib/capability/digest";
+import { listDigests, runDigest } from "../../../../lib/capability/digest";
+import { readSnapshot } from "../../../../lib/capability/snapshots";
 
 
 export async function GET() {
   return await capabilityDigestRead.handler({}, { execute: async () => {
-    return Response.json({ latest: readLatestDigest(), digests: listDigests() });
+    const digests = listDigests().map((digest) => ({
+      ...digest,
+      fromCreatedAt: digest.fromCreatedAt ?? (digest.fromId ? readSnapshot(digest.fromId)?.createdAt : null) ?? null,
+      repoCount: digest.repoCount ?? readSnapshot(digest.snapshotId)?.repoCount,
+    }));
+    return Response.json({ latest: digests[0] ?? null, digests });
   } }) as Response;
 }
 

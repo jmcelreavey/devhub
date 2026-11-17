@@ -57,8 +57,14 @@ const router = createBrowserRouter([{
   errorElement: <AppError />,
   loader: loadApp,
   hydrateFallbackElement: <RouteLoading />,
-  shouldRevalidate: ({ currentUrl, nextUrl, defaultShouldRevalidate }) =>
-    currentUrl.pathname === nextUrl.pathname && currentUrl.search !== nextUrl.search ? false : defaultShouldRevalidate,
+  shouldRevalidate: ({ currentUrl, nextUrl, formMethod, defaultShouldRevalidate }) => {
+    if (formMethod) return defaultShouldRevalidate;
+    if (currentUrl.pathname === "/setup" || nextUrl.pathname === "/setup") return true;
+    // Explicit retries keep the URL; ordinary navigation reuses the initial setup check.
+    return currentUrl.pathname === nextUrl.pathname && currentUrl.search === nextUrl.search
+      ? defaultShouldRevalidate
+      : false;
+  },
   children: [
     ...routes,
     {

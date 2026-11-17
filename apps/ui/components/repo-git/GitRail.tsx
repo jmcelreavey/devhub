@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Layers, Tag } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, Layers, PanelLeftClose, Tag } from "lucide-react";
 import { ContextMenu, useContextMenu } from "@/components/shell/ContextMenu";
 import { usePrStatusMenu } from "@/components/github/PrStatusMenu";
 import { asPrChecksState } from "@/lib/github/pr-status-menu";
@@ -139,6 +139,7 @@ export function GitRail({
   onHookFailure,
   onIndexLock,
   onOpenTab,
+  onCollapse,
   pushing,
   onPush,
 }: {
@@ -149,6 +150,7 @@ export function GitRail({
   onHookFailure: (f: GitHookFailurePayload) => void;
   onIndexLock?: (message: string) => void;
   onOpenTab: (tab: RepoGitTabId) => void;
+  onCollapse?: () => void;
   pushing: boolean;
   onPush: () => void;
 }) {
@@ -160,9 +162,9 @@ export function GitRail({
   // Every section toggles — long tag/branch lists shouldn't push the rest of
   // the rail out of reach, and a collapsed section reads as skippable.
   const [branchesOpen, setBranchesOpen] = useState(true);
-  const [remotesOpen, setRemotesOpen] = useState(false);
+  const [remotesToggled, setRemotesToggled] = useState<boolean | null>(null);
   const [tagsOpen, setTagsOpen] = useState(false);
-  const [stashOpen, setStashOpen] = useState(false);
+  const [stashOpen, setStashOpen] = useState(true);
 
   const localBranches = useMemo(() => summary?.branches ?? [], [summary]);
   const remoteOnly = useMemo(
@@ -170,6 +172,10 @@ export function GitRail({
       (summary?.remoteBranches ?? []).filter((r) => !r.trackedLocalName),
     [summary],
   );
+  // Auto-open remote branches when local branches are sparse so the rail
+  // shows useful refs instead of a mostly blank column.
+  const remotesOpen =
+    remotesToggled ?? (localBranches.length <= 3 && remoteOnly.length > 0 && remoteOnly.length <= 15);
 
   interface RailPr {
     headBranch: string;
@@ -374,12 +380,28 @@ export function GitRail({
 
   return (
     <aside className="repo-git-rail" aria-label="Repository overview">
+      <div className="repo-git-rail-head">
+        <span className="repo-git-rail-head-title">Refs</span>
+        {onCollapse && (
+          <button
+            type="button"
+            className="repo-git-rail-collapse"
+            onClick={onCollapse}
+            title="Hide sidebar — branches, stashes and tags stay available via tabs"
+            aria-label="Hide refs sidebar"
+            aria-expanded
+          >
+            <PanelLeftClose size={12} aria-hidden />
+          </button>
+        )}
+      </div>
       <div className="repo-git-rail-section">
         <SectionHeader
           label="Branches"
           count={localBranches.length}
           open={branchesOpen}
           onToggle={() => setBranchesOpen((v) => !v)}
+          icon={<GitBranch size={10} aria-hidden />}
         />
         {branchesOpen && (summary ? localBranches : []).map((b) => {
           const ahead = b.current ? summary!.ahead : b.ahead ?? 0;
@@ -466,7 +488,7 @@ export function GitRail({
             label="Remotes"
             count={remoteOnly.length}
             open={remotesOpen}
-            onToggle={() => setRemotesOpen((v) => !v)}
+            onToggle={() => setRemotesToggled(!remotesOpen)}
           />
           {remotesOpen &&
             remoteOnly.map((r) => (
@@ -497,24 +519,26 @@ export function GitRail({
         </div>
       )}
 
-      <div className="repo-git-rail-section">
-        <SectionHeader
-          label="Stashes"
-          count={summary?.stashes ?? 0}
-          open={stashOpen}
-          onToggle={() => setStashOpen((v) => !v)}
-          icon={<Layers size={10} aria-hidden />}
-        />
-        {stashOpen && (summary?.stashes ?? 0) > 0 && (
-          <button
-            type="button"
-            className="repo-git-rail-branch"
-            onClick={() => onOpenTab("stash")}
-          >
-            Open stash list
-          </button>
-        )}
-      </div>
+      {(summary?.stashes ?? 0) > 0 && (
+        <div className="repo-git-rail-section">
+          <SectionHeader
+            label="Stashes"
+            count={summary?.stashes ?? 0}
+            open={stashOpen}
+            onToggle={() => setStashOpen((v) => !v)}
+            icon={<Layers size={10} aria-hidden />}
+          />
+          {stashOpen && (
+            <button
+              type="button"
+              className="repo-git-rail-branch"
+              onClick={() => onOpenTab("stash")}
+            >
+              Open stash list
+            </button>
+          )}
+        </div>
+      )}
 
       {(summary?.tags.length ?? 0) > 0 && (
         <div className="repo-git-rail-section repo-git-rail-tags">

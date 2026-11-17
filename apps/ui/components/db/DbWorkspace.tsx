@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Download,
   History,
   Layers,
+  ListFilter,
   Play,
+  RefreshCw,
   Table2,
   Wrench,
   X,
@@ -21,6 +25,8 @@ import { FetchError } from "@/components/ui/FetchError";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { formatRelative } from "@/lib/utils";
+import { useSearchParams } from "@/lib/navigation";
 import { ContextMenu, type ContextMenuGroup } from "@/components/shell/ContextMenu";
 import type { DbObjectSummary } from "../../../core/src/lib/db/introspect-types";
 import { ConnectionRail } from "./ConnectionRail";
@@ -61,6 +67,25 @@ const TABS: readonly [DbTabId, string, LucideIcon][] = [
 
 const TAB_IDS: readonly DbTabId[] = TABS.map(([id]) => id);
 
+/** Rows per page on the Data tab. Matches the preview LIMIT, so a full page means "there may be more". */
+const PAGE_SIZE = 200;
+
+/**
+ * What the Data tab is showing of the selected table.
+ *
+ * One object rather than separate sort and filter state, because the statement
+ * is built from all three: sorting used to rebuild the query from scratch and
+ * silently drop the filter you had just applied.
+ */
+interface Browse {
+  /** A WHERE clause (SQL) or a JSON filter document (Mongo). */
+  filter: string | null;
+  sort: GridSort | null;
+  page: number;
+}
+
+const FIRST_PAGE: Browse = { filter: null, sort: null, page: 0 };
+
 /**
  * The database workspace.
  *
@@ -80,7 +105,11 @@ export function DbWorkspace() {
   const confirm = useConfirm();
   const runSequence = useRef(0);
 
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // `/db?connection=<id>` opens that connection, so a link or an agent's
+  // `ui_open` can land on a database instead of on the picker. Read once: the
+  // rail owns the selection after mount.
+  const searchParams = useSearchParams();
+  const [activeId, setActiveId] = useState<string | null>(() => searchParams.get("connection"));
   const [tab, setTab] = useStoredChoice<DbTabId>("devhub:db:tab", "data", TAB_IDS);
   const [addOpen, setAddOpen] = useState(false);
   const [editingConnection, setEditingConnection] = useState<EditableDbConnection | undefined>();
@@ -98,7 +127,9 @@ export function DbWorkspace() {
   const [runError, setRunError] = useState<string | null>(null);
   const [confirmLabel, setConfirmLabel] = useState("");
   const [preflight, setPreflight] = useState<DbPreflightPayload | null>(null);
-  const [sort, setSort] = useState<GridSort | null>(null);
+  const [browse, setBrowse] = useState<Browse>(FIRST_PAGE);
+  const [historyScope, setHistoryScope] = useState<"connection" | "all">("connection");
+  const [historySearch, setHistorySearch] = useState("");
   const [remedyPendingId, setRemedyPendingId] = useState<string | null>(null);
   const [fixingId, setFixingId] = useState<string | null>(null);
   const [aiSeed, setAiSeed] = useState<string | undefined>(undefined);
@@ -140,9 +171,18 @@ export function DbWorkspace() {
     { refreshInterval: 0, shouldRetryOnError: false },
   );
 
+  // Scoped to the open connection by default. The file is shared by every
+  // connection, and a list of prd statements beside a dev database invites
+  // re-running the wrong one.
+  const historyUrl = useMemo(() => {
+    const params = new URLSearchParams({ limit: "100" });
+    if (historyScope === "connection" && activeId) params.set("connectionId", activeId);
+    if (historySearch.trim()) params.set("q", historySearch.trim());
+    return `/api/db/history?${params.toString()}`;
+  }, [historyScope, activeId, historySearch]);
   const historyQuery = useLive<{ entries: DbHistoryRow[] }>(
-    tab === "history" ? "/api/db/history?limit=100" : null,
-    { refreshInterval: 0 },
+    tab === "history" ? historyUrl : null,
+    { refreshInterval: 0, keepPreviousData: true },
   );
 
   /**
@@ -198,6 +238,7 @@ export function DbWorkspace() {
       setConfirmLabel("");
       setStatement("");
       setRunning(false);
+      setBrowse(FIRST_PAGE);
     },
     [],
   );
@@ -293,65 +334,76 @@ export function DbWorkspace() {
     }
   }, [activeId, toast]);
 
-  /** Open a table: preview its rows and select it for Structure. */
-  const openObject = useCallback(
-    (namespace: string, name: string) => {
-      setSelectedObject({ namespace, name });
-      setSort(null);
+  /**
+   * Show a table on the Data tab: one page of it, filtered and sorted.
+   *
+   * Sorting and paging re-run the statement rather than rearranging the rows in
+   * hand. Sorting the page would order the 200 rows that happened to come back,
+   * which on a million-row table is a different answer from the one the header
+   * promises.
+   */
+  const browseTo = useCallback(
+    (object: { namespace: string; name: string }, next: Browse) => {
+      setSelectedObject(object);
+      setBrowse(next);
       if (!active) return;
-      const preview =
-        active.engine === "mongodb"
-          ? `db.${name}.find({}).limit(200)`
-          : `SELECT * FROM ${quoteFor(active.engine, namespace, name)} LIMIT 200;`;
-      setStatement(preview);
+      const sql = browseStatement(active.engine, object, next);
+      setStatement(sql);
       setTab("data");
-      void run(preview);
+      void run(sql);
     },
     [active, run, setTab],
   );
 
-  /**
-   * Sort by re-running with an ORDER BY, not by sorting the rows in hand.
-   *
-   * Sorting the page would order the 200 rows that happened to come back, which
-   * on a million-row table is a different answer from the one the header
-   * promises. Rewriting the statement is the only version that is true.
-   */
-  const applySort = useCallback(
-    (next: GridSort) => {
-      if (!active || !selectedObject) return;
-      setSort(next);
-      const target = quoteFor(active.engine, selectedObject.namespace, selectedObject.name);
-      const sql =
-        active.engine === "mongodb"
-          ? `db.${selectedObject.name}.find({}).sort({ ${JSON.stringify(next.column)}: ${
-              next.direction === "asc" ? 1 : -1
-            } }).limit(200)`
-          : `SELECT * FROM ${target} ORDER BY ${quoteIdent(next.column)} ${
-              next.direction === "asc" ? "ASC" : "DESC"
-            } LIMIT 200;`;
-      setStatement(sql);
-      void run(sql);
-    },
-    [active, selectedObject, run],
+  /** Open a table: preview its rows and select it for Structure. */
+  const openObject = useCallback(
+    (namespace: string, name: string) => browseTo({ namespace, name }, FIRST_PAGE),
+    [browseTo],
   );
 
-  /** A context-menu filter rewrites the current preview rather than appending blindly. */
-  const applyFilter = useCallback(
-    (clause: string) => {
-      if (!active || !selectedObject) return;
-      const sql =
-        active.engine === "mongodb"
-          ? `db.${selectedObject.name}.find(${clause}).limit(200)`
-          : `SELECT * FROM ${quoteFor(
-              active.engine,
-              selectedObject.namespace,
-              selectedObject.name,
-            )}\nWHERE ${clause}\nLIMIT 200;`;
-      setStatement(sql);
-      void run(sql);
+  const applySort = useCallback(
+    (next: GridSort) => {
+      if (selectedObject) browseTo(selectedObject, { ...browse, sort: next, page: 0 });
     },
-    [active, selectedObject, run],
+    [browse, browseTo, selectedObject],
+  );
+
+  /** A context-menu filter replaces the current one and keeps the sort. */
+  const applyFilter = useCallback(
+    (clause: string | null) => {
+      if (selectedObject) browseTo(selectedObject, { ...browse, filter: clause, page: 0 });
+    },
+    [browse, browseTo, selectedObject],
+  );
+
+  const goToPage = useCallback(
+    (page: number) => {
+      if (selectedObject) browseTo(selectedObject, { ...browse, page: Math.max(0, page) });
+    },
+    [browse, browseTo, selectedObject],
+  );
+
+  /**
+   * Load a history entry into the editor.
+   *
+   * The list carries summaries, so the full text is fetched on pick — pasting
+   * the 200-character summary of a long statement would hand back a query that
+   * fails, or worse, runs as something else.
+   */
+  const pickHistory = useCallback(
+    async (entry: DbHistoryRow) => {
+      let sql = entry.statement;
+      try {
+        const params = new URLSearchParams({ full: "true", limit: "200", connectionId: entry.connectionId });
+        const data = await fetchDbJson<{ entries: DbHistoryRow[] }>(`/api/db/history?${params.toString()}`);
+        sql = data.entries.find((candidate) => candidate.id === entry.id)?.statement ?? sql;
+      } catch {
+        // The summary is still a usable starting point for a short statement.
+      }
+      setStatement(sql);
+      setTab("query");
+    },
+    [setTab],
   );
 
   const copy = useCallback(
@@ -521,7 +573,7 @@ export function DbWorkspace() {
           // silently disables "Copy row as INSERT", sorting and the identity
           // note — all of which need a table, not just a result set.
           setSelectedObject({ namespace: object.namespace, name: object.name });
-          setSort(null);
+          setBrowse(FIRST_PAGE);
           setStatement(sql);
           setTab("data");
           void run(sql);
@@ -590,6 +642,24 @@ export function DbWorkspace() {
    */
   const rowEdits = useRowEdits(lastResult, detail?.identity ?? null);
   const editable = Boolean(detail?.editable) && !rowEdits.blocked && tab === "data";
+
+  /**
+   * Whether the grid is showing the table page, or a statement the user wrote.
+   *
+   * The Data and Query tabs share one result, so paging controls only make
+   * sense while the statement is still the one this page built.
+   */
+  const browsing =
+    active !== null &&
+    selectedObject !== null &&
+    statement === browseStatement(active.engine, selectedObject, browse);
+  const pageStart = browse.page * PAGE_SIZE;
+  const pageRows = lastResult?.rows.length ?? 0;
+  const estimatedRows = selectedObject
+    ? schema?.objects.find(
+        (o) => o.name === selectedObject.name && o.namespace === selectedObject.namespace,
+      )?.estimatedRows
+    : undefined;
 
   return (
     <div className="db-workspace">
@@ -734,7 +804,7 @@ export function DbWorkspace() {
                   ))}
 
                 {tab === "history" && (
-                  historyQuery.isLoading ? (
+                  historyQuery.isLoading && !historyQuery.data ? (
                     <SkeletonRows count={7} height={32} variant="list" />
                   ) : historyQuery.error ? (
                     <FetchError
@@ -745,10 +815,12 @@ export function DbWorkspace() {
                   ) : (
                     <HistoryList
                       entries={historyQuery.data?.entries ?? []}
-                      onPick={(sql) => {
-                        setStatement(sql);
-                        setTab("query");
-                      }}
+                      scope={historyScope}
+                      onScope={setHistoryScope}
+                      search={historySearch}
+                      onSearch={setHistorySearch}
+                      connectionLabel={active.label}
+                      onPick={(entry) => void pickHistory(entry)}
                     />
                   )
                 )}
@@ -837,6 +909,92 @@ export function DbWorkspace() {
                       </div>
                     )}
 
+                    {tab === "data" && selectedObject && (
+                      <div className="db-data-bar">
+                        <strong className="db-data-title">{selectedObject.name}</strong>
+                        {browsing && browse.filter && (
+                          <span className="db-data-filter" title={browse.filter}>
+                            <ListFilter size={12} aria-hidden />
+                            <code>{browse.filter}</code>
+                            <button
+                              type="button"
+                              onClick={() => applyFilter(null)}
+                              aria-label="Clear filter"
+                            >
+                              <X size={12} aria-hidden />
+                            </button>
+                          </span>
+                        )}
+                        {!browsing && lastResult && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={() => browseTo(selectedObject, browse)}
+                          >
+                            Back to table rows
+                          </button>
+                        )}
+                        <span className="db-data-spacer" />
+                        {browsing && lastResult && (
+                          <>
+                            <span className="db-data-range">
+                              {pageRows === 0
+                                ? browse.page > 0
+                                  ? "No more rows"
+                                  : "No rows"
+                                : `Rows ${(pageStart + 1).toLocaleString()}–${(pageStart + pageRows).toLocaleString()}`}
+                              {!browse.filter && estimatedRows !== undefined && pageRows > 0 &&
+                                ` of ~${formatRowCount(estimatedRows)}`}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              onClick={() => goToPage(browse.page - 1)}
+                              disabled={running || browse.page === 0}
+                              aria-label="Previous page"
+                            >
+                              <ChevronLeft size={14} aria-hidden />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              onClick={() => goToPage(browse.page + 1)}
+                              disabled={running || pageRows < PAGE_SIZE}
+                              aria-label="Next page"
+                            >
+                              <ChevronRight size={14} aria-hidden />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => browseTo(selectedObject, browsing ? browse : FIRST_PAGE)}
+                          disabled={running}
+                          aria-label="Reload rows"
+                        >
+                          {/* Spin only for the reload the user just asked for. */}
+                          <RefreshCw size={13} className={running ? "animate-spin" : undefined} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() =>
+                            void downloadDbExport(active.id, {
+                              // The whole filtered table, not the page in view.
+                              statement: browseStatement(active.engine, selectedObject, { ...browse, page: 0 }, 10_000),
+                              format: "csv",
+                              name: selectedObject.name,
+                            }).then((outcome) => {
+                              if (!outcome.ok) toast.error(outcome.message);
+                            })
+                          }
+                        >
+                          <Download size={13} aria-hidden /> CSV
+                        </button>
+                      </div>
+                    )}
+
                     {/* Available on both tabs: on Data it is how you get from a
                         table you are staring at to the query you actually want. */}
                     <AiSqlBar
@@ -862,7 +1020,7 @@ export function DbWorkspace() {
                           result={lastResult}
                           engine={active.engine}
                           table={selectedObject}
-                          sort={sort}
+                          sort={browsing ? browse.sort : null}
                           onSort={applySort}
                           onFilterBy={applyFilter}
                           onAskAi={(prompt) => setAiSeed(prompt)}
@@ -1031,30 +1189,114 @@ function ConnectionProblem({
 
 function HistoryList({
   entries,
+  scope,
+  onScope,
+  search,
+  onSearch,
+  connectionLabel,
   onPick,
 }: {
   entries: DbHistoryRow[];
-  onPick: (statement: string) => void;
+  scope: "connection" | "all";
+  onScope: (scope: "connection" | "all") => void;
+  search: string;
+  onSearch: (value: string) => void;
+  connectionLabel: string;
+  onPick: (entry: DbHistoryRow) => void;
 }) {
-  if (entries.length === 0) {
-    return <EmptyState title="No history yet" subtitle="Queries you run appear here." bare />;
-  }
   return (
-    <ul className="db-history">
-      {entries.map((entry) => (
-        <li key={entry.id}>
-          <button type="button" className="db-history-row" onClick={() => onPick(entry.statement)}>
-            <span className={kindBadgeClass(entry.kind)}>{entry.kind}</span>
-            <code className="db-history-statement">{entry.statement}</code>
-            <span className="db-history-meta">
-              {entry.connectionLabel} · {formatDuration(entry.durationMs)}
-              {entry.ok ? ` · ${entry.rowCount ?? 0} rows` : " · failed"}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className="db-history-pane">
+      <div className="db-history-bar">
+        <SearchInput
+          value={search}
+          onChange={onSearch}
+          placeholder="Search statements"
+          wrapperClassName="db-history-search"
+        />
+        <div className="db-tabs" role="group" aria-label="History scope">
+          {(["connection", "all"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`db-tab${scope === id ? " is-active" : ""}`}
+              onClick={() => onScope(id)}
+              aria-pressed={scope === id}
+            >
+              {id === "connection" ? connectionLabel : "All connections"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {entries.length === 0 ? (
+        <EmptyState
+          title={search.trim() ? "No matches" : "No history yet"}
+          subtitle={
+            search.trim()
+              ? `No statement matches “${search.trim()}”.`
+              : scope === "connection"
+                ? `Queries you run against ${connectionLabel} appear here.`
+                : "Queries you run appear here."
+          }
+          bare
+        />
+      ) : (
+        <ul className="db-history">
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              <button
+                type="button"
+                className="db-history-row"
+                onClick={() => onPick(entry)}
+                title={entry.ok ? "Open in the Query tab" : entry.error}
+              >
+                <span className={kindBadgeClass(entry.kind)}>{entry.kind}</span>
+                <code className="db-history-statement">{entry.statement}</code>
+                <span className="db-history-meta">
+                  {scope === "all" && `${entry.connectionLabel} · `}
+                  {entry.ok ? (
+                    `${entry.rowCount ?? 0} rows · ${formatDuration(entry.durationMs)}`
+                  ) : (
+                    <span className="db-history-failed">failed</span>
+                  )}
+                  {` · ${formatRelative(entry.at)}`}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
+}
+
+/**
+ * The statement behind one page of a table.
+ *
+ * Built in one place so sort, filter and page always compose — and so the
+ * workspace can tell "still browsing the table" from "ran something else" by
+ * comparing against it.
+ */
+function browseStatement(
+  engine: string,
+  object: { namespace: string; name: string },
+  browse: Browse,
+  limit = PAGE_SIZE,
+): string {
+  const offset = browse.page * PAGE_SIZE;
+  if (engine === "mongodb") {
+    const sort = browse.sort
+      ? `.sort({ ${JSON.stringify(browse.sort.column)}: ${browse.sort.direction === "asc" ? 1 : -1} })`
+      : "";
+    return `db.${object.name}.find(${browse.filter ?? "{}"})${sort}${offset ? `.skip(${offset})` : ""}.limit(${limit})`;
+  }
+  const clauses = [`SELECT * FROM ${quoteFor(engine, object.namespace, object.name)}`];
+  if (browse.filter) clauses.push(`WHERE ${browse.filter}`);
+  if (browse.sort) {
+    clauses.push(`ORDER BY ${quoteIdent(browse.sort.column)} ${browse.sort.direction === "asc" ? "ASC" : "DESC"}`);
+  }
+  clauses.push(`LIMIT ${limit}${offset ? ` OFFSET ${offset}` : ""};`);
+  // A bare preview stays on one line; anything with clauses reads better stacked.
+  return clauses.join(clauses.length > 2 ? "\n" : " ");
 }
 
 /** Qualified, quoted table reference for the preview query. */

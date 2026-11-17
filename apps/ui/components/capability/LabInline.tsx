@@ -45,7 +45,7 @@ const LAB_BUILT_EVENT = "devhub:lab-built";
  */
 export function useLabRecords(repoName?: string) {
   const key = `/api/capability/journey${repoName ? `?repoName=${encodeURIComponent(repoName)}` : ""}`;
-  const { data, mutate } = useLive<{ labs: LabRecordSummary[] }>(key, {
+  const { data, error, isLoading, mutate } = useLive<{ labs: LabRecordSummary[] }>(key, {
     refreshInterval: 0,
     revalidateOnFocus: false,
   });
@@ -56,7 +56,7 @@ export function useLabRecords(repoName?: string) {
   }, [mutate]);
   const records = data?.labs ?? [];
   const bySignal = new Map(records.map((r) => [r.signalId, r]));
-  return { records, bySignal };
+  return { records, bySignal, error, isLoading, mutate };
 }
 
 export interface LabState {
@@ -267,9 +267,10 @@ export function LabButton({
   return (
     <button
       type="button"
-      className="btn btn-ghost text-xs"
+      className="btn btn-ghost min-h-11 text-xs sm:min-h-8"
       style={{ padding: compact ? "3px 7px" : "4px 8px", color: done ? "var(--accent-text, var(--accent))" : undefined }}
       onClick={onClick}
+      disabled={loading}
     >
       {loading ? (
         <Loader2 size={size} className="animate-spin" />

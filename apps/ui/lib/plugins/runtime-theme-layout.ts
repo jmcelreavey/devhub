@@ -172,7 +172,7 @@ export function observeRuntimeScene(update: (geometry: RuntimeSceneGeometry | nu
   }
   function invalidate() {
     if (!active) return;
-    if (!dirty) { dirty = true; update(null); }
+    if (!dirty) dirty = true;
     window.clearTimeout(timer);
     const editing = Boolean(document.activeElement?.closest(RUNTIME_THEME_EDITING));
     const delay = Math.max(editing ? 250 : 80, 200 - (performance.now() - lastMeasure));

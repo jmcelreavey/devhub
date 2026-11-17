@@ -2,7 +2,9 @@
  * Pure helpers for Resume with Agent + task-row agent-run chips.
  * Orchestration (follow-up vs new dispatch) lives in resume-task-agent.ts.
  */
-import { buildTaskImplementPrompt,taskImplementPlanUrl } from "./implement-prompt.ts";
+import { buildTaskImplementPrompt, TASK_FOCUSED_CHECK_INSTRUCTION, taskImplementPlanUrl } from "./implement-prompt.ts";
+import { TASK_STATUS_UPDATE_INSTRUCTION } from "../../task-note/status-update.ts";
+import { buildPrMergeConflictPrompt } from "../github/merge-conflict-prompt.ts";
 import type { TaskAgentRunRecord,TaskAgentRunStatus,TaskPrAttention } from "../../tasks/agent-runs.ts";
 
 /** Sidecar statuses where the human can pick work back up. */
@@ -99,6 +101,11 @@ export interface BuildTaskAgentResumePromptInput {
   priorRunId?: string;
   /** The run's PR needs fixing — the resume is about this, not the original plan. */
   attention?: Pick<TaskPrAttention, "kind" | "summary"> & { prUrl?: string };
+  /** Resolve is authorised to push fixes to this existing PR, but never to post replies. */
+  resolvePrUrl?: string;
+  /** The user requested a merge; resolve conflicts and finish that merge. */
+  resolveMergeConflicts?: boolean;
+  fixPipeline?: boolean;
   /**
    * Prior Agent Activity notes (interactive agent_interactive_note / result text).
    * Prefer formatAgentActivityTrailForResume so Resume steers from the audit trail.
@@ -145,7 +152,22 @@ export function formatAgentActivityTrailForResume(
  */
 export function buildTaskAgentResumePrompt(input: BuildTaskAgentResumePromptInput): string {
   const planUrl = taskImplementPlanUrl(input);
-  const base = buildTaskImplementPrompt(input);
+  const base = input.resolvePrUrl && input.resolveMergeConflicts ? [
+    buildPrMergeConflictPrompt(input.resolvePrUrl),
+    `Task plan URL: ${planUrl}`,
+    ...(input.cwd ? [`Working tree: ${input.cwd}. Check that its branch belongs to this PR before editing.`] : []),
+    TASK_STATUS_UPDATE_INSTRUCTION,
+    TASK_FOCUSED_CHECK_INSTRUCTION,
+  ].join("\n") : input.resolvePrUrl ? [
+    input.fixPipeline
+      ? `Use the devhub-fix-pipeline skill to investigate and fix the failing checks on ${input.resolvePrUrl}. Read the failed job logs, classify flake vs real failure, reproduce locally where practical, and verify the fix without skipping tests or bypassing checks.`
+      : `Use the devhub-resolve-pr-feedback skill to address the current review on ${input.resolvePrUrl}.`,
+    `Task plan URL: ${planUrl}`,
+    ...(input.cwd ? [`Working tree: ${input.cwd}. Check that its branch belongs to this PR before editing.`] : []),
+    TASK_STATUS_UPDATE_INSTRUCTION,
+    TASK_FOCUSED_CHECK_INSTRUCTION,
+    "The user authorised commits and pushes of verified fixes to this PR's existing branch. Ask before posting any reply, review comment, issue comment, Jira comment, Slack message, or chat message to another person on the user's behalf. If a request should not be applied, explain why and offer a draft reply for approval. Do not merge, create another PR, transition Jira, or complete the task without separate approval.",
+  ].join("\n") : buildTaskImplementPrompt(input);
   const handoff = input.handoff.replace(/\r\n/g, "\n").trim();
   const lines = [
     "RESUME an in-progress DevHub task — do not start from scratch.",
@@ -157,7 +179,13 @@ export function buildTaskAgentResumePrompt(input: BuildTaskAgentResumePromptInpu
       "",
       `FIX THE PULL REQUEST FIRST${input.attention.prUrl ? ` (${input.attention.prUrl})` : ""}:`,
       `${ATTENTION_LABEL[input.attention.kind]} — ${input.attention.summary}`,
-      "Read the full failure or review with gh (gh pr checks / gh pr view --comments), fix it on the same branch, and ask before pushing.",
+      input.resolveMergeConflicts
+        ? "Resolve the merge conflicts first, then recheck any outstanding review feedback before merging under the approval boundary below."
+        : input.fixPipeline
+        ? "Read the failed checks and job logs. Fix the pipeline on this PR's existing branch under the approval boundary below."
+        : input.resolvePrUrl
+        ? "Read the full review, including inline comments. Follow the resolution skill and the user's approval boundary below."
+        : "Read the full failure or review with gh (gh pr checks / gh pr view --comments), fix it on the same branch, and ask before pushing.",
     );
   }
   if (handoff) {

@@ -39,8 +39,8 @@ export function localRepoDirs(): Array<{ name: string; path: string }> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function collectManifests(): { manifests: RepoManifest[]; reposScanned: number } {
-  const repos = localRepoDirs();
+export function collectManifests(repoPaths?: ReadonlySet<string>): { manifests: RepoManifest[]; reposScanned: number } {
+  const repos = localRepoDirs().filter((repo) => !repoPaths || repoPaths.has(path.resolve(repo.path)));
   const manifests: RepoManifest[] = [];
 
   for (const repo of repos) {
@@ -50,8 +50,8 @@ export function collectManifests(): { manifests: RepoManifest[]; reposScanned: n
   return { manifests, reposScanned: repos.length };
 }
 
-export function runReleaseRadar(options: AnalyseOptions = {}): ReleaseRadarResult {
-  const { manifests, reposScanned } = collectManifests();
+export function runReleaseRadar(options: AnalyseOptions = {}, repoPaths?: ReadonlySet<string>): ReleaseRadarResult {
+  const { manifests, reposScanned } = collectManifests(repoPaths);
   return {
     advisories: analyseManifests(manifests, options),
     reposWithManifests: new Set(manifests.map((m) => m.repoName)).size,

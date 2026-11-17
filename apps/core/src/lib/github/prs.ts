@@ -1,7 +1,8 @@
 import type { GithubPrAuthor, GithubPrRow, GithubPrsApiPayload, RecentlyReviewedPr, PrChecksState } from "../../../../../packages/shared/github/pr-types";
 export type { GithubPrAuthor, GithubPrRow, GithubPrsApiPayload, RecentlyReviewedPr } from "../../../../../packages/shared/github/pr-types";
 
-import { execGh } from "../gh-exec";
+import { execGh, mapGithubCliError } from "../gh-exec";
+import { z } from "zod";
 import { emitCoreEvent } from "../../domains/events/core-events";
 import type { PrFeedbackSnapshot } from "../../../../../packages/shared/github/pr-types";
 import { getRepoRoot } from "../notes/dir";
@@ -124,8 +125,31 @@ export async function searchIssues(query: string, limit: number): Promise<Search
   return allItems;
 }
 
-async function searchOpenPrs(query: string): Promise<SearchIssueItem[]> {
-  return searchIssues(query, MAX_LIST);
+const SearchPr = z.object({
+  number: z.number(), title: z.string(), url: z.string(), createdAt: z.string(), updatedAt: z.string(),
+  repository: z.object({ nameWithOwner: z.string() }), author: z.object({ login: z.string(), avatarUrl: z.string() }).nullable(),
+  state: z.enum(["OPEN", "CLOSED", "MERGED"]), isDraft: z.boolean(), headRefOid: z.string(),
+  reviewDecision: z.enum(["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"]).nullable(),
+  mergeable: z.enum(["MERGEABLE", "CONFLICTING", "UNKNOWN"]).optional(),
+  latestOpinionatedReviews: z.object({ nodes: z.array(z.object({ state: z.string() }).nullable()) }),
+});
+
+async function searchOpenPrs(query: string): Promise<{ rows: GithubPrRow[]; viewerLogin: string }> {
+  // Search returns review state with each row; expensive CI and feedback details can arrive later.
+  const { stdout } = await execGh(["api", "graphql", "-f", `query=query($q:String!){search(query:$q,type:ISSUE,first:${MAX_LIST}){nodes{...on PullRequest{
+    number title url createdAt updatedAt repository{nameWithOwner} author{login avatarUrl}
+    state isDraft headRefOid reviewDecision mergeable latestOpinionatedReviews(first:100,writersOnly:true){nodes{state}}
+  }}} viewer{login}}`, "-f", `q=${query}`]);
+  const result = z.object({ errors: z.array(z.unknown()).optional(), data: z.object({ search: z.object({ nodes: z.array(SearchPr.nullable()) }), viewer: z.object({ login: z.string() }) }).nullable().optional() }).parse(JSON.parse(stdout));
+  if (result.errors?.length || !result.data) throw new Error("GitHub couldn't load PR review states.");
+  return { viewerLogin: result.data.viewer.login, rows: result.data.search.nodes.flatMap((node) => node ? [{
+    number: node.number, title: node.title, url: node.url, repo: node.repository.nameWithOwner,
+    createdAt: node.createdAt, updatedAt: node.updatedAt, author: node.author ?? undefined,
+    prState: prStateFrom({ state: node.state, mergedAt: node.state === "MERGED" ? node.updatedAt : null }),
+    draft: node.isDraft, headSha: node.headRefOid, reviewDecision: node.reviewDecision ?? undefined,
+    mergeable: node.mergeable,
+    approved: node.reviewDecision ? node.reviewDecision === "APPROVED" : isApprovedMetaNode(node),
+  }] : []) };
 }
 
 interface PrListMetaNode {
@@ -139,6 +163,7 @@ interface PrListMetaNode {
   isDraft?: boolean | null;
   headRefOid?: string | null;
   reviewDecision?: string | null;
+  mergeable?: GithubPrRow["mergeable"];
   latestOpinionatedReviews?: { nodes?: Array<{ state?: string } | null> | null } | null;
   commits?: {
     nodes?: Array<{
@@ -171,6 +196,7 @@ export interface PrListMeta {
   headSha?: string;
   approved: boolean;
   reviewDecision?: GithubPrRow["reviewDecision"];
+  mergeable?: GithubPrRow["mergeable"];
   checks: PrChecksState;
   checkCounts: { passed: number; failed: number; pending: number };
 }
@@ -196,6 +222,7 @@ fragment prListMeta on PullRequest {
   isDraft
   headRefOid
   reviewDecision
+  mergeable
   latestOpinionatedReviews(first: 50, writersOnly: true) { nodes { state } }
   commits(last: 1) {
     nodes {
@@ -257,7 +284,7 @@ export function checksFromMetaNode(node: PrListMetaNode): {
  * Best-effort approval + CI glance for both open queues in one GraphQL search.
  * A failed lookup must not take down the PR list.
  */
-export interface PrListMetaLookup extends Map<string, PrListMeta> { warning?: string }
+export interface PrListMetaLookup extends Map<string, PrListMeta> { warning?: string; rateLimited?: boolean }
 
 export async function fetchPrListMetaByUrl(rows?: readonly GithubPrRow[]): Promise<PrListMetaLookup> {
   const out: PrListMetaLookup = new Map();
@@ -281,6 +308,7 @@ export async function fetchPrListMetaByUrl(rows?: readonly GithubPrRow[]): Promi
             const transient = /\\b(429|5\\d\\d)\\b|timed? out|timeout|ECONNRESET|ETIMEDOUT|temporar|rate limit/i.test(message);
             if (attempt === 0 && transient) continue;
             out.warning = "Some PR details are unavailable. Retry to refresh them.";
+            if (/rate limit|\b429\b|secondary rate/i.test(message)) out.rateLimited = true;
             return {};
           }
         }
@@ -323,6 +351,7 @@ export async function fetchPrListMetaByUrl(rows?: readonly GithubPrRow[]): Promi
         ...(node.headRefOid ? { headSha: node.headRefOid } : {}),
         approved: isApprovedMetaNode(node),
         ...(reviewDecision ? { reviewDecision } : {}),
+        mergeable: node.mergeable,
         checks,
         checkCounts,
       });
@@ -336,7 +365,7 @@ export async function fetchPrListMetaByUrl(rows?: readonly GithubPrRow[]): Promi
 
 /** Keep feedback on recently closed PRs available to task follow-ups. */
 export async function fetchPrFeedbackMeta(): Promise<PrListMetaLookup> {
-  const items = await searchOpenPrs("author:@me is:pr sort:updated-desc");
+  const items = await searchIssues("author:@me is:pr sort:updated-desc", MAX_LIST);
   return fetchPrListMetaByUrl(items.map(rowFromSearchItem));
 }
 
@@ -344,22 +373,34 @@ export async function fetchPrFeedbackMeta(): Promise<PrListMetaLookup> {
  * All open PRs you authored and PRs awaiting your review, using the GitHub Search API
  * across all repositories (not limited to locally cloned repos).
  */
-export async function fetchMyGithubPrs({ includeDetails = true }: { includeDetails?: boolean } = {}): Promise<{ authored: GithubPrRow[]; reviews: GithubPrRow[]; feedbackPrs?: PrFeedbackSnapshot[] }> {
-  // One parallel GraphQL lookup for approval + CI counts is cheaper than N× `gh pr view`.
-  const [authoredItems, reviewItems, metaByUrl] = await Promise.all([
-    searchOpenPrs("author:@me is:pr state:open sort:updated-desc"),
-    searchOpenPrs("review-requested:@me is:pr state:open sort:updated-desc"),
+export async function fetchMyGithubPrs({ includeDetails = true }: { includeDetails?: boolean } = {}): Promise<{ authored: GithubPrRow[]; reviews: GithubPrRow[]; assigned?: GithubPrRow[]; viewerLogin?: string; feedbackPrs?: PrFeedbackSnapshot[]; sourceErrors?: GithubPrsApiPayload["sourceErrors"] }> {
+  const [searches, metaByUrl] = await Promise.all([
+    Promise.allSettled([
+      searchOpenPrs("author:@me is:pr state:open sort:updated-desc"),
+      searchOpenPrs("review-requested:@me is:pr state:open sort:updated-desc"),
+      searchOpenPrs("assignee:@me is:pr state:open sort:updated-desc"),
+    ]),
     includeDetails ? fetchPrListMetaByUrl() : Promise.resolve(new Map<string, PrListMeta>()),
   ]);
+  if (searches.every(result => result.status === "rejected") && searches[0].status === "rejected") throw searches[0].reason;
+  const sourceErrors: NonNullable<GithubPrsApiPayload["sourceErrors"]> = {};
+  const readSearch = (source: "authored" | "reviews" | "assigned", result: typeof searches[number]) => {
+    if (result.status === "fulfilled") return result.value;
+    sourceErrors[source] = mapGithubCliError(result.reason).error;
+    return { rows: [], viewerLogin: undefined };
+  };
+  const authoredItems = readSearch("authored", searches[0]);
+  const reviewItems = readSearch("reviews", searches[1]);
+  const assignedItems = readSearch("assigned", searches[2]);
 
-  const withMeta = (item: SearchIssueItem): GithubPrRow => {
-    const row = rowFromSearchItem(item);
+  const withMeta = (row: GithubPrRow): GithubPrRow => {
     const meta = metaByUrl.get(row.url);
     if (!meta) return row;
     return {
       ...row,
-      ...(meta.approved ? { approved: true } : {}),
-      ...(meta.reviewDecision ? { reviewDecision: meta.reviewDecision } : {}),
+      approved: meta.approved,
+      reviewDecision: meta.reviewDecision,
+      mergeable: meta.mergeable,
       draft: meta.draft,
       ...(meta.headSha ? { headSha: meta.headSha } : {}),
       checks: meta.checks,
@@ -369,13 +410,16 @@ export async function fetchMyGithubPrs({ includeDetails = true }: { includeDetai
 
   // Sequential, not Promise.all: each call may prune and rewrite the same file.
   const authoredRaw = await applySkippedPrs(
-    dedupeBy(authoredItems.map(withMeta), "url").slice(0, MAX_LIST),
+    dedupeBy(authoredItems.rows.map(withMeta), "url").slice(0, MAX_LIST),
   );
   const reviewsRaw = await applySkippedPrs(
-    dedupeBy(reviewItems.map(withMeta), "url").slice(0, MAX_LIST),
+    dedupeBy(reviewItems.rows.map(withMeta), "url").slice(0, MAX_LIST),
   );
 
-  return { authored: authoredRaw, reviews: reviewsRaw, feedbackPrs: [...metaByUrl.values()].flatMap((meta) => meta.feedback ? [meta.feedback] : []) };
+  const assigned = await applySkippedPrs(dedupeBy([...reviewItems.rows, ...assignedItems.rows].map(withMeta), "url"));
+  return { authored: authoredRaw, reviews: reviewsRaw, assigned, viewerLogin: authoredItems.viewerLogin ?? reviewItems.viewerLogin ?? assignedItems.viewerLogin,
+    ...(Object.keys(sourceErrors).length ? { sourceErrors } : {}),
+    feedbackPrs: [...metaByUrl.values()].flatMap((meta) => meta.feedback ? [meta.feedback] : []) };
 }
 
 const MAX_RECENTLY_REVIEWED = 10;
@@ -392,7 +436,7 @@ export async function fetchRecentlyReviewedPrs(
   const q = `reviewed-by:${login} is:pr -author:@me updated:>=${sinceYmd} sort:updated-desc`;
   const path = `/search/issues?per_page=50&q=${encodeURIComponent(q)}`;
 
-  let items: SearchIssueItem[] = [];
+  let items: SearchIssueItem[];
   try {
     const { stdout } = await execGh(["api", path]);
     const data = JSON.parse(stdout) as SearchIssuesResponse;
@@ -481,6 +525,7 @@ export function dropPrFromGithubPrsCache(url: string): void {
       ...data,
       authored: data.authored.filter((row) => row.url !== url),
       reviews: data.reviews.filter((row) => row.url !== url),
+      assigned: data.assigned?.filter((row) => row.url !== url),
     },
   };
   emitCoreEvent("board");

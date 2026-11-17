@@ -85,8 +85,8 @@ export function registerResourceTools(server: McpServer, ctx: Context): void {
           if (entry.type === "dir") return (entry.children ?? []).flatMap(walk);
           return [
             {
-              uri: `devhub://notes/${entry.path.replace(/\.json$/i, "")}`,
-              name: entry.path.replace(/\.json$/i, ""),
+              uri: `devhub://notes/${entry.path.replace(/\.(?:json|md)$/i, "")}`,
+              name: entry.path.replace(/\.(?:json|md)$/i, ""),
               mimeType: "text/markdown",
             },
           ];

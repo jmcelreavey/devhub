@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskOutputChoice } from "./TaskOutputChoice";
+import { taskOutputPrompt, type TaskOutputFormat } from "@shared/ui-lib/tasks/output-format";
 import { AgentCapacityPanel } from "@/components/agents/AgentCapacityPanel";
 import { EffortSelect, rememberEffort, rememberedEffortFor } from "@/components/agents/EffortSelect";
 import { extraTaskInstructions, taskAutoLaunchOptions, useTaskAutoLaunch } from "./task-auto-launch";
@@ -14,6 +16,7 @@ import { useWorkspaceTabs } from "@/components/shell/WorkspaceTabs";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { ModalShell } from "@/components/shell/ModalShell";
 import { AGENT_HANDOFF_EVENT,agentsHref,handoffPrompt,requestAgentConversation,type AgentHandoff } from "@/lib/agent-handoff";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 /** One row of GET /api/agent/connection. */
 interface LaunchAgent { id: string; name: string; ready: boolean; models: string[]; thinking?: Record<string, { id: string; label?: string }[]>; error?: string }
@@ -27,6 +30,7 @@ import { Bot, RotateCw } from "lucide-react";
 import Link from "@/lib/navigation";
 import { usePathname,useRouter } from "@/lib/navigation";
 import { useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from "react";
+import { AutoPublishChoice, autoPublishFlags, useAutoPublish } from "@/components/storyboard/AutoPublishChoice";
 
 export interface LaunchIntent extends AgentHandoff { requestId: string }
 
@@ -38,7 +42,7 @@ export function AgentLaunchSheet() {
     const open = (event: Event) => {
       const detail = (event as CustomEvent<AgentHandoff>).detail;
       if (!detail?.title) return;
-      token.current = crypto.randomUUID();
+      token.current = randomUUID();
       setIntent({ ...detail, requestId: token.current });
     };
     const navigate = (event: Event) => {
@@ -115,13 +119,15 @@ export function AgentLaunchForm({
   const [tier, setTier] = useState<ModelTier>();
   const [tierCustomized, setTierCustomized] = useState(false);
   const [saveTier, setSaveTier] = useState(false);
-  const [worktree, setWorktree] = useState(intent.worktree ?? intent.kind !== "review");
+  const [worktree, setWorktree] = useState(intent.worktree ?? false);
   const isImplement = intent.stage === "implement";
   const canAuto = allowAuto && isImplement && !!intent.taskId && !!intent.taskDate && !intent.parentRunId && !intent.resumeSessionId && !intent.kind;
   const { profile, profileError, runOnAuto, setRunOnAuto } = useTaskAutoLaunch(canAuto, autoByDefault);
   const [pauseAfterPlan, setPauseAfterPlan] = useState(true);
   const [skipPlan, setSkipPlan] = useState(false);
-  const [createPr, setCreatePr] = useState(false);
+  const [outputFormat, setOutputFormat] = useState<TaskOutputFormat>("notes");
+  const canChooseOutput = !!intent.taskId && !!intent.taskDate && (isImplement || intent.stage === "plan") && !intent.resumeSessionId;
+  const [publish, setPublish] = useAutoPublish(repoName || intent.repoName);
   // Who reviews the finished diff. Hidden until the saved choice loads, so a failed read never blocks a launch.
   const [review, setReview] = useState<ReviewChoice>();
   const savedReview = useRef<ReviewChoice>({ provider: "", model: "", effort: "" });
@@ -238,7 +244,7 @@ export function AgentLaunchForm({
             choice: { provider: assistantId, model, effort }, review, tier: tierCustomized ? undefined : tier, settings: tierSettings,
             instructions: extraTaskInstructions(prompt, generatedAtStart), worktree, skipPlan,
           }),
-          cwd: folder, repoName: repoName || intent.repoName, pauseAfterPlan, createPr,
+          cwd: folder, repoName: repoName || intent.repoName, outputFormat, pauseAfterPlan, ...autoPublishFlags(publish),
         }, profile);
         if (!result.ok) throw new Error(result.error ?? "Couldn't start the task on auto");
         const summary = result.summary;
@@ -255,8 +261,15 @@ export function AgentLaunchForm({
         }
         return;
       }
-      const response = await fetch("/api/agent/runs", { method: "POST", headers: { "Content-Type": "application/json", ...profileHeaders(launchProfile) }, body: JSON.stringify({
-        provider: assistantId, model: model || undefined, ...(effort ? { effort } : {}), prompt: handoffPrompt(prompt, intent.context, intent.notePath), defer: false,
+      let outputProfile = launchProfile;
+      if (canChooseOutput && outputFormat === "webpage" && outputProfile === undefined) {
+        const identity = await fetch("/api/tasks/profiles?identity=1", { cache: "no-store" });
+        const body: { active?: string } = await identity.json();
+        if (!identity.ok || !body.active) throw new Error("Couldn't confirm the task profile. Refresh before starting the report.");
+        outputProfile = body.active;
+      }
+      const response = await fetch("/api/agent/runs", { method: "POST", headers: { "Content-Type": "application/json", ...profileHeaders(outputProfile) }, body: JSON.stringify({
+        provider: assistantId, model: model || undefined, ...(effort ? { effort } : {}), prompt: canChooseOutput ? taskOutputPrompt(handoffPrompt(prompt, intent.context, intent.notePath), outputFormat, { origin: window.location.origin, taskId: intent.taskId!, date: intent.taskDate!, profile: outputProfile }) : handoffPrompt(prompt, intent.context, intent.notePath), defer: false,
         cwd: folder, title: (intent.runTitle || intent.title).slice(0, 80), worktree, requestId: intent.requestId,
         taskId: intent.taskId, taskDate: intent.taskDate, action: intent.stage || intent.kind || "agent",
         repoName: repoName || intent.repoName, notePath: intent.notePath, prUrl: intent.prUrl, headSha: intent.headSha,
@@ -340,10 +353,10 @@ export function AgentLaunchForm({
             {runOnAuto && <div className="space-y-2 pl-5 text-text-muted">
               <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={skipPlan} disabled={busy} onChange={(event) => setSkipPlan(event.target.checked)} />Skip planning and implement straight away</label>
               <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={pauseAfterPlan && !skipPlan} disabled={busy || skipPlan} onChange={(event) => setPauseAfterPlan(event.target.checked)} />Pause after planning</label>
-              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={createPr} disabled={busy} onChange={(event) => setCreatePr(event.target.checked)} />Commit, push and open a PR before verification</label>
+              <AutoPublishChoice value={publish} onChange={setPublish} disabled={busy} />
               <p className="text-xs">Plan and implement use your launch model and effort. Review uses your chosen reviewer, or the saved Review tier.</p>
               {review && !review.provider && <p className="text-xs">{"On auto, “Same agent” isn't used: review runs separately on the saved Review tier."}</p>}
-              {!worktree && <p className="text-xs">{createPr ? "PR mode prepares this checkout, including stashing local changes, before starting." : "Local-only auto leaves changes uncommitted in this checkout."}</p>}
+              {!worktree && <p className="text-xs">{publish === "pr" ? "PR mode prepares this checkout, including stashing local changes, before starting." : "Work happens in this checkout on its current branch."}</p>}
             </div>}
           </div>}
           {progress ? <p className="text-sm text-text-muted" role="status">{progress}</p> : null}
@@ -359,6 +372,7 @@ export function AgentLaunchForm({
     >
       <form id={formId} onSubmit={submit} className="space-y-4">
         {banner}
+        {canChooseOutput && <TaskOutputChoice value={outputFormat} onChange={setOutputFormat} disabled={busy} />}
         {tierStep && tierSettings && tier ? <TierInline step={tierStep} settings={tierSettings} tier={tier} onTier={chooseTier} save={saveTier} onSave={setSaveTier} /> : null}
         {!assistants && !error && <div role="status" aria-label="Loading agents"><SkeletonRows count={2} height={40} /></div>}
         {assistants && assistants.length > 0 && (

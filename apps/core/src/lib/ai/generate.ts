@@ -1,10 +1,10 @@
 /**
  * Unified oneshot text generation — routes through the shared AI provider
- * preference (CLI print mode or HTTP API via Vercel AI SDK).
+ * preference (Paseo sessions or HTTP API via Vercel AI SDK).
  */
 
 import { generateText, streamText } from "ai";
-import { generateTextViaCli } from "./cli-runner";
+import { generateTextViaPaseo } from "./paseo-runner";
 import { applyEffort } from "../../../../../packages/shared/ui-lib/ai/effort";
 import { getNotesAiCallOptions, getNotesAiModel, type ReasoningEffort } from "./provider";
 import { startGenerationActivity, type AiActivityOptions } from "./activity";
@@ -32,23 +32,21 @@ export interface GenerateAiTextOptions {
   reasoningEffort?: ReasoningEffort | null;
   /**
    * Effort picker value. Blank sends nothing.
-   * OpenAI maps it onto reasoning effort; GLM onto the thinking switch; CLIs onto their own flags.
+   * OpenAI maps it onto reasoning effort; GLM onto the thinking switch; Paseo onto its session settings.
    */
   effort?: string | null;
-  /** CLI timeout override (ignored for API). */
+  /** Paseo generation timeout override (ignored for API). */
   timeoutMs?: number;
-  /** CLI only — give up after this long with no output at all. */
+  /** Paseo only — give up after this long with no reply text at all. */
   idleTimeoutMs?: number;
-  /** Abort in-flight API or CLI generation when the caller disconnects. */
+  /** Abort in-flight generation when the caller disconnects. */
   abortSignal?: AbortSignal;
-  /** Preferred CLI cwd (still rejected if it's the app bundle). */
+  /** Source directory recorded in activity; text sessions use an isolated temporary workspace. */
   cwd?: string | null;
-  /** HTTP API only — CLI print mode cannot see images. */
+  /** Image data URLs, when supported by the selected model. */
   images?: { dataUrl: string }[];
   /**
-   * Called with each piece of the reply as it is generated. The HTTP API and
-   * Cursor CLI stream; other CLIs only return the finished reply, so this is
-   * never called for them. Image requests don't stream either.
+   * Called with reply text from the HTTP API or Paseo timeline.
    */
   onTextDelta?: (delta: string) => void;
 }
@@ -66,13 +64,19 @@ export interface GenerateAiTextResult {
 export async function generateAiText(
   opts: GenerateAiTextOptions,
 ): Promise<GenerateAiTextResult> {
-  const resolved = await resolveAiProvider({ prefer: opts.prefer, fallback: opts.fallback });
+  opts.abortSignal?.throwIfAborted();
+  const resolved = await resolveAiProvider({ prefer: opts.prefer, fallback: opts.model?.trim() ? false : opts.fallback });
   if (!resolved.provider) {
     throw new Error(resolved.setupHint ?? "No AI provider available.");
   }
 
-  const provider = resolved.provider;
+  return generateWithProvider(resolved.provider, opts);
+}
 
+async function generateWithProvider(
+  provider: AiProviderId,
+  opts: GenerateAiTextOptions,
+): Promise<GenerateAiTextResult> {
   if (provider === "api") {
     const model = getNotesAiModel({ ...opts.activity, cwd: opts.cwd ?? opts.activity?.cwd }, opts.model);
     if (!model) {
@@ -148,7 +152,6 @@ export async function generateAiText(
   const fullPrompt = opts.system
     ? `${opts.system}\n\n${opts.prompt}`
     : opts.prompt;
-  // CLI providers approximate maxOutputTokens via prompt budget (see applyCliTokenBudget).
   const activity = startGenerationActivity({
     provider,
     prompt: fullPrompt,
@@ -156,19 +159,10 @@ export async function generateAiText(
     signal: opts.abortSignal,
   });
   try {
-    const cli = await generateTextViaCli(provider, fullPrompt, {
-      timeoutMs: opts.timeoutMs,
-      idleTimeoutMs: opts.idleTimeoutMs,
-      maxOutputTokens: opts.maxOutputTokens,
-      model: opts.model,
-      effort: opts.effort ?? undefined,
-      cwd: opts.cwd,
-      abortSignal: opts.abortSignal,
-      onTextDelta: opts.onTextDelta,
-    });
-    activity.append(cli.text);
+    const text = await generateTextViaPaseo(provider, opts);
+    activity.append(text);
     activity.succeed();
-    return { text: cli.text, provider };
+    return { text, provider };
   } catch (err) {
     activity.fail(err);
     throw err;

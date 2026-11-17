@@ -83,6 +83,8 @@ interface BranchActionBody {
   checkout?: boolean;
   remote?: string;
   strategy?: "stash" | "merge";
+  /** fetch only: skip when the last fetch is recent. */
+  ifStale?: boolean;
 }
 
 function mutationResponse(result: { kind: "preview"; message: string } | { kind: "executed"; response: RepoGitMutationResponse }): Response {
@@ -214,6 +216,51 @@ function pullFailureMessage(stderr: string, stdout: string): string {
     return "Local changes would be overwritten by pull — stash or commit first.";
   }
   return text || "Pull failed";
+}
+
+/**
+ * Name what is blocking a pull.
+ *
+ * "Local changes would be overwritten" is baffling beside a clean working
+ * tree, and that is exactly what happens when the changed files are flagged
+ * skip-worktree or assume-unchanged: status hides them, `--autostash` skips
+ * them, and the merge still refuses to write over them.
+ */
+/** Files git names as blocking a merge that carry a skip-worktree or assume-unchanged flag. */
+async function hiddenPullBlockers(repoRoot: string, stderr: string, stdout: string): Promise<string[]> {
+  const text = `${stderr}\n${stdout}`;
+  if (!/would be overwritten/i.test(text)) return [];
+  const files = text.split("\n").filter((line) => line.startsWith("\t")).map((line) => line.trim()).filter(Boolean);
+  if (files.length === 0) return [];
+  const flags = await runGitRepoAsync(repoRoot, ["ls-files", "-v", "-z", "--", ...files.slice(0, 500)]);
+  if (flags.status !== 0) return [];
+  const hidden = flags.stdout.split("\0").filter((row) => /^(S|[a-z]) /.test(row)).map((row) => row.slice(2));
+  // Only when the hidden files are the whole problem; visible changes are the user's call.
+  return hidden.length === files.length ? hidden : [];
+}
+
+async function pullFailureDetail(repoRoot: string, stderr: string, stdout: string): Promise<string> {
+  const message = pullFailureMessage(stderr, stdout);
+  const text = `${stderr}\n${stdout}`;
+  if (!/would be overwritten/i.test(text)) return message;
+  const files = text
+    .split("\n")
+    .filter((line) => line.startsWith("\t"))
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (files.length === 0) return message;
+  const flags = await runGitRepoAsync(repoRoot, ["ls-files", "-v", "-z", "--", ...files.slice(0, 200)]);
+  // `S` is skip-worktree, a lowercase tag is assume-unchanged.
+  const hidden = flags.status === 0
+    ? flags.stdout.split("\0").filter((row) => /^(S|[a-z]) /.test(row)).map((row) => row.slice(2))
+    : [];
+  const shown = (hidden.length > 0 ? hidden : files).slice(0, 5).join(", ");
+  const more = (hidden.length > 0 ? hidden : files).length > 5 ? "…" : "";
+  if (hidden.length > 0) {
+    return `Pull blocked by ${hidden.length} file${hidden.length === 1 ? "" : "s"} hidden from status (skip-worktree): ${shown}${more}. ` +
+      "Run `git update-index --no-skip-worktree <file>` on them, then stash or discard the changes and pull again.";
+  }
+  return `Pull blocked by local changes in ${shown}${more}. Stash or commit them first.`;
 }
 
 export async function GET(req: Request, routeParams: Params) {
@@ -1076,6 +1123,16 @@ async function applyBranchAction(rp: string, body: BranchActionBody, op?: GitOpS
     }
 
     case "fetch": {
+      // Opening a repo asks for a fetch every time; one from the last few
+      // minutes is as good, and skipping it keeps the open off the network.
+      if (body.ifStale) {
+        try {
+          const age = Date.now() - fs.statSync(path.join(rp, ".git", "FETCH_HEAD")).mtimeMs;
+          if (age < 10 * 60_000) return Response.json({ ok: true, skipped: true });
+        } catch {
+          // never fetched — fall through and fetch
+        }
+      }
       const fetch = await runGitRepoAsync(rp, ["fetch", "--all", "--prune"], { timeout: 120_000, onStderr: op?.onStderr, signal: op?.signal });
       if (fetch.status !== 0) {
         return Response.json(
@@ -1096,7 +1153,24 @@ async function applyBranchAction(rp: string, body: BranchActionBody, op?: GitOpS
       }
       // --autostash: a dirty tree used to fail with "local changes would be
       // overwritten"; Git now stashes, pulls and re-applies (as GitKraken does).
-      const pull = await runGitRepoAsync(rp, ["pull", "--ff-only", "--autostash"], { timeout: 120_000, onStderr: op?.onStderr, signal: op?.signal });
+      let pull = await runGitRepoAsync(rp, ["pull", "--ff-only", "--autostash"], { timeout: 120_000, onStderr: op?.onStderr, signal: op?.signal });
+      // Files flagged skip-worktree are invisible to status and to --autostash,
+      // yet still block the merge: a "clean" repo that cannot pull. Stash just
+      // those files (nothing is lost) and pull again.
+      let hiddenStashed: string[] = [];
+      if (pull.status !== 0) {
+        const hidden = await hiddenPullBlockers(rp, pull.stderr, pull.stdout);
+        if (hidden.length > 0) {
+          const unflag = await runGitRepoAsync(rp, ["update-index", "--no-skip-worktree", "--no-assume-unchanged", "--", ...hidden]);
+          const stash = unflag.status === 0
+            ? await runGitRepoAsync(rp, ["stash", "push", "-m", "devhub: hidden local changes set aside before pull", "--", ...hidden])
+            : unflag;
+          if (stash.status === 0) {
+            hiddenStashed = hidden;
+            pull = await runGitRepoAsync(rp, ["pull", "--ff-only", "--autostash"], { timeout: 120_000, onStderr: op?.onStderr, signal: op?.signal });
+          }
+        }
+      }
       const unmerged = await detectUnmergedFiles(rp);
       if (pull.status !== 0 || unmerged.length > 0) {
         // A re-apply that conflicts leaves markers and keeps the stash — the
@@ -1108,7 +1182,7 @@ async function applyBranchAction(rp: string, body: BranchActionBody, op?: GitOpS
           });
         }
         return Response.json(
-          { error: pullFailureMessage(pull.stderr, pull.stdout) },
+          { error: await pullFailureDetail(rp, pull.stderr, pull.stdout) },
           { status: 500 },
         );
       }
@@ -1116,7 +1190,10 @@ async function applyBranchAction(rp: string, body: BranchActionBody, op?: GitOpS
       return Response.json({
         ok: true,
         alreadyUpToDate: /already up to date/i.test(msg),
-        message: msg || undefined,
+        message: hiddenStashed.length > 0
+          ? `Pulled. ${hiddenStashed.length} file${hiddenStashed.length === 1 ? " was" : "s were"} hidden from status (skip-worktree) and blocking the pull; ${hiddenStashed.length === 1 ? "it is" : "they are"} in the newest stash.`
+          : msg || undefined,
+        hiddenStashed: hiddenStashed.length > 0 ? hiddenStashed : undefined,
       });
     }
 

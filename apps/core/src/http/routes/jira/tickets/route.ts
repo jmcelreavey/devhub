@@ -24,7 +24,9 @@ const readTickets = withErrorHandler<[]>(async () => {
     const tickets = await getMyTickets();
     setJiraTicketsCache(tickets);
     return Response.json({ tickets, cached: false, configured: true });
-  } catch {
+  } catch (error) {
+    // The page only says Jira couldn't be reached; the reason belongs in the log.
+    console.warn("[jira] could not load tickets", error);
     return Response.json(
       { error: "Couldn't load Jira tickets. Check the connection and retry.", configured: true },
       { status: 502 },

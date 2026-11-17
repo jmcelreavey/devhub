@@ -6,10 +6,21 @@ User-visible changes, newest first. Versioned sections describe the public relea
 
 ### Added
 
+- Phone access can bind to a home Wi-Fi address only (`Status → Phone access → Enable on home Wi-Fi`). It listens on that LAN IP and never advertises DevHub on Tailscale. Enable via Tailscale stays opt-in.
+
 - **Git hub** (`/git`): a cross-repo rail with every local clone's branch, unpushed/behind counts, changed files, conflicts and last activity, plus the full git workspace for the selected repo. Filters include Needs attention, Conflicts, Changed, Behind and Unpushed; the sidebar row badges how many repos need attention.
 - Push, pull and fetch report **live progress**: elapsed seconds plus git's last line (object counts, hook output) instead of a silent spinner, and the operation is cancelled if the request goes away.
 
+### Fixed
+
+- Opening DevHub on a phone over home Wi-Fi (plain HTTP) no longer crashes the task list with `crypto.randomUUID is not a function`. Browser ID generation now goes through a helper that falls back when the page is not a secure context.
+- When Auto QA has a UI change but no web preview (and the preview is not still starting), DevHub dispatches a native QA agent instead of skipping. Non-UI changes still skip. Baseline capture stays Jev-only.
+- Device, simulator and e2e verification now belong to the QA phase only. Implementer and reviewer runs do focused unit, lint and typecheck for the files they changed. QA starts the repo upstart or a simulator, follows `upstarts/<repo>/VERIFY.md` when present, tests at most three touched flows on one platform with a debug build, caps at about 20 minutes, and does not edit product code.
+- Batch and QA agents no longer ask the host to prepare `.devhub/native-checks.json` or a device lease. A missing file is not a verification gap.
+
 ### Changed
+
+- Home Wi-Fi phone access no longer requires a pairing code by default, so anyone on that network can open DevHub. Status has a **Require pairing on home Wi-Fi** checkbox to turn the code back on. Tailscale phone access still requires pairing.
 
 - Git operations no longer wedge behind a leaked mutation lock. A child that is killed while stalled now settles within two seconds, the cross-process lock wait is bounded at 2 minutes with a warning, and a lease older than any legitimate operation is recovered automatically. SSH network operations fail fast (BatchMode, 10s connect timeout) instead of hanging until the timeout ceiling.
 - Long diffs render in chunks (1,200 lines at a time) and long changed-file lists cap at 300 rows with "show more", so a 40k-file repo no longer freezes the tab. The Changes/History header now has a Fetch / Pull / Push toolbar with counts, `⌘1-8` jumps between tabs, and SSE git events refresh the graph after external fetches.

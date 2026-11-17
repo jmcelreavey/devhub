@@ -43,9 +43,11 @@ Only one DevHub process should run the scheduler. A dev server started beside th
 
 Agent checkouts can each hold several GB of dependencies and builds. On **Actions → Scheduled Jobs**, click **Schedule weekly cleanup** to add `worktree_cleanup` for **Sunday 03:17 local time** (`17 3 * * 0`). This is a one-click preset, not an automatically seeded job: the scheduler has no defaults/seeding mechanism. An existing cleanup job disables the preset to avoid duplicates. Wake is off; a missed run catches up when DevHub is running and the Mac is awake. You can enable wake on the saved job.
 
-The action reuses the worktree report inventory, but is deliberately stricter than the review-only `worktree_cleanup_scan`. It only considers Git-registered worktrees inside the linked checkout's `.devhub/checkouts` directory. It never deletes branches, the main checkout, locked worktrees, symlinked checkout directories or nested repositories. Isolated agent-run folders under `<repos-dir>/.devhub-worktrees/` are a different layout — clean those from [PRs → Worktrees](../integrations/github.md#finished-worktrees).
+The action reuses the worktree report inventory, but is deliberately stricter than the review-only `worktree_cleanup_scan`. It considers Git-registered worktrees inside each local repo's `.devhub/checkouts` directory and `<repos-dir>/.devhub-worktrees/<repo>/`. It never deletes branches, the main checkout, locked worktrees, symlinked checkout directories or nested repositories. It also removes these roots once they are empty.
 
-A whole worktree is removed with `git worktree remove` and `git worktree prune` only when **all** of these hold:
+It first gives back worktrees of finished Auto tasks, so it doesn't wait for the idle rules below. That covers tasks that are ready for review with verification done, failed, stopped, closed, or batch members their batch closed out or cancelled. Such a worktree is removed as soon as it is clean and its HEAD is on a remote branch (pushed, or merged into main) or is a PR's head. Otherwise it is kept and the task records why. The same pass runs once shortly after core starts, and whenever an Auto task in a worktree finishes or fails.
+
+Any other worktree is removed with `git worktree remove` and `git worktree prune` only when **all** of these hold:
 
 - Its named branch has zero commits beyond `origin/main`. A merged PR, squash-equivalent content or commits pushed to another branch aren't enough. Missing Git evidence blocks removal.
 - There are no staged, modified or untracked source files. Ignored files outside recognised build directories also keep the checkout, including local `.env` files.

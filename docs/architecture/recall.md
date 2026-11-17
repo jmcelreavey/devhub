@@ -1,251 +1,97 @@
 ---
 title: Recall
-description: The derived memory layer — an append-only event spine, hybrid retrieval over every content source, and a graph built from co-occurrence rather than hand-written links.
+description: Cited retrieval over local content, with a rebuildable index and durable event history.
 order: 10
 icon: Sparkles
 tags: [architecture, notes, mcp]
 related:
-  - architecture/memory
   - architecture/notes-system
   - architecture/mcp-server
-  - architecture/token-budget
+  - architecture/persona-system
 ---
 
 # Recall
 
-Recall retrieves cited passages from your notes, docs, learnings, diagrams,
-task history and event spine. Git commits are the first automatic event source;
-agents can append decisions with `recall_remember`.
+Recall finds cited passages in notes, docs, learnings, diagrams, task history and recorded events. It combines keyword matching with local similarity search and derives entity relationships from the same content.
 
-## The shape
+Implementation lives in `apps/core/src/lib/recall/`.
 
-```mermaid
-graph LR
-  commits[("git commits")] --> spine
-  decisions["agent decisions<br/>recall_remember"] --> spine
-  spine[("event spine<br/>append-only NDJSON")] --> corpus
-  notesVault[("notes / learnings")] --> corpus
-  docsVault[("docs")] --> corpus
-  taskFiles[("task history")] --> corpus
-  corpus["chunks"] --> idx["index<br/>BM25 + vectors"]
-  corpus --> edges["derived graph"]
-  idx --> query["recall query + budget"]
-  edges --> query
-```
+## Storage
 
-Two stores, deliberately different in kind:
+| Path | Purpose | Keep in Git? |
+| --- | --- | --- |
+| `notes/.index/events/` | Append-only event history, sharded by month | Yes, in the private content repo |
+| `notes/.index/recall/` | Chunks, vectors and index manifest | No; derived and rebuildable |
 
-| Path | What | Durability |
-| ---- | ---- | ---------- |
-| `notes/.index/events/` | The event spine, sharded by month | **Durable.** A new source of truth; belongs in git |
-| `notes/.index/recall/` | Chunks, vectors, manifest | **Derived.** Gitignored, safe to delete at any time |
+Files and recorded events remain canonical. Each indexed chunk retains its source ID for citations. Clearing the derived index must preserve the event history.
 
-Keeping them apart is what makes "the index is only a cache" true rather than
-aspirational. Both live under a dot-directory, which every existing vault
-walker already skips — so the index is invisible to the notes tree, the file
-browser and the existing search without any of them being changed.
-
-## Why not a vector database
-
-[Memory architecture](memory.md) rejects vector stores on the grounds that they
-are opaque and hard to audit. That objection holds against a *hosted* store and
-does not apply here: every chunk records the `sourceId` it came from, files
-remain canonical, and `rm -rf notes/.index/recall` is always safe because the
-next query rebuilds in about 150 ms.
-
-## Why not a real embedding model
-
-The obvious move is `bge-small` through transformers.js. It was rejected for
-the default path:
-
-- 90–130 MB added to a desktop bundle already measured at 243 MB, for a corpus
-  of ~300 notes.
-- A model download on first run — a network dependency in a local-first app.
-- Tens of seconds to index on CPU, so rebuilds stop being free, so they stop
-  being automatic, so the index goes stale.
-
-Instead the default embedder is hashed character trigrams, IDF-weighted and
-L2-normalised. This is a **morphological** similarity space, not a semantic
-one, and the distinction is stated plainly in `lib/recall/embed.ts`: it matches
-"purge" to "purging" and "cache-invalidation" to "invalidate cache", and it
-does not know that "lorry" means "truck". Paired with BM25 through rank fusion
-it recovers most of what people want from semantic search over a personal
-vault — robustness to the exact word you half-remember — at zero bytes of
-model.
-
-`Embedder` is the seam. The manifest records which embedder built the index and
-a change forces a rebuild, so swapping in a real model later is a config
-change, not a migration.
+Dot-directories keep both stores out of the normal notes tree. A changed corpus or embedder causes a full index rebuild; no incremental migration is needed.
 
 ## Ranking
 
-Four signals, combined in that order of importance:
+| Signal | Role |
+| --- | --- |
+| BM25 | Exact terms, identifiers and ticket keys |
+| Hashed character trigrams | Similar spellings and word forms |
+| Recency | A small preference for newer evidence |
+| Entity references | A small preference for entities named in the query |
 
-| Signal | Source | Role |
-| ------ | ------ | ---- |
-| Lexical | BM25 over stemmed tokens | Exact terms, identifiers, ticket keys |
-| Vector | Hashed-trigram cosine | Morphology and half-remembered phrasing |
-| Recency | 90-day half-life | A six-month-old failure probably refers to dead code |
-| Entity | Refs the query named | An exact ticket match should not lose to prose |
+Lexical and vector rankings combine through reciprocal rank fusion, which compares positions rather than incompatible raw scores.
 
-Lexical and vector are combined with **Reciprocal Rank Fusion** rather than a
-weighted score sum. BM25 is unbounded and cosine is bounded to [-1, 1], so a
-weighted sum of the raw numbers is just BM25 with rounding error. RRF fuses
-positions instead, which is scale-free by construction.
+The default embedder runs locally without a model download. It recognises related word forms such as “purge” and “purging”; it does not understand arbitrary synonyms. Treat its vector score as morphological similarity.
 
-Recency and entity are *priors* weighted an order of magnitude below fusion: a
-chunk with a perfect ticket match but no textual relevance should place well,
-not first.
+### Result-set quality
 
-## Result-set quality
+Recall caps chunks per file, suppresses near-duplicate task copies and limits any one source kind's share of mixed results. An explicit source-kind query lifts that last limit.
 
-Three caps, each added in response to a specific failure seen against the real
-vault rather than reasoned about in advance:
+Duplicate suppression also checks entity references, so similar text about different tickets remains distinct.
 
-- **Three chunks per file.** Without it a single long note wins every slot.
-- **Near-duplicate suppression.** The same open task is projected onto each day
-  it spans, so the per-file cap cannot see the copies. Detected by Jaccard over
-  *non-numeric* vocabulary — dates and ids are exactly the volatile part — gated
-  on identical entity refs so two different tickets described identically are
-  never collapsed.
-- **40% per source kind.** Even after deduplication, a ticket query filled most
-  of its slots with daily task files, because each day carries a different mix
-  of other tasks and those chunks are legitimately distinct. "This ticket was
-  open for nine days" is not the answer to anything. Lifted when the caller
-  explicitly asks for one kind.
+## Derived graph
 
-## The derived graph
+Explicit [entity links](notes-system.md#cross-entity-linking) record relationships a person chose. Recall adds a separate graph from entities appearing together in indexed content.
 
-[`entity-links`](notes-system.md) resolves edges by reading `## Links` sections
-somebody typed. That means a ticket key appearing in a branch name, a commit
-message, a PR title and three notes produces exactly zero edges.
+Both use `EntityRef`. Derived evidence does not overwrite explicit relationships. Full commit SHAs, conservative ticket matching and a cap on entities per chunk reduce accidental edges from IDs and long release lists.
 
-Recall derives them from co-occurrence across every indexed chunk, emitting the
-same `EntityRef` contract so downstream consumers cannot tell the difference.
-The two are complementary and kept separate: hand-written links carry intent,
-co-occurrence carries evidence, and a regex must never overwrite a human's
-stated relationship.
+## Evidence grading
 
-Precision is the rule. Full 40-character SHAs only (short ones are
-indistinguishable from hex ids and produced ~40 junk entities per note in
-testing), no bare-number issue matching, and chunks mentioning more than twelve
-entities are excluded from edge-building — a release note listing forty tickets
-would otherwise emit 780 edges describing a shared release, not a relationship.
+A high-ranked result can still be irrelevant. The deterministic grader returns:
+
+| Verdict | Meaning |
+| --- | --- |
+| `answerable` | Results share the query's terms or named entities |
+| `weak` | Some overlap; cite cautiously |
+| `no-evidence` | No usable support in the vault |
+
+Grading labels the evidence without dropping hits. API and MCP callers should inspect the verdict before using snippets to support an answer. The markdown formatter puts it before the citations.
+
+`recallGraded()` returns results and their grade; `GET /api/recall` includes `grade`. The UI's score breakdown and sliders expose retrieval signals; the grade verdict is API/MCP-only.
+
+## Context pack
+
+The context pack combines direct reads with retrieval:
+
+| Content | Selection |
+| --- | --- |
+| Open tasks, daily note and standup | Direct reads for today's facts |
+| Learnings | Recall query built from those facts and their Jira keys |
+
+When there is no usable query or index, learning selection falls back to recency. The output labels that fallback through `learningSelection` and its markdown heading.
+
+## Ingestion
+
+Git commits are the first automatic event source. Agents can append decisions with `recall_remember`. Event IDs are deterministic, so repeated ingestion does not duplicate the same event.
+
+`POST /api/recall/ingest` accepts `allRepos`, `limit`, `since` and `reindex`. The DevHub checkout is always included; sibling repos are optional. Repo conventions have a dedicated reader because they live under the otherwise skipped `notes/.config/` tree.
 
 ## Surfaces
 
 | Surface | Entry point |
-| ------- | ----------- |
-| UI | `/recall` — query, budget and keyword↔vector sliders, per-signal score breakdown (`grade.verdict` is API/MCP-only today) |
-| API | `GET /api/recall`, `GET /api/recall/index`, `GET /api/recall/graph`, `POST /api/recall/index`, `POST /api/recall/ingest`, `GET/POST /api/recall/events` |
+| --- | --- |
+| UI | `/recall` |
+| Query | `GET /api/recall` |
+| Index status or rebuild | `GET` / `POST /api/recall/index` |
+| Events | `GET` / `POST /api/recall/events` |
+| Derived relationships | `GET /api/recall/graph` |
 | MCP | `recall`, `recall_graph`, `recall_remember`, `recall_index` |
 
-`recall` is the thing an agent should call first when it has a question.
-
-### Relationship to the context pack
-
-An earlier draft of this document said `recall` *replaces* `buildContextPack`.
-That was half right, and the half it got wrong is worth keeping written down.
-
-The criticism was accurate: the context pack chose learnings with
-`.slice(0, 8)`, which is recency wearing relevance as a hat. It paid for eight
-learnings when one mattered, and never surfaced the note from March that held
-the answer.
-
-But it does not follow that the route should be deleted in favour of
-`/api/recall?q=…`. `recall` needs a query; the context pack is a **button**, and
-the user clicking it expects today's context without first describing their own
-day. Replacing it outright moves the work onto the user.
-
-So `lib/context-pack.ts` now splits by what each half is actually good at:
-
-| Part | Source | Why |
-| ---- | ------ | --- |
-| Open tasks, daily note, standup | Direct reads | Facts about today, not retrieval. There is no ranking question in "what tasks are open"; scoring them only adds ways to be wrong. |
-| Learnings | `recall` | Ranked against a query synthesised from the facts above — task text, Jira keys, and the daily note. |
-
-Jira keys enter the synthesised query twice, bare and via the task text that
-mentions them, because `recall` scores on extracted entity refs; the bare key is
-what makes a day of `PROJ-1234` work surface the `PROJ-1234` note.
-
-Falling back to recency is a **normal path, not an error**: a fresh machine has
-no index, and a day with no open tasks has nothing to be relevant to. Both cases
-degrade to the old behaviour and say so, in the `learningSelection` field and in
-the markdown heading — this output gets pasted into an agent, and a silent
-fallback would read as the stronger claim.
-
-## Grading — does the evidence support an answer?
-
-`recall()` is a ranker, and ranking is relative: it returns the best twelve
-chunks in the vault whether or not any of them are good. Ask about something
-you have never written down and you still get twelve confident-looking
-citations, because *best available* and *good enough* are different claims and
-nothing in the pipeline distinguished them.
-
-That matters most where recall feeds an agent rather than a human. A person
-scanning twelve snippets notices when none are relevant; a model handed the
-same twelve as "context" will build an answer on them.
-
-`lib/recall/grade.ts` returns one of three verdicts:
-
-| Verdict | Meaning |
-| ------- | ------- |
-| `answerable` | Hits share the question's terms, or carry an entity the question named |
-| `weak` | Something came back, but the overlap is thin — cite, don't conclude |
-| `no-evidence` | Nothing usable. The honest answer is "the vault doesn't have this" |
-
-Three decisions worth recording:
-
-**Deterministic, not a model call.** Same reasoning `embed.ts` used to refuse a
-90 MB embedding model: a grader needing the network would make `recall` fail
-differently depending on connectivity. A rubric over signals the ranker already
-computed is weaker than an LLM but free, instant, testable, and *stable* — so a
-refusal today is a refusal tomorrow.
-
-**It labels, it does not filter.** The obvious version drops hits below a score
-threshold. That's worse than useless: scores are fused ranks, so absolute values
-drift with corpus size, and a cutoff silently deletes the only weak-but-real
-evidence in the vault. Every hit survives; the caller decides what to do.
-
-**The headline goes above the citations.** In `formatRecallMarkdown` the verdict
-is the first line, not a field beside the results. This payload is read as text
-by an agent — a `verdict` key is easy to skip, and a model that reads the
-snippets first has already started answering.
-
-`recallGraded()` returns both; `GET /api/recall` includes `grade`.
-
-## Ingestion
-
-Nothing that depends on the user remembering to record something will be
-populated; `learnings/` is the proof. Ingestion is therefore pull-based and
-idempotent: every event carries a deterministic id derived from its content, so
-`POST /api/recall/ingest` is safe to run from a schedule or a git hook and a
-re-run writes nothing.
-
-Body fields: `allRepos` (also scan sibling checkouts), `limit` (commits per repo, 1–2000), `since` (git `--since`, e.g. `6.months`), `reindex` (rebuild index when events are written — defaults `true`). The DevHub checkout is always ingested regardless of `allRepos`.
-
-`POST /api/recall/index` accepts `{ kinds?, clear? }` to restrict or wipe before rebuild (`requireDashboardAuth` — rebuilds walk the whole vault). `GET /api/recall/index` returns manifest, `stale`, and event count for the panel.
-
-`GET/POST /api/recall/events`: `GET` lists with `limit` (1–2000), `since`, `kinds`; `POST` appends one event or `{ events: [...] }` with optional `id` for idempotent re-emit (`requireDashboardAuth` on POST).
-
-`GET /api/recall/graph`: `entity=<kind:id>` for a neighbourhood; omit for the full graph (300-node cap). `minWeight` filters weak edges. Used by MCP `recall_graph`, not the `/recall` UI.
-
-[Repo conventions](../guides/repo-conventions.md) join the corpus through their own reader (`lib/conventions/recall.ts`), because they live under `notes/.config/` and the vault walker skips dot-directories. Each repo's active rules index as one `learning` document, and `sourcesNewestMtime` stats that directory explicitly for the same reason it checks the event spine.
-
-Git is the first source because it is the highest signal for the lowest cost —
-commit messages already contain the ticket keys, PR numbers and intent the
-graph needs, and reading them costs one subprocess.
-
-## Performance
-
-An earlier local benchmark with roughly 2,000 chunks measured the times below.
-They are examples, not latency guarantees:
-
-| Operation | Time |
-| --------- | ---- |
-| Full index rebuild | ~160 ms |
-| Query (warm) | 5–20 ms |
-| Git ingest, 400 commits | ~1 s |
-
-Rebuilds are full. This keeps index invalidation simple; larger vaults take longer
-than the benchmark above.
+Index rebuilds, ingestion and event writes require [dashboard authentication](../reference/api-routes.md#access). Use the live tool schemas for optional parameters rather than duplicating them here.

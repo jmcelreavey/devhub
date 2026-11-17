@@ -3,6 +3,8 @@ import { getResourceRoot } from "../desktop/runtime-paths";
 import { PluginApiError, pluginContext, type PluginContext } from "./context";
 import { PluginBusyError } from "./lock";
 import { MANAGEMENT_BLOCKED, decideManagement } from "./management-auth";
+import { isPhoneRequest } from "../phone/sessions";
+import { isAuthenticatedRuntimeRequest } from "./runtime-access";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -26,6 +28,11 @@ export function assertPluginManagement(req: Request): { ok: true } | { ok: false
   const decision = decideManagement(req);
   if (decision.ok) return { ok: true };
   return { ok: false, response: envelope("FORBIDDEN", MANAGEMENT_BLOCKED, false, null, decision.status) };
+}
+
+/** Pairing grants use of reviewed plugin features; changing the installation stays local. */
+export function assertPluginRuntimeAccess(req: Request): { ok: true } | { ok: false; response: Response } {
+  return isPhoneRequest(req) || isAuthenticatedRuntimeRequest(req) ? { ok: true } : assertPluginManagement(req);
 }
 
 export function serverPluginContext(): PluginContext {

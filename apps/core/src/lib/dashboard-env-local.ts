@@ -51,6 +51,8 @@ export const DASHBOARD_MANAGED_ENV_KEYS = [
   "SLACK_GATEWAY_URL",
   "AI_BASE_URL",
   "AI_MODEL",
+  "AI_TOOLS_SYNC",
+  "AI_TOOLS_REFRESH_ON_SYNC",
   // Agents → Usage: org admin key for billed OpenAI spend (project keys lack api.usage.read).
   "OPENAI_ADMIN_KEY",
   // Optional research/search keys; can be fetched from the "devhub" 1Password item.

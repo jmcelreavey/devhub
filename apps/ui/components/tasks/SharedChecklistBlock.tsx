@@ -24,6 +24,7 @@ import { useChecklistSync } from "@/lib/checklists/use-checklist-sync";
 import { notesChecklistsHref } from "@/lib/checklists/notes-url";
 import { useToast } from "@/lib/hooks/use-toast";
 import { ChecklistIcon } from "@/lib/checklists/icons";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 interface SharedChecklistBlockViewProps {
   masterListId: string;
@@ -37,8 +38,7 @@ const MAX_WIDTH = 720;
 const DEFAULT_WIDTH = 460;
 
 function newEntryId(): string {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
-  return `entry-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  return randomUUID();
 }
 
 function clampWidth(value: number): number {

@@ -3,7 +3,7 @@ import { parseBody, requireDashboardAuth, withErrorHandler } from "../../../../.
 import { httpAction } from "../../../../../lib/actions/http";
 import { agentInteractive, agentInteractiveInput } from "../../../../../../../../packages/shared/actions/agents";
 import { interactiveRunWrap } from "../../../../../lib/agent-runs/launch";
-import { listAgentProviders } from "../../../../../lib/agent-runs/providers";
+import { listPaseoProviders } from "../../../../../lib/paseo/providers";
 import {
   createInteractiveAgentRun,
   isValidAgentRunId,
@@ -37,10 +37,10 @@ async function createInteractiveRun(body: z.output<typeof agentInteractiveInput>
     return Response.json({ error: "invalid runId" }, { status: 400 });
   }
   const mapped = mapUiProviderToAgentDispatch(body.provider) ?? body.provider.trim();
-  const { providers } = listAgentProviders();
-  const hit = providers.find((p) => p.spec.id === mapped);
-  const provider = hit?.spec.id ?? mapped;
-  const providerLabel = hit?.spec.label ?? provider;
+  const providers = await listPaseoProviders();
+  const hit = providers.find((p) => p.id === mapped);
+  const provider = hit?.id ?? mapped;
+  const providerLabel = hit?.label ?? provider;
   const run = createInteractiveAgentRun({
     id: runId,
     provider,

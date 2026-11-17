@@ -82,12 +82,13 @@ export function SyncPreviewCard({ preview, loading, onRefresh, onShowPrunableInL
       {preview && totals && (
         <>
           <div className="flex flex-wrap gap-2 mt-3">
-            <span className="badge badge-muted">{preview.sourceCount} repo {label}</span>
+            <span className="badge badge-muted">{preview.sourceCount} included {label}</span>
             <span className="badge badge-muted">{totals.writes} write{totals.writes === 1 ? "" : "s"}</span>
             <span className="badge badge-muted">{totals.prunes} prune{totals.prunes === 1 ? "" : "s"}</span>
             <span className="badge badge-muted">{totals.changedTargets}/{preview.targets.length} targets changing</span>
             {preview.excluded.length > 0 && <span className="badge badge-muted">{preview.excluded.length} ignored</span>}
           </div>
+          {preview.managed?.length ? <p className="mt-2 text-xs text-text-subtle">{preview.managed.length} plugin {label} are managed in <a className="underline" href="/plugins">Plugins</a> and aren’t overwritten by this sync.</p> : null}
           {preview.prune && totals.prunes > 0 && (
             <div className="text-xs mt-2" style={{ color: "var(--danger)", lineHeight: 1.4 }}>
               <p>

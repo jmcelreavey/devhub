@@ -70,7 +70,7 @@ const routes: readonly EventRoute[] = [
   { path: "/api/paseo/cli-updates", scope: (p) => p.get("external") !== "1", binding: { domains: ["cli-updates"], records: true } },
   { path: "/api/reps", binding: { domains: ["reps"], records: true } },
   { path: ["/api/scripts/runs", "/api/scripts/history"], binding: { domains: ["script-history"], records: true } },
-  { path: "/api/skills/proposals", binding: { domains: ["skill-proposals"], records: true } },
+  { path: "/api/skills/proposals", binding: { domains: ["skill-proposals", "runs"], records: true } },
   { path: /^\/api\/repos\/([^/]+)\/work$/, scope: localScope, binding: (path) => { const repo = repoFromPath(path, /^\/api\/repos\/([^/]+)\/work$/); return repo ? { domains: ["tasks", "notes", "git", "repo-work"], repo } : undefined; } },
   { path: /^\/api\/repos\/([^/]+)\/learn\/status$/, binding: (path) => { try { const repo = decodeURIComponent(path.match(/^\/api\/repos\/([^/]+)\/learn\/status$/)![1]); return repo ? { domains: ["notes", "git"], repo } : undefined; } catch { return undefined; } } },
   { path: /^\/api\/repos\/([^/]+)\/pr$/, scope: localScope, binding: (path) => { const repo = repoFromPath(path, /^\/api\/repos\/([^/]+)\/pr$/); return repo ? { domains: ["git"], repo } : undefined; } },
@@ -93,12 +93,16 @@ const routes: readonly EventRoute[] = [
   { path: "/api/notes-media/search", binding: { domains: ["media"] } },
   { path: "/api/notes-index", scope: (params) => params.get("view") === "library", binding: { domains: ["notes", "recall"], docs: true } },
   { path: "/api/docs/tree", scope: (params) => params.has("view"), binding: { domains: ["recall"], docs: true } },
+  { path: "/api/work/orchestrations", binding: { domains: ["orchestrations", "runs", "notes", "tasks"] } },
   { path: "/api/storyboard/orchestrate", binding: { domains: ["orchestrations", "runs"] } },
   { path: "/api/storyboard", binding: { domains: ["runs", "notes", "tasks", "orchestrations", "board"] } },
   { path: "/api/tasks/agent-runs/summary", binding: { domains: ["runs", "notes", "tasks"] } },
   { path: "/api/agent/runs", scope: (p) => p.get("summary") === "waiting", binding: { domains: ["runs"] } },
+  { path: "/api/github/prs", binding: { domains: ["board"] } },
   { path: "/api/github/prs/auto-review", scope: localScope, binding: { domains: ["tasks", "notes", "runs"] } },
-  { path: ["/api/tasks", "/api/tasks/profiles", "/api/tasks/note/sections", "/api/tasks/weekly", "/api/tasks/plan-status", "/api/tasks/implement/ready", "/api/tasks/history", "/api/tasks/note-tags", "/api/tasks/source-context", "/api/tasks/jira-intake", "/api/entity-links", "/api/tasks/failure/output", "/api/tasks/workflow"], binding: { domains: ["tasks", "notes", "runs"] } },
+  // History is every task day (about 2MB) and reads only day files and note paths; agent-run progress must not refetch it.
+  { path: "/api/tasks/history", binding: { domains: ["tasks", "notes"] } },
+  { path: ["/api/tasks", "/api/tasks/profiles", "/api/tasks/note/sections", "/api/tasks/weekly", "/api/tasks/plan-status", "/api/tasks/implement/ready", "/api/tasks/note-tags", "/api/tasks/source-context", "/api/tasks/jira-intake", "/api/entity-links", "/api/tasks/failure/output", "/api/tasks/workflow"], binding: { domains: ["tasks", "notes", "runs"] } },
   { path: "/api/qa", scope: (p) => p.get("scope") === null || localScope(p), binding: { domains: ["notes"] } },
   { path: "/api/radar/personal", binding: { domains: ["notes", "ownership"], records: true } },
   { path: ["/api/notes-index", "/api/storyboard/pr-review-notes", "/api/learnings", "/api/github/prs/skip", "/api/tree", "/api/github/prs/auto-review/settings", "/api/storyboard/model-tiers", "/api/capability/radar", "/api/capability/digest", "/api/capability/journey"], binding: { domains: ["notes"] } },
@@ -132,7 +136,7 @@ export function useLive<T = unknown>(key: string | null, opts?: SWRConfiguration
   const nonLocalJobs = eventPath === "/api/jobs" && new URLSearchParams(key?.split("?")[1]).get("scope") !== "local";
   const paseoStatus = eventPath === "/api/paseo/managed" || eventPath === "/api/paseo/update";
   // Paseo and non-local jobs also include independently changing state.
-  const independentInterval = nonLocalJobs ? 60_000 : paseoStatus ? opts?.refreshInterval : undefined;
+  const independentInterval = eventPath === "/api/work/orchestrations" ? opts?.refreshInterval ?? 15_000 : nonLocalJobs ? 60_000 : paseoStatus ? opts?.refreshInterval : undefined;
   const result = useSWR<T>(key, (opts?.fetcher ?? defaultFetcher) as (k: string) => Promise<T>, {
     ...liveDefaults,
     ...opts,
@@ -221,5 +225,5 @@ export function useLive<T = unknown>(key: string | null, opts?: SWRConfiguration
     }, Math.max(1, boardDeadline - generated));
     return () => clearTimeout(timer);
   }, [boardEvents, visible, key, boardDeadline, boardGeneratedAt, mutate, isPaused]);
-  return result;
+  return { ...result, streamHealthy: !!binding && visible && streamHealthy };
 }

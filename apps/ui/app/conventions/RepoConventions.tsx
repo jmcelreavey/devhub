@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 import { ClipboardCopy, ExternalLink, Plus, RefreshCw, Undo2 } from "lucide-react";
-import { EmptyState, FetchError, SkeletonRows } from "@/components";
+import { EmptyState, FetchError, SearchInput, SkeletonRows } from "@/components";
 import { ToggleGroup } from "@/components/ui/ToggleGroup";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { useLive } from "@/lib/hooks/use-fetch";
@@ -44,7 +44,7 @@ function bySupport(a: RuleView, b: RuleView): number {
   return b.prs.length - a.prs.length || b.lastSeen.localeCompare(a.lastSeen);
 }
 
-function RunStrip({ run, mining, onRetry }: { run: MineRun | undefined; mining: boolean; onRetry: () => void }) {
+function RunStrip({ run, mining, busy, onRetry, onRescan }: { run: MineRun | undefined; mining: boolean; busy: boolean; onRetry: () => void; onRescan: () => void }) {
   if (mining) {
     return (
       <div className="tone-panel tone-panel--accent text-xs mb-4" role="status">
@@ -77,6 +77,7 @@ function RunStrip({ run, mining, onRetry }: { run: MineRun | undefined; mining: 
     <details className="text-xs text-text-muted mb-3">
       <summary className="cursor-pointer min-h-8 py-1">{parts[0]} · {run.added} new rules</summary>
       <p className="mt-1 max-w-prose">{parts.slice(1).filter(Boolean).join(" · ")}</p>
+      <button type="button" className="btn btn-ghost mt-2 text-xs" disabled={busy} onClick={onRescan}>Relearn all recent PRs</button>
     </details>
   );
 }
@@ -151,6 +152,9 @@ export function RepoConventions({ repo }: { repo: string }) {
     refreshInterval: 0,
   });
   const [filter, setFilter] = useState<Filter>("active");
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<RuleCategory | "all">("all");
+  const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lastDecision, setLastDecision] = useState<LastDecision | null>(null);
 
@@ -165,7 +169,13 @@ export function RepoConventions({ repo }: { repo: string }) {
   );
 
   const shown = filter;
-  const visible = useMemo(() => rules.filter((r) => inFilter(r, shown)).sort(bySupport), [rules, shown]);
+  const needle = query.trim().toLowerCase();
+  const visible = useMemo(() => rules.filter((rule) =>
+    inFilter(rule, shown) &&
+    (category === "all" || rule.category === category) &&
+    (!needle || [rule.text, rule.why, rule.scope].some((text) => text?.toLowerCase().includes(needle))),
+  ).sort(bySupport), [rules, shown, category, needle]);
+  const displayed = showAll ? visible : visible.slice(0, 8);
   const mining = data?.mining === true;
   const latestRun = data?.file?.runs[0];
 
@@ -253,26 +263,17 @@ export function RepoConventions({ repo }: { repo: string }) {
           </a>
         </h2>
         <span className="flex w-full flex-wrap items-center gap-1.5 xl:ml-auto xl:w-auto">
-          <button type="button" className="btn btn-ghost text-xs" onClick={() => void copyMarkdown()} disabled={counts.active === 0}>
+          <button type="button" className="btn btn-ghost text-xs min-h-11 sm:min-h-8" onClick={() => void copyMarkdown()} disabled={counts.active === 0}>
             <ClipboardCopy size={12} /> Copy as Markdown
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost text-xs"
-            disabled={busy || mining}
-            title="Re-read every recent PR, not just the ones with new feedback"
-            onClick={() => void mine(true)}
-          >
-            Rescan all
-          </button>
-          <button type="button" className="btn btn-ghost text-xs" disabled={busy || mining} onClick={() => void mine(false)}>
-            <RefreshCw size={12} />
-            {mining ? "Mining…" : "Refresh from PRs"}
+          <button type="button" className="btn btn-ghost text-xs min-h-11 sm:min-h-8" disabled={busy || mining} onClick={() => void mine(false)}>
+            <RefreshCw size={12} className={busy && !mining ? "animate-spin" : undefined} />
+            {mining ? "Learning…" : "Refresh from PRs"}
           </button>
         </span>
       </div>
 
-      <RunStrip run={latestRun} mining={mining} onRetry={() => void mine(false)} />
+      <RunStrip run={latestRun} mining={mining} busy={busy} onRetry={() => void mine(false)} onRescan={() => void mine(true)} />
       {mining && rules.length === 0 ? <SkeletonRows count={3} height={84} /> : null}
       {rules.length > 0 ? (
         <p className="mb-3 text-xs text-text-muted">
@@ -287,30 +288,46 @@ export function RepoConventions({ repo }: { repo: string }) {
           subtitle="Reviews and PR creation learn rules automatically from feedback and repo guidance. You can also start a run here. Supported rules become active; rejected candidates stay available to inspect."
           action={
             <button type="button" className="btn btn-primary text-xs" disabled={busy} onClick={() => void mine(false)}>
-              <RefreshCw size={12} /> Mine this repo
+              <RefreshCw size={12} /> Learn from this repo
             </button>
           }
         />
       ) : (
         <>
           {rules.length > 0 ? (
-            <div className="mb-3">
+            <div className="mb-4 space-y-3">
+              <div className="[&_button]:min-h-11 sm:[&_button]:min-h-8">
               <ToggleGroup<Filter>
                 aria-label="Filter rules"
                 value={shown}
-                onChange={setFilter}
+                onChange={(value) => { setFilter(value); setShowAll(false); }}
                 options={[
                   { value: "active", label: `Active (${counts.active})` },
                   { value: "rejected", label: `Rejected (${counts.rejected})` },
                 ]}
               />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <SearchInput value={query} onChange={(value) => { setQuery(value); setShowAll(false); }} placeholder="Search rules" wrapperClassName="min-w-40 flex-1" />
+                <select className="input max-w-full text-xs min-h-11 sm:min-h-8" style={{ width: "auto" }} value={category} onChange={(event) => { setCategory(event.target.value as RuleCategory | "all"); setShowAll(false); }} aria-label="Filter rules by category">
+                  <option value="all">All categories</option>
+                  {RULE_CATEGORIES.map((value) => <option key={value} value={value}>{CATEGORY_LABEL[value]}</option>)}
+                </select>
+              </div>
+              {visible.length > 0 ? <p className="text-xs text-text-muted">Showing {displayed.length} of {visible.length} {needle || category !== "all" ? "matching" : shown} rules</p> : null}
             </div>
           ) : null}
           <div className="space-y-2">
-            {visible.map((rule) => (
+            {displayed.map((rule) => (
               <RuleCard key={rule.id} rule={rule} busy={busy} onAction={act} />
             ))}
-            {visible.length === 0 && rules.length > 0 ? <p className="text-xs text-text-muted py-2">{FILTER_EMPTY[shown]}</p> : null}
+            {visible.length > 8 ? <button type="button" className="btn btn-ghost text-xs min-h-11 sm:min-h-8" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}>{showAll ? "Show fewer rules" : `Show all ${visible.length} rules`}</button> : null}
+            {visible.length === 0 && rules.length > 0 ? (
+              <div className="py-3 text-xs text-text-muted">
+                <p>{needle || category !== "all" ? "No rules match these filters." : FILTER_EMPTY[shown]}</p>
+                {needle || category !== "all" ? <button type="button" className="btn btn-ghost mt-2 text-xs" onClick={() => { setQuery(""); setCategory("all"); }}>Clear filters</button> : null}
+              </div>
+            ) : null}
           </div>
         </>
       )}

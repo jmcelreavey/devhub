@@ -41,6 +41,7 @@
  * The port stays on loopback.
  */
 import os from "node:os";
+import { exitWithDevSupervisor } from "../dev-supervisor";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -57,6 +58,8 @@ import {
 import { packagedToolDirs, terminalShellEnv } from "../process-env";
 import { terminalPort } from "./port";
 import { zshStartupFiles } from "../../../../../packages/shared/process/zsh-startup";
+
+exitWithDevSupervisor();
 
 const terminalEnv = { ...process.env };
 const PORT = terminalPort(terminalEnv);
@@ -626,11 +629,13 @@ wss.on("listening", () => {
 
 wss.on("error", (err: unknown) => {
   log(`server error: ${err instanceof Error ? err.message : String(err)}`);
+  // Tell the dev supervisor this is a held port, not a crash, so it can stop retrying and say so.
+  if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") process.exitCode = 98;
 });
 
 wss.on("connection", (socket: WebSocket, req: IncomingMessage) => {
-  let wterm = false;
-  let strictAttach = false;
+  let wterm: boolean;
+  let strictAttach: boolean;
   try {
     const params = new URL(req.url ?? "/", "http://localhost").searchParams;
     wterm = params.get("engine") === "wterm";

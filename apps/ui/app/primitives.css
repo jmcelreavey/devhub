@@ -167,14 +167,16 @@
 
 
 /* ─── Page layout ─── */
-/* Constrained measure: full-bleed reading width on a 27" monitor is
-   hostile. Content centers beyond --page-max; tables still get 1240px. */
 .page-wrapper {
   width: 100%;
   max-width: var(--page-max);
   min-width: 0;
-  margin: 0 auto;
+  margin: 0;
   padding: var(--space-6);
+}
+
+#main-content {
+  --page-max: none;
 }
 
 @media (max-width: 640px) {
@@ -237,9 +239,12 @@
    3px outer offset, and stacked on top of the component rules).
 
    - Keyboard focus only (:focus-visible). A mouse click on a button or menu
-     item shows nothing; text fields always match, so they ring when clicked.
+     item shows nothing. Text fields keep a subtle border, not this ring,
+     because :focus-visible also matches when a field is clicked.
+   - :focus:not(:focus-visible) is silenced so a click does not keep a UA or
+     leftover outline.
    - One ring per control, on its outer visual box. A wrapper around a bare
-     input rings through :has() and silences the input inside it.
+     input uses a 1px inset edge and silences the input inside it.
    - Inset: a ring inside the control is never clipped by an overflow:hidden
      parent and never lands on a neighbour.
    - No border-radius here: the ring follows the control's own shape. */
@@ -248,9 +253,28 @@
   --focus-ring-width: 2px;
   --focus-ring-offset: -2px;
 }
+:focus:not(:focus-visible) {
+  outline: none;
+}
 :focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
+}
+/* Reading surfaces receive focus for navigation and announcements, but a
+   page-sized ring makes them look like controls. Keep rings on their controls. */
+[role="tabpanel"]:focus,
+[role="dialog"]:focus,
+dialog:focus,
+[tabindex="-1"]:not(a, button, input, textarea, select, summary, [role], [contenteditable]):focus {
+  outline: none;
+}
+/* Disclosure rows can span the page. Mark the label instead of boxing the row. */
+summary:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-color: var(--focus-ring-color);
+  text-decoration-thickness: var(--focus-ring-width);
+  text-underline-offset: 4px;
 }
 /* An accent fill would swallow an accent ring. */
 :is(.btn-primary, .welcome-action.primary):focus-visible {
@@ -262,14 +286,25 @@ a:not([class]):focus-visible,
   outline-offset: 1px;
   border-radius: 2px;
 }
+/* Text fields: a subtle border, not the large accent box. Click and keyboard
+   both focus a field, and :focus-visible matches for both. */
+:is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="image"]):not([type="color"]),
+  textarea,
+  select,
+  [contenteditable="true"]
+):focus-visible {
+  outline: none;
+  border-color: var(--accent-text, var(--accent));
+}
 /* Wrapper fields: .focus-host is the opt-in for a box that draws the border
-   around a bare <input>. The wrapper rings; the input inside does not. The
-   command palette marks focus with its own bottom bar instead. */
+   around a bare <input>. The wrapper uses a 1px inset edge; the input inside
+   does not. The command palette marks focus with its own bottom bar instead. */
 :is(.focus-host, .search-field, .repo-git-filter-search, .repo-git-branch-filter):has(
     :is(input, textarea, select):focus-visible
   ) {
-  outline: var(--focus-ring-width) solid var(--focus-ring-color);
-  outline-offset: var(--focus-ring-offset);
+  outline: 1px solid var(--focus-ring-color);
+  outline-offset: -1px;
 }
 :is(.focus-host, .search-field, .repo-git-filter-search, .repo-git-branch-filter, .palette-input)
   :is(input, textarea, select):focus-visible,

@@ -130,6 +130,8 @@ export interface RecallQuery {
   kinds?: RecallSourceKind[];
   /** Only chunks newer than this epoch-ms. */
   since?: number;
+  /** Only chunks before this epoch-ms (exclusive). */
+  before?: number;
   /**
    * 0 = pure lexical, 1 = pure vector. Default 0.5 — hybrid.
    * Exposed because exact-identifier queries (`ABC-3774`) want lexical and

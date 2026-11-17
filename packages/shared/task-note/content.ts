@@ -3,7 +3,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { ContentConflictError, type ContentStorage } from "../storage/content.ts";
 import { IMPORT_LOCAL_ASSET_MAX_BYTES, isAllowedNoteAssetExtension } from "../notes-assets/server.ts";
-import { jsonVaultCodec } from "../vault/vault-codec.ts";
+import { noteMarkdownCodec } from "../vault/note-codec.ts";
 import { TaskNoteOpError } from "./sections.ts";
 import { normalizeTaskNotePath, updateTaskNote, type UpdateTaskNoteOptions } from "./update.ts";
 
@@ -26,8 +26,9 @@ async function importTaskNoteAsset(storage: ContentStorage, notePath: string, lo
 /** Run the existing section transform against a revision and commit it once. */
 export async function updateTaskNoteContent(storage: ContentStorage, rawPath: string, fields: Record<string, unknown>, options: UpdateTaskNoteOptions) {
   const target = normalizeTaskNotePath(rawPath);
-  const file = await storage.read(target + ".json");
-  const existing = file ? { ...file, content: jsonVaultCodec.parse(file.content.toString("utf8")) } : null;
+  const file = await storage.read(target + ".md") ?? await storage.read(target + ".json");
+  const filename = file?.path ?? target + ".md";
+  const existing = file ? { ...file, content: noteMarkdownCodec.parse(file.content.toString("utf8"), filename) } : null;
   let normalizedFields = fields;
   if (fields.op === "add_media" && typeof fields.localFile === "string" && fields.localFile) {
     try {
@@ -43,6 +44,6 @@ export async function updateTaskNoteContent(storage: ContentStorage, rawPath: st
     read: () => existing,
     write: (_path, blocks) => { updated = blocks; },
   }, target, normalizedFields, options);
-  if (updated !== undefined) await storage.write(target + ".json", jsonVaultCodec.serialize(updated), file?.revision ?? null);
+  if (updated !== undefined) await storage.write(filename, noteMarkdownCodec.serialize(updated, filename), file?.revision ?? null);
   return result;
 }

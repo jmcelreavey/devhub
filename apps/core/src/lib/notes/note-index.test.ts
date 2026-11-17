@@ -204,7 +204,7 @@ describe("sections", () => {
   });
 });
 
-it("orders areas busiest first, with secondary areas last", () => {
+it("orders hand-written areas first, then agent-written, with secondary areas last", () => {
   vault({
     "archive/a.json": [heading("A")],
     "archive/b.json": [heading("B")],
@@ -214,5 +214,5 @@ it("orders areas busiest first, with secondary areas last", () => {
     "pr-reviews/acme-payments-2.json": [heading("Two")],
   });
 
-  expect(getNoteIndex().areas.map((area) => area.meta.id)).toEqual(["pr-reviews", "daily", "archive"]);
+  expect(getNoteIndex().areas.map((area) => area.meta.id)).toEqual(["daily", "pr-reviews", "archive"]);
 });

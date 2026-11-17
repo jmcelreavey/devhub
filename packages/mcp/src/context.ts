@@ -18,13 +18,19 @@ export interface Context {
   repoRoot: string;
   notesDir: string;
   docsDir: string;
-  tasksDir: string;
+  /**
+   * The active profile's task directory, re-resolved on every read. MCP
+   * processes outlive profile switches, so caching this at start-up sent a
+   * long-running session's tasks to whichever profile was active back then.
+   */
+  readonly tasksDir: string;
   storage: NotesStorage;
   /** Local headless adapters shared with the corresponding vault storage. */
   noteContent: ContentStorage;
   docContent: ContentStorage;
   docsStorage: VaultStorage;
-  tasksStorage: TasksStorage;
+  /** Storage for the profile that is active right now (see `tasksDir`). */
+  readonly tasksStorage: TasksStorage;
   diagramsStorage: DiagramsStorage;
   schedulerLog: typeof readSchedulerLog;
   dashboard: DashboardClient;
@@ -36,20 +42,34 @@ export function createContext(): Context {
   const sourceDir = path.dirname(fileURLToPath(import.meta.url));
   const repoRoot = process.env.REPO_ROOT || path.resolve(sourceDir, "../../..");
   const notesDir = resolveContentDir("NOTES_DIR", repoRoot, "notes");
-  const tasksDir = resolveActiveTasksDir(resolveContentDir("TASKS_DIR", repoRoot, "tasks"));
+  const tasksRoot = resolveContentDir("TASKS_DIR", repoRoot, "tasks");
   const docsDir = resolveContentDir("DOCS_DIR", repoRoot, "docs");
   const storage = new NotesStorage(notesDir);
   const docsStorage = new VaultStorage(docsDir, markdownVaultCodec);
+  const tasksStorageByDir = new Map<string, TasksStorage>();
+  const activeTasksStorage = (): TasksStorage => {
+    const dir = resolveActiveTasksDir(tasksRoot);
+    let tasks = tasksStorageByDir.get(dir);
+    if (!tasks) {
+      tasks = new TasksStorage(dir, notesDir);
+      tasksStorageByDir.set(dir, tasks);
+    }
+    return tasks;
+  };
   return {
     repoRoot,
     notesDir,
     docsDir,
-    tasksDir,
+    get tasksDir() {
+      return resolveActiveTasksDir(tasksRoot);
+    },
     storage,
     noteContent: storage.content,
     docContent: docsStorage.content,
     docsStorage,
-    tasksStorage: new TasksStorage(tasksDir, notesDir),
+    get tasksStorage() {
+      return activeTasksStorage();
+    },
     diagramsStorage: new DiagramsStorage(storage),
     schedulerLog: readSchedulerLog,
     // Discovered rather than assumed, and per request: the dashboard advertises

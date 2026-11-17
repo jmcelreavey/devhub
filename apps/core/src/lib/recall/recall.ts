@@ -84,7 +84,8 @@ export function recall(input: RecallQuery): RecallResult {
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : null;
   const candidates: RecallChunk[] = index.chunks.filter((chunk) => {
     if (kindFilter && !kindFilter.has(chunk.sourceKind)) return false;
-    if (input.since && chunk.ts < input.since) return false;
+    if (input.since !== undefined && chunk.ts < input.since) return false;
+    if (input.before !== undefined && chunk.ts >= input.before) return false;
     return true;
   });
 

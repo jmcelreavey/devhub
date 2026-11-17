@@ -65,6 +65,7 @@ export const SERVER_INSTRUCTIONS = [
   "- Scheduling: when the user wants something to happen later or on a recurring schedule and it involves DevHub (a DevHub script, or an agent prompt in one of their repos), create a DevHub scheduled job with jobs_create instead of your own cron, loop or scheduled-task tools.",
   "- Prefer DevHub when it covers the job, instead of shell, gh, curl or your own files: tasks and task notes (tasks_*, task_note_*), notes and docs (notes_*, docs_*, search, recall), Jira (jira_*), pull requests (prs_*, repo_pr_radar), repos and worktrees (repos_*), agent runs (agent_*). If its tools are deferred, search for them by those names first.",
   "- Run commands, tests, builds and git directly in your own shell; don't propose them for approval. Use the DevHub terminal dock (terminal_propose_run) only to start a long-running dev server or upstart the user should see.",
+  "- When the user says \"this\", \"here\", or \"these notes\", call ui_context_get to read the current DevHub view, selection and visible text before answering. Use ui_screenshot only when a visual look at the window is needed.",
   "- Dashboard-backed tools need the DevHub dashboard running. If one says it is unreachable, tell the user once and carry on with your normal tools; don't retry in a loop.",
 ].join("\n");
 

@@ -26,7 +26,12 @@ export interface ProviderUsage {
   id: UsageProviderId;
   name: string;
   plan?: string;
-  status: "ok" | "unavailable" | "error";
+  billingMode?: "subscription" | "api";
+  status: "ok" | "unavailable" | "error" | "loading";
+  /** When this provider's displayed reading was fetched, rather than when the page was opened. */
+  refreshedAt?: string;
+  /** A stale reading is being refreshed in the background. */
+  refreshing?: boolean;
   /** One plain line: the state of this provider, shown as the card headline when it has no numbers. */
   summary?: string;
   /** The single command that fixes it. Rendered as code with a copy button. */

@@ -33,6 +33,9 @@ import { SeverityPill } from "@/components/ui/Severity";
 import { useMinuteTick, useSecondTick } from "@/lib/tickers";
 import { formatDuration, todayISO } from "@/lib/utils";
 import { SharedEntityChips, isRedundantChip } from "@/components/EntityLinkChips";
+import { LinkedPrPills } from "@/components/github/LinkedPrPills";
+import { collectLinkedPrs } from "../../../../packages/shared/ui-lib/github/pr-review-state";
+import { dedupeRepoRefs } from "../../../../packages/shared/ui-lib/repos/repo-chip";
 import { TaskLinkButton } from "@/components/TaskLinkButton";
 import {
   ContextMenu,
@@ -183,8 +186,12 @@ export function TaskItem({
   const rowLinks = ((task.links ?? []) as EntityRef[]).filter(
     (ref) => ref.kind !== "tag" && !isRedundantChip(ref, { suppressJiraKey: task.jiraKey }),
   );
-  const repoLinks = rowLinks.filter(
-    (ref) => ref.kind === "repo" && !isRedundantChip(ref, { suppressRepo: repoName, suppressKeys }),
+  const linkedPrs = collectLinkedPrs({ links: task.links });
+  const repoLinks = dedupeRepoRefs(
+    rowLinks.filter(
+      (ref) => ref.kind === "repo" && !isRedundantChip(ref, { suppressRepo: repoName, suppressKeys }),
+    ),
+    linkedPrs.map((pr) => pr.repo),
   );
   const linkCount = rowLinks.length;
 
@@ -215,6 +222,8 @@ export function TaskItem({
     extraGroups: menuGroups,
     pending: actionPending,
     notePath: showWorkStatus ? workCard?.notePath ?? undefined : undefined,
+    jiraStatus: jiraStatus?.name,
+    hasLinkedPr: linkedPrs.length > 0,
     handlers: {
       onToggle,
       onAbandon,
@@ -395,7 +404,7 @@ export function TaskItem({
 
         {!editing && !showAbandon && (
           <div className="task-row-actions">
-            {showStartAuto && rowAction ? <WorkActionButton action={rowAction} pending={actionPending} onAction={(action) => void onWorkAction(action)} onOpen={detail ? () => detail.openTask(task.id) : undefined} detailHref={detail?.hrefForTask(task.id)} className="task-row-start-auto" /> : null}
+            {showStartAuto && rowAction && !agent.hideWorkAction ? <WorkActionButton action={rowAction} pending={actionPending} onAction={(action) => void onWorkAction(action)} onOpen={detail ? () => detail.openTask(task.id) : undefined} detailHref={detail?.hrefForTask(task.id)} className="task-row-start-auto" /> : null}
             {showDetailsButton && detail && !isMoved ? <HoverTip label="Open task details">
               <Link href={detail.hrefForTask(task.id)} prefetch={false} className="row-menu-kebab" aria-label={`Open task details for ${task.text}`} aria-haspopup="dialog"
                 onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
@@ -407,11 +416,11 @@ export function TaskItem({
             </HoverTip> : null}
             {/* Trailing meta (Jira status, timer) leads the rail so the
                 note/links icons keep the same column across rows. */}
-            {(showJiraStatus || showTimerReadout || agent.chip || (showUpstart && agent.upstart)) && (
+            {((showJiraStatus && !agent.hideJiraStatus) || showTimerReadout || agent.chip || (showUpstart && agent.upstart)) && (
               <div className="task-row-meta">
                 {agent.chip}
                 {showUpstart && agent.upstart}
-                {showJiraStatus && (
+                {showJiraStatus && !agent.hideJiraStatus && (
                   onStatusClick ? (
                     <span className="task-jira-status" onClick={(e) => e.stopPropagation()}>
                       <JiraStatusPill ticketKey={task.jiraKey!} status={jiraStatus!.name} onChanged={onStatusClick} />
@@ -426,6 +435,7 @@ export function TaskItem({
               </div>
             )}
             {repoLinks.length > 0 ? <SharedEntityChips refs={repoLinks} label="Linked repos" max={REPO_CHIPS_IN_RAIL} /> : null}
+            <LinkedPrPills links={task.links} />
             {noteExists ? (
               <HoverTip label="Open note">
                 <button

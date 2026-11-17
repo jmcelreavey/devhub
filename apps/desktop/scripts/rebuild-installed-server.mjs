@@ -207,7 +207,12 @@ async function stageIsolatedCoreDashboard({ sourceRoot = repoRoot, toolsRoot = s
   } catch (error) { fs.rmSync(temporary, { recursive: true, force: true }); throw error; }
 }
 
-function replaceDirectories(pairs, { retainSuccessful = false } = {}) {
+function defaultRemoveTemporary(temporary) {
+  fs.rmSync(temporary, { recursive: true, force: true });
+}
+
+/** Replace each destination's children with the staged tree, keeping the destination inode. */
+export function replaceDirectories(pairs, { remove = defaultRemoveTemporary } = {}) {
   const prepared = [];
   let failure;
   try {
@@ -263,22 +268,18 @@ function replaceDirectories(pairs, { retainSuccessful = false } = {}) {
       ? new AggregateError([error, ...rollbackErrors], `Rebuild rollback failed; backups retained at ${prepared.filter((entry) => entry.retain).map((entry) => entry.backup).join(", ")}`)
       : error;
   }
-  if (!failure && retainSuccessful) {
-    for (const entry of prepared) {
-      entry.retain = true;
-      log(`previous payload retained at ${entry.backup}`);
-    }
-  }
+  const leftovers = [];
   for (const entry of prepared) {
     if (entry.retain) continue;
-    try { fs.rmSync(entry.temporary, { recursive: true, force: true }); }
-    catch (cleanupError) {
-      failure = failure
-        ? new AggregateError([failure, cleanupError], `Rebuild cleanup failed at ${entry.temporary}`)
-        : cleanupError;
+    try { remove(entry.temporary); }
+    catch (error) {
+      leftovers.push({ temporary: entry.temporary, error });
     }
   }
+  // A busy leftover (ENOTEMPTY while the old server still has node_modules open)
+  // must not fail a successful swap — the caller reseals first, then retries.
   if (failure) throw failure;
+  return leftovers;
 }
 
 /** Replace `to`'s contents with `from` without removing the destination inode. */
@@ -312,6 +313,8 @@ export async function rebuildInstalledServer({
   prepare = stageCoreDashboard,
   stageRes = stageResources,
   beforeInstall,
+  reseal = resealBundle,
+  removeTemporary = defaultRemoveTemporary,
   signal,
 } = {}) {
   if (!serverTarget) {
@@ -377,9 +380,22 @@ export async function rebuildInstalledServer({
       log(`replacing ${resourcesTarget}`);
       replacements.push({ from: stagedResources, to: resourcesTarget, required: ["MANIFEST.json"] });
     }
-    replaceDirectories(replacements, { retainSuccessful: true });
+    const leftovers = replaceDirectories(replacements, { remove: removeTemporary });
 
-    resealBundle(serverTarget);
+    const bundle = bundleRootFor(serverTarget);
+    if (bundle) {
+      const sealed = performance.now();
+      reseal(bundle);
+      log(`bundle sealed (${((performance.now() - sealed) / 1000).toFixed(1)}s)`);
+    }
+    const remaining = [];
+    for (const leftover of leftovers) {
+      try { removeTemporary(leftover.temporary); }
+      catch { remaining.push(leftover.temporary); }
+    }
+    if (remaining.length) {
+      log(`left rebuild leftovers at ${remaining.join(", ")}; remove them after the app quits`);
+    }
     log("done");
   } finally {
     isolated?.dispose();
@@ -399,10 +415,8 @@ export function bundleRootFor(serverTarget) {
   return null;
 }
 
-function resealBundle(serverTarget) {
+function resealBundle(app) {
   if (process.platform !== "darwin") return;
-  const app = bundleRootFor(serverTarget);
-  if (!app) return;
 
   try {
     const { identity, kind } = signBundle(app);

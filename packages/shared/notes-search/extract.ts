@@ -11,10 +11,12 @@ export function detectJsonFileType(parsed: unknown): JsonFileType {
 export function extractPlainTextFromBlockNote(blocks: unknown[]): string {
   const lines: string[] = [];
   for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
     const b = block as Record<string, unknown>;
     if (Array.isArray(b.content)) {
       const textParts: string[] = [];
       for (const inline of b.content as Record<string, unknown>[]) {
+        if (!inline || typeof inline !== "object") continue;
         if (typeof inline.text === "string") {
           textParts.push(inline.text);
         }

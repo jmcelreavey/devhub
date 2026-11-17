@@ -1,3 +1,4 @@
+import { existingNoteFilePath } from "../../../../../packages/shared/vault/note-codec";
 import fs from "node:fs";
 import path from "node:path";
 import { NotesStorage } from "../../domains/storage/notes";
@@ -69,7 +70,7 @@ export function serviceRunUsage(task: Task, directory: string, profile: string, 
   const reviewPath = spec.activity?.action === "review" ? spec.activity.notePath ?? spec.prompt?.match(/Save the review as the DevHub note (pr-reviews\/[A-Za-z0-9_/-]+)/)?.[1] : undefined;
   let reviewText: string | undefined;
   if (reviewPath && /^pr-reviews\/[A-Za-z0-9_/-]+$/.test(reviewPath) && !reviewPath.includes("..")) {
-    assertSafePath(notes, path.join(notes, reviewPath + ".json"));
+    assertSafePath(notes, path.join(notes, existingNoteFilePath(notes, reviewPath)));
     const review = new NotesStorage(notes).read(reviewPath);
     if (review && Array.isArray(review.content)) reviewText = blocksToText(review.content);
     if ((reviewText?.length ?? 0) > 60_000) return null;

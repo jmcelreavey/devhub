@@ -1,5 +1,5 @@
 import { pluginNavigation } from "../../../../../../../packages/shared/actions/plugins";
-import { assertPluginManagement, pluginError, pluginJson, serverPluginContext } from "../../../../lib/plugins/http";
+import { assertPluginRuntimeAccess, pluginError, pluginJson, serverPluginContext } from "../../../../lib/plugins/http";
 import { runtimeNavigation } from "../../../../lib/plugins/runtime-nav";
 import { resolveRuntimeAlias } from "../../../../lib/plugins/runtime-aliases";
 
@@ -14,7 +14,7 @@ export async function GET(req: Request) {
       const resolved = resolveRuntimeAlias(serverPluginContext(), path, "GET");
       return pluginJson({ alias: resolved?.alias.kind === "page" ? { name: resolved.plugin.name, page: resolved.alias.target } : null });
     }
-    const auth = assertPluginManagement(req);
+    const auth = assertPluginRuntimeAccess(req);
     if (!auth.ok) return auth.response;
     pluginNavigation.input.parse({});
     return pluginJson(pluginNavigation.handler({}, { execute: () => runtimeNavigation(serverPluginContext()) }));

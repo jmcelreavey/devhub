@@ -79,11 +79,18 @@ export async function execGhJsonArray<T>(args: string[]): Promise<T[]> {
   return Array.isArray(parsed) ? (parsed as T[]) : [];
 }
 
+/** `gh auth status` checks the token online (~0.5s). A signed-in answer is reused briefly; a signed-out one never is, so a fresh `gh auth login` shows at once. */
+const GH_AUTH_OK_TTL_MS = 60_000;
+let ghAuthOkAt = 0;
+
 export async function isGithubCliAuthenticated(): Promise<boolean> {
+  if (Date.now() - ghAuthOkAt < GH_AUTH_OK_TTL_MS) return true;
   try {
     await execGh(["auth", "status", "--hostname", "github.com"]);
+    ghAuthOkAt = Date.now();
     return true;
   } catch {
+    ghAuthOkAt = 0;
     return false;
   }
 }

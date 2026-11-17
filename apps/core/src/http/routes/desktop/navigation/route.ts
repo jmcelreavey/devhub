@@ -4,6 +4,7 @@ publishDesktopNavigation,
 subscribeToDesktopNavigation,
 type DesktopNavigation,
 } from "../../../../lib/desktop/navigation";
+import { subscribeToScreenshotRequests } from "../../../../lib/ui/screenshot-bridge";
 import { hasBrowserNavigationIntent } from "../../../../lib/desktop/navigation-intent";
 import { desktopNavigation, desktopNavigationInput, desktopNavigationStream } from "../../../../../../../packages/shared/actions/ui";
 
@@ -22,6 +23,11 @@ export const GET = withErrorHandler(async (req: Request) => {
         if (active) controller.enqueue(encoder.encode(`data: ${JSON.stringify(navigation)}\n\n`));
       };
       const unsubscribe = subscribeToDesktopNavigation(send);
+      const unsubscribeScreenshots = subscribeToScreenshotRequests((request) => {
+        // Default `message` events: WKWebView's EventSource reliably delivers
+        // those (navigation already uses them). A named event can be dropped.
+        if (active) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "screenshot-request", ...request })}\n\n`));
+      });
       const heartbeat = setInterval(() => {
         if (active) controller.enqueue(encoder.encode(": keep-alive\n\n"));
       }, 15_000);
@@ -31,6 +37,7 @@ export const GET = withErrorHandler(async (req: Request) => {
         active = false;
         clearInterval(heartbeat);
         unsubscribe();
+        unsubscribeScreenshots();
       };
       req.signal.addEventListener("abort", cleanup, { once: true });
       controller.enqueue(encoder.encode(": connected\n\n"));

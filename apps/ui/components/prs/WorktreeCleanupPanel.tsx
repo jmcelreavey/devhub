@@ -5,7 +5,8 @@ import { useCallback, useRef, useState, type MouseEvent } from "react";
 import { ExternalLink, FolderTree, RefreshCw, Trash2 } from "lucide-react";
 import { EmptyState, SkeletonRows } from "@/components";
 import { useConfirm } from "@/components/shell/ConfirmDialog";
-import { agentsHref } from "@/lib/agent-handoff";
+import { agentsHref, requestAgentRun } from "@/lib/agent-handoff";
+import { wantsFullPage } from "@/lib/notes/open-in-panel";
 import { useLive } from "@/lib/hooks/use-fetch";
 import { useToast } from "@/lib/hooks/use-toast";
 import type { BulkWorktreeResult, WorktreeCleanupResult, WorktreeCleanupRow } from "../../../core/src/lib/repos/worktree-cleanup";
@@ -239,7 +240,11 @@ export function WorktreeCleanupPanel() {
                     {row.branch ?? "(detached)"}
                   </span>
                   {runHref ? (
-                    <Link href={runHref} className={`badge badge-muted ${styles.pill}`} title="Open this agent run">
+                    <Link href={runHref} className={`badge badge-muted ${styles.pill}`} title="Open this agent run" onClick={(event) => {
+                      if (wantsFullPage(event)) return;
+                      event.preventDefault();
+                      requestAgentRun(row.run!.id);
+                    }}>
                       {reasonLabel(row)}
                     </Link>
                   ) : row.pr?.url ? (

@@ -32,6 +32,7 @@ export function ThemeEffectToggles() {
       <div className="theme-preview-actions"><button type="button" className="btn btn-primary" disabled={!canCelebrate} onClick={() => celebrateGraphite("task")}><Check size={12} />Try task done</button><button type="button" className="btn btn-ghost" disabled={!canCelebrate} onClick={() => celebrateGraphite("merge")}><GitMerge size={12} />Try merge</button></div>
     </div>
     {preset === "hollow" && <p className="theme-effects-note">Available in October. It switches on automatically only if you haven’t chosen a theme.</p>}
+    {preset === "christmas" && <p className="theme-effects-note">Available in December. It switches on automatically only if you haven’t chosen a theme.</p>}
     {lifecyclePending && <p className="theme-effects-note" role="status">Loading theme effects…</p>}
     {lifecycleFailed && <p className="theme-effects-note" role="alert">Theme effects couldn’t load. Choose another theme or reload to try again.</p>}
     {!motion && <p className="theme-effects-note" role="status">Motion is paused. Static treatments stay; followers, celebrations and moving effects stop. Your saved choices have not changed.</p>}

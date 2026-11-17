@@ -1,6 +1,6 @@
 # Shared vault layer
 
-Single source of truth for file-backed **notes** (`.json`) and **docs** (`.md`) vaults.
+Single source of truth for file-backed **notes** and **docs** (`.md`) vaults. Legacy `.json` notes remain readable.
 
 Used by:
 
@@ -9,7 +9,7 @@ Used by:
 
 ## Dashboard imports
 
-The Next.js app lives in `apps/ui/`. **Dev uses webpack** (`run-next-with-env.ts` passes `--webpack`) so `../packages/shared/` imports resolve without setting `turbopack.root` to the repo root — that setting makes Turbopack watch `notes/`, `docs/`, etc. and can exhaust RAM.
+The Vite dashboard lives in `apps/ui/`; the Node server lives in `apps/core/`.
 
 Use relative imports from dashboard code:
 
@@ -21,20 +21,20 @@ Do not use a bare `@shared` alias — Node instrumentation hooks do not resolve 
 
 **Client components** must only import client-safe modules (`vault-routes.ts`, `relative-path.ts`, `vault-path.ts`, `vault-codec.ts`) — never `vault-storage.ts` or `index.ts` (those pull in `node:fs`).
 
-MCP and other Node scripts outside Next should keep relative imports (`../../../packages/shared/vault/…`).
+MCP and other Node scripts should keep relative imports (`../../../packages/shared/vault/…`).
 
 ## Quick start
 
 ```typescript
 import {
   VaultStorage,
-  jsonVaultCodec,
   markdownVaultCodec,
   flattenTree,
   VAULT_PATHS,
 } from "../../packages/shared/vault/index.ts";
+import { noteMarkdownCodec } from "../../packages/shared/vault/note-codec.ts";
 
-const notes = new VaultStorage("/path/to/notes", jsonVaultCodec);
+const notes = new VaultStorage("/path/to/notes", noteMarkdownCodec);
 const docs = new VaultStorage("/path/to/docs", markdownVaultCodec);
 
 docs.write("architecture/overview", "# Overview\n");
@@ -47,7 +47,9 @@ flattenTree(docs.list()); // MCP-friendly tree lines
 | Module | Purpose |
 |--------|---------|
 | `vault-storage.ts` | List/read/write/delete/rename + text search |
-| `vault-codec.ts` | JSON (BlockNote) and Markdown codecs |
+| `vault-codec.ts` | Codec contract, generic JSON and plain Markdown codecs |
+| `note-codec.ts` | Lossless Markdown ↔ BlockNote codec, legacy JSON reads; Node-only |
+| `migrate-notes.ts` | Revision-checked vault migration with an exact round-trip preflight |
 | `vault-path.ts` | Slug ↔ URL helpers (no `window` / `fetch`) |
 | `relative-path.ts` | Resolve relative links in editor content |
 | `tree.ts` | Flatten vault trees for MCP list output |

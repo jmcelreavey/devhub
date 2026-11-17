@@ -196,10 +196,11 @@ describe("Cursor note working copies", () => {
   it("marks rich BlockNote content as read-only", () => {
     const rich = [
       {
-        id: "quote-1",
-        type: "quote",
+        // Text colour has no markdown form, so writing this back would drop it.
+        id: "coloured-1",
+        type: "paragraph",
         props: { textColor: "default", backgroundColor: "default", textAlignment: "left" },
-        content: [{ type: "text", text: "Quoted", styles: {} }],
+        content: [{ type: "text", text: "Coloured", styles: { textColor: "red" } }],
         children: [],
       },
     ];

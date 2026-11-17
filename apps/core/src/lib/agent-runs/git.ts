@@ -6,11 +6,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { clip } from "./events";
 import type { AgentRunSpec, AgentRunWorktree } from "./run-files";
-import { runGitRepoAsync } from "../git/repo-local";
+import { resolveDefaultRemoteBranch, runGitRepoAsync } from "../git/repo-local";
 import { getReposScanDir } from "../repos/index";
 import { worktreePathError,worktreeSlug } from "../../../../../packages/shared/ui-lib/repos/worktree-parsers";
 
 const PATCH_MAX = 60_000;
+
+/** Update only the remote ref; the shared branch and local edits belong to other work. */
+export async function fetchTaskBase(cwd: string): Promise<{ branch: string; sha: string }> {
+  // Not every repo's trunk is `main`; a hardcoded name fails the fetch on a `master` repo.
+  const branch = ((await resolveDefaultRemoteBranch(cwd)) ?? "origin/main").replace(/^origin\//, "");
+  const fetched = await runGitRepoAsync(cwd, ["fetch", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  if (fetched.status !== 0) throw new Error(fetched.stderr.trim() || `Could not fetch origin/${branch} before starting the task.`);
+  const base = await runGitRepoAsync(cwd, ["rev-parse", "--verify", `refs/remotes/origin/${branch}^{commit}`]);
+  if (base.status !== 0) throw new Error(`The fetched origin/${branch} base is unavailable.`);
+  return { branch, sha: base.stdout.trim() };
+}
 
 export async function gitHead(cwd: string): Promise<string | undefined> {
   const r = await runGitRepoAsync(cwd, ["rev-parse", "HEAD"]);
@@ -77,12 +88,15 @@ export async function createRunWorktree(
   cwd: string,
   runId: string,
   label?: AgentWorktreeLabel,
+  baseRef?: string,
 ): Promise<{ worktree: AgentRunWorktree; baseSha: string; cwd: string }> {
   const top = await runGitRepoAsync(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.status !== 0) throw new Error(`worktree: ${cwd} is not inside a git repository`);
   const repoRoot = top.stdout.trim();
 
-  const baseSha = await gitHead(repoRoot);
+  const resolvedBase = baseRef ? await runGitRepoAsync(repoRoot, ["rev-parse", "--verify", `${baseRef}^{commit}`]) : null;
+  if (resolvedBase && resolvedBase.status !== 0) throw new Error("The approved worktree base is unavailable.");
+  const baseSha = resolvedBase?.stdout.trim() || await gitHead(repoRoot);
   if (!baseSha) throw new Error(`worktree: ${repoRoot} has no commits to branch from`);
 
   const leaf = agentWorktreeDirName(runId, repoRoot, label);

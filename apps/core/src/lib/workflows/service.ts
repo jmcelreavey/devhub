@@ -6,6 +6,7 @@ import { execExternal } from "../exec-external";
 import { listTaskAgentRuns, latestImplementationRun, taskRunRole, upsertTaskAgentRun, patchTaskAgentRun, mapAgentRunStateToTaskStatus } from "../../domains/tasks/task-agent-runs";
 import { contentHash, evidenceReady, invalidateEvidence, readWorkflow, recordWorkflowRun, updateWorkflow } from "./store";
 import { readOrchestration } from "../storyboard/orchestration-store";
+import { readBatchLedger } from "../orchestration-batches/store";
 import { worktreeFingerprint } from "./fingerprint";
 import type { TaskWorkflow } from "../../../../../packages/shared/ui-lib/workflows/types";
 
@@ -39,7 +40,9 @@ function applyWorkflowEvidence(state: TaskWorkflow, fingerprint: string): boolea
   const before = JSON.stringify(state);
   invalidateEvidence(state, fingerprint);
   for (const check of state.checks) {
-    if (check.outcome === "running" && Date.parse(check.startedAt) < Date.now() - 660000) {
+    let owned = false;
+    if (check.ownerPid) { try { process.kill(check.ownerPid, 0); owned = true; } catch { /* A dead process cannot finish its saved check. */ } }
+    if (check.outcome === "running" && !check.batchId && !owned && (!check.executionStarted || Date.parse(check.startedAt) < Date.now() - (check.timeoutMs ?? 600000) - 60000)) {
       check.outcome = "interrupted";
       check.finishedAt = new Date().toISOString();
       check.detail = "No completion was recorded. Inspect the checkout before running checks again.";
@@ -49,10 +52,39 @@ function applyWorkflowEvidence(state: TaskWorkflow, fingerprint: string): boolea
   return JSON.stringify(state) !== before;
 }
 
+/** Publication receipts describe the released task branch, not whatever now occupies its shared checkout. */
+function closedPublishedBatch(taskId: string, workflow: TaskWorkflow): boolean {
+  const published = workflow.stage === "draft-pr" && workflow.status === "waiting-user";
+  const lastChange = workflow.events.findLast((event) => !["Updates read", "Marked unread"].includes(event.summary));
+  const invalidated = workflow.stage === "verify" && workflow.status === "blocked" && lastChange?.summary === "Evidence changed or verification was interrupted";
+  if (!published && !invalidated) return false;
+  const child = readOrchestration(taskId);
+  if (!child?.batchId || child.status !== "ready-for-review" || child.auto?.phase !== "ready") return false;
+  const ledger = readBatchLedger();
+  const batch = ledger.batches.find((item) => item.id === child.batchId);
+  const member = batch?.members.find((item) => item.taskId === taskId);
+  if (!batch || member?.terminal !== "published" || !member.closeout?.completedAt || member.closeout.generation !== (child.auto.cycleId ?? child.createdAt) || ledger.claims[`${batch.profile}:${taskId}`]) return false;
+  if (!member.artifact || member.pr?.head !== member.artifact.head || member.review?.verdict !== "pass" || member.review.fingerprint !== member.artifact.fingerprint || member.verification?.fingerprint !== member.artifact.fingerprint) return false;
+  if (!member.verification.checkIds.includes(workflow.checks.at(-1)?.id ?? "") || workflow.reviews.at(-1)?.runId !== member.review.runId) return false;
+  const closeout = workflow.events.findLastIndex((event) => event.summary.startsWith(`Batch ${batch.id}: published; PR ${member.pr!.url}; head ${member.artifact!.head}; Jira `));
+  if (closeout < 0 || workflow.events.slice(closeout + 1).some((event) => !["Updates read", "Marked unread", "Evidence changed or verification was interrupted", "Restored the published batch result after its shared checkout was released"].includes(event.summary))) return false;
+  const implementation = latestImplementationRun(listTaskAgentRuns(taskId));
+  return !!implementation && child.auto.runs.some((run) => run.runId === implementation.runId && ["implement", "fix"].includes(run.phase));
+}
+
 /** Read-time recovery never reruns an uncertain command. */
 export async function refreshWorkflowEvidence(taskId: string): Promise<TaskWorkflow> {
   const current = readWorkflow(taskId);
   if (!current.checks.length && !current.proposals.length) return current;
+  if (["complete", "abandoned"].includes(current.status)) return current;
+  if (closedPublishedBatch(taskId, current)) {
+    if (current.stage === "draft-pr" && current.status === "waiting-user") return current;
+    return updateWorkflow(taskId, undefined, (state) => {
+      if (!closedPublishedBatch(taskId, state)) return;
+      state.stage = "draft-pr"; state.status = "waiting-user";
+      return "Restored the published batch result after its shared checkout was released";
+    });
+  }
   let fingerprint: string;
   try {
     fingerprint = await worktreeFingerprint(implementationForTask(taskId).cwd);
@@ -91,6 +123,8 @@ export async function actOnWorkflow(input: WorkflowActionInput): Promise<{ workf
     if (["paused", "complete", "abandoned"].includes(state.status) && input.action !== "receipt") throw new Error("Resume the workflow before continuing.");
     invalidateEvidence(state, fingerprint);
     if (input.action === "verify") {
+      // Only the batch owner can prove a running or uncertain command has stopped.
+      if (state.checks.some((check) => check.batchId && check.outcome === "running")) throw new Error("A batch still owns verification for this task. Recover or cancel its checks in Work > Orchestrate before using normal Verify.");
       if (state.checks.some((check) => check.outcome === "running" && Date.parse(check.startedAt) > Date.now() - 660000)) throw new Error("Verification is already running.");
       for (const check of state.checks) if (check.outcome === "running") check.outcome = "interrupted";
       checkId = randomUUID();

@@ -23,7 +23,7 @@ let root: string;
 let previousNotes: string | undefined;
 let previousDocs: string | undefined;
 
-function call(routes: typeof notes, method: "GET" | "PUT" | "POST" | "DELETE", parts: string[], body?: object, query = "") {
+function call(routes: typeof notes, method: "GET" | "PUT" | "POST" | "DELETE" | "PATCH", parts: string[], body?: object, query = "") {
   return routes[method](new Request(`http://test/api/notes/${parts.join("/")}${query}`, {
     method,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -138,5 +138,41 @@ describe("conditional vault writes", () => {
     expect((await call(docs, "PUT", ["guide"], { content: "later", expectedRevision: original.revision })).status).toBe(200);
     expect((await call(docs, "PUT", ["guide"], { content: "stale", expectedRevision: original.revision })).status).toBe(409);
     expect((await (await call(docs, "GET", ["guide"])).json()).content).toBe("later");
+  });
+});
+
+describe("appending to a note over HTTP", () => {
+  it("appends markdown when the revision matches and refuses a stale or missing precondition", async () => {
+    expect((await call(notes, "POST", ["task-notes", "append-me"], { content: "# Task\n\nFirst line." })).status).toBe(201);
+    const loaded = await (await call(notes, "GET", ["task-notes", "append-me"])).json();
+
+    expect((await call(notes, "PATCH", ["task-notes", "append-me"], { append: "No revision." })).status).toBe(428);
+
+    const appended = await call(notes, "PATCH", ["task-notes", "append-me"], { append: "## Why\n\nSecond line.", expectedRevision: loaded.revision });
+    expect(appended.status).toBe(200);
+    const body = await appended.json();
+    expect(body.existed).toBe(true);
+    expect(body.revision).not.toBe(loaded.revision);
+
+    const text = JSON.stringify((await (await call(notes, "GET", ["task-notes", "append-me"])).json()).content);
+    expect(text).toContain("First line.");
+    expect(text.indexOf("Second line.")).toBeGreaterThan(text.indexOf("First line."));
+
+    expect((await call(notes, "PATCH", ["task-notes", "append-me"], { append: "Stale.", expectedRevision: loaded.revision })).status).toBe(409);
+    expect(JSON.stringify((await (await call(notes, "GET", ["task-notes", "append-me"])).json()).content)).not.toContain("Stale.");
+  });
+
+  it("creates the note when expectedRevision is null and it does not exist yet", async () => {
+    const created = await call(notes, "PATCH", ["scratch", "fresh"], { append: "Hello.", expectedRevision: null });
+    expect(created.status).toBe(201);
+    expect((await created.json()).existed).toBe(false);
+    expect((await call(notes, "PATCH", ["scratch", "fresh"], { append: "Again.", expectedRevision: null })).status).toBe(409);
+  });
+
+  it("still renames when the body has no append", async () => {
+    await call(notes, "POST", ["scratch", "old"], { content: "Move me." });
+    const loaded = await (await call(notes, "GET", ["scratch", "old"])).json();
+    expect((await call(notes, "PATCH", ["scratch", "old"], { newPath: "scratch/new", expectedRevision: loaded.revision })).status).toBe(200);
+    expect((await call(notes, "GET", ["scratch", "new"])).status).toBe(200);
   });
 });

@@ -2,6 +2,7 @@ import { recallQueryInput, recallQuery } from "../../../../../../packages/shared
 import { withErrorHandler } from "../../../lib/api-utils";
 import { formatRecallMarkdown, recall } from "../../../lib/recall/recall";
 import { gradeRecall } from "../../../lib/recall/grade";
+import { searchDateBounds } from "../../../../../../packages/shared/search-date-range";
 import { RECALL_SOURCE_KINDS, type RecallSourceKind } from "../../../../../../packages/shared/ui-lib/recall/types";
 
 
@@ -37,12 +38,14 @@ export const GET = withErrorHandler(async (req: Request) => {
 
   return await recallQuery.handler(parsed.data, { execute: async () => {
     const { q, limit, budget, alpha, since, format } = parsed.data;
+    const bounds = searchDateBounds(parsed.data);
     const result = recall({
       query: q,
       limit,
       budgetTokens: budget,
       alpha,
-      since,
+      since: since === undefined ? bounds.since : Math.max(since, bounds.since ?? since),
+      before: bounds.before,
       kinds: parseKinds(new URL(req.url).searchParams.get("kinds")),
     });
 

@@ -15,9 +15,12 @@ handed back to the human". Five rules govern everything:
 1. **Ask before remote/workflow state changes.** Code changes, commands,
    tests and local commits are yours to make: run them directly in your own
    shell without proposing them for approval. Pushes, PRs, later Jira
-   transitions, and task completion are not. One exception: if the linked Jira ticket is still in a not-started
+   transitions, and task completion are not. Two exceptions: if the linked Jira ticket is still in a not-started
    status (**New**, **To Do**, or **Open**), move it to **In Progress** when
-   implementation starts (launching implement is the consent). Idempotent
+   implementation starts (launching implement is the consent). On Auto, DevHub
+   itself moves the linked ticket to **Code Review** when the PR is ready for
+   review — do not apply that transition yourself and do not ask. Other Jira
+   transitions still need a yes. Idempotent
    DevHub metadata updates (links, note context) are normal bookkeeping
    and do not need a separate confirmation.
 2. **The diff is the deliverable.** Minimal, boring, verified.
@@ -36,7 +39,9 @@ handed back to the human". Five rules govern everything:
 
 Optional: `tasks_implement_ready` (or `GET /api/tasks/implement/ready`) returns the light checklist (acceptance/plan, unanswered `## Open questions`, repo, open `#prerequisite`/`#blocker`). Treat misses as warnings unless the response says `blocked`.
 
-If the plan payload says `"stage": "draft"`, the task is a captured idea, not a plan. Stop and suggest **Write plan with Agent** (the `devhub-plan-write` skill) instead of implementing — unless the user explicitly says to go ahead.
+When Auto or the user has already authorised implementation without a planning pause, choose the smallest workflow the task needs. A routine dependency bump can go straight from reading the brief and compatibility notes to updating the manifest and lockfile with the repo's package manager. An empty Plan section or `"stage": "draft"` is not a blocker for that authorised work. If the change needs a migration or a less obvious approach, write a short plan before those edits and continue within the approved scope. Ask only for information you cannot obtain or an action outside that scope. Keep the task note to a short checkpoint and the final diff/check evidence.
+
+Without that implementation authorisation, a `"stage": "draft"` payload is a captured idea. Suggest **Write plan with Agent** before implementing. Preserve an explicit plan-only request or pause for plan approval.
 
 The launch prompt gives you a **plan URL**. Curl it first:
 
@@ -95,8 +100,26 @@ With the plan in hand, pull the surrounding context via the notes MCP:
   rest. The plan already walked this graph — don't re-walk it.
 - Use `entity_links_resolve` only for something the plan didn't cover (a repo
   or ticket you reached some other way). It reads both directions too.
-- If `jiraKey` is set and the plan's Jira summary is thin,
-  `jira_ticket_get` it; read acceptance criteria carefully.
+- If `jiraKey` is set, read the full Jira description, reproduction steps,
+  acceptance criteria and relevant linked context before editing. The plan's
+  `jira` field and `jira_ticket_get` provide summary/status, not the description.
+  Reuse the plan's `sourceContext.snapshot.source` when it is present and current.
+  If absent or stale, use the dashboard's source-context route:
+  1. `GET /api/tasks/source-context?taskId=<id>` to obtain the current snapshot
+     revision (or null) and brief revision.
+  2. `POST /api/tasks/source-context` with
+     `{action:"refresh",taskId,revision:<current snapshot revision or null>}`.
+     This refreshes local task context; it does not mutate Jira. On a revision
+     conflict, reread before retrying rather than overwriting newer context.
+  3. Read the returned source description, parent, links and relevant comments;
+     check `truncated`. Reconcile them with the task brief and user instructions.
+     If the source is unavailable, record the exact spec gap instead of treating
+     the issue summary as acceptance criteria.
+  Dashboard HTTP requests must send `Origin: <dashboard origin>` matching the
+  request host (for example, `Origin: http://localhost:1337` on local GET and POST
+  requests), plus any normally required authentication. Do not print credentials.
+  Use the supported `acknowledge` action with the returned source and brief
+  revisions once the context has been read and reconciled.
 - When the topic is unfamiliar, a quick `recall` query on the task text
   surfaces prior sessions and learnings.
 - Check existing PR links and the current branch before starting. If work or
@@ -175,6 +198,10 @@ above before asking, then state it as a fact when you report back.
 
 ## 3. Implement
 
+When the repo is an Expo or React Native app, load `expo-overview` first, then the relevant official Expo skills and
+`vercel-react-native-skills` from the vendored catalog.
+
+
 In the target repo:
 
 - Use `repos_list` to resolve the linked repo to its local path. Check repo
@@ -212,11 +239,22 @@ In the target repo:
 
 ## 4. Verify gate
 
-Run the repo's own checks (lint, typecheck, tests - check package.json /
-Makefile / CI config for what they are). **All must pass before you offer any
+Choose checks in proportion to the risk. For a manifest or lockfile bump, reuse
+the existing tests and PR pipeline. Add a test only for a concrete changed
+behaviour or an uncovered regression, security or data-loss risk; a version
+change alone does not need a new test. Record checks left to PR CI as pending,
+and let that pipeline run the full suite once.
+
+Run focused checks: the tests, lint and typecheck for the files you changed
+(for Jest, `--findRelatedTests <changed files>`; check package.json / Makefile
+/ CI config for the commands). If `upstarts/<repo>/VERIFY.md` exists, use it
+for those focused commands only. **They must pass before you offer any
 post-implementation step.** If they fail, fix or report - do not offer a PR
-on a red baseline. Run the single test file as you go, and the full suite
-once at this gate. Check the final diff for unrelated changes and record the
+on a red baseline. Do not run the full suite yourself: DevHub's required
+checks (on Auto and batch runs) or GitHub CI on the PR run it once. Run it
+yourself only when neither exists. Do not start the upstart, a simulator,
+emulator, Maestro or native/device build; the QA phase owns device
+verification. Check the final diff for unrelated changes and record the
 verification outcome in the structured task status. Keep exact commands and
 detailed results in the task note’s verification section. Record the checked
 commit or working-tree state, checkout, commands and outcomes. Later stages
@@ -224,10 +262,20 @@ reuse passing checks while those inputs remain unchanged. New code, failures,
 missing coverage or changed dependencies/environment require the relevant
 checks again; keep required hooks and CI enabled.
 
+When adding or changing a dependency patch applied by postinstall, generate it
+with the repository's patch tool and retain surrounding hunk context. Check the
+actual install lifecycle: run a clean install, rerun postinstall, and confirm the
+patched files remain byte-identical. If builds use native fingerprints, compare
+them before and after reapplication too. An insertion-only patch can apply twice
+while reporting success; a single clean install and unchanged native logic do
+not prove that prebuild will preserve the runtime fingerprint. Keep a regression
+at the real patch-application boundary when this caused the bug.
+
 For UI changes, choose one visual verification owner and record it under
-`## Verification`: the implementer for native/manual tooling, or Jev for a
-runnable browser preview. When Jev owns final capture, the implementer only
-captures a reproduction or a specific risk that Jev will not cover. A before
+`## Verification`: native QA (simulator/emulator) when there is no web
+preview, or Jev for a runnable browser preview. When Jev or native QA owns
+final capture, the implementer only captures a reproduction or a specific
+risk that QA will not cover. A before
 capture is optional: add `Baseline capture: required` under `## Verification`
 only when requested by the user or needed to reproduce/compare the change.
 Otherwise spend visual verification on the finished behaviour.
@@ -371,6 +419,13 @@ ambiguous requirements):
 For a linked DevHub task, call `task_note_update op: "set_status_update"` with
 `statusUpdate: {summary, whatChanged, currentState, nextStep}` at each milestone
 (implementation done, failure, follow-ups), in short plain sentences without logs.
+
+`summary` is the glanceable TL;DR: one or two plain sentences that say what is
+going on, whether any work is needed, and what that work is, explained like
+I'm 5. Keep SHAs, file:line refs and commands out of Summary and Status;
+put them in Points of interest as `Label: finding. Evidence: …`. Decision
+`why` text may use `##` headings and lists (the view renders them); do not
+jam `## Plan` into one undifferentiated line.
 Implementation/QA owns UI evidence: reuse evidence that still matches, else
 attach `add_media {localFile, caption, phase: "after"}` naming the commit,
 scenario and gaps. If capture is unavailable, say why in `currentState`.

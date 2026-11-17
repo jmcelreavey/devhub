@@ -693,9 +693,7 @@ function RepositoryList() {
             <SectionHeader
               label="GitHub"
               count={query.trim() && !githubPending ? githubRepos.length : "—"}
-              description={query.trim() && !githubPending && !githubError && githubRepos.length >= 100
-                ? "Showing the first 100 results. Refine your search to narrow them."
-                : "Search public and accessible private repos, then clone or open them."}
+              description="Search repos you own or have access to, then clone or open them."
             />
 
             {query.trim() && !githubPending && githubError && (

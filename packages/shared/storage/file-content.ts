@@ -102,7 +102,7 @@ export function createFileContentStorage(rootDir: string, options: { fileMode?: 
       for (const entry of entries) {
         const item = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(item);
-        else if (entry.isFile() && entry.name.endsWith(".json")) found.push(path.relative(root, item));
+        else if (entry.isFile() && /\.(?:json|md)$/.test(entry.name)) found.push(path.relative(root, item));
       }
     }
     walk(full);
@@ -116,7 +116,7 @@ export function createFileContentStorage(rootDir: string, options: { fileMode?: 
     if (resolveVaultPath(root, ".") !== root) throw new Error("Unsafe content root");
     const lock = path.join(root, ".content-write.lock");
     const fixedTaskNotes = paths.map((item) => path.relative(root, resolve(item)))
-      .filter((item) => item.startsWith(`task-notes${path.sep}`) && item.endsWith(".json"));
+      .filter((item) => item.startsWith(`task-notes${path.sep}`) && /\.(?:json|md)$/.test(item));
     const taskLockDir = path.join(root, ".task-note-locks");
     const deadline = Date.now() + 10_000;
     for (;;) {

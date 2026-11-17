@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineAction } from "./define.ts";
+import { paseoPluginReadInput, paseoPluginWriteInput } from "../paseo-plugins.ts";
 
 export const PASEO_CLI_LABELS = ["Claude", "Cursor", "OpenCode", "Copilot", "Codex", "Gemini"] as const;
 
@@ -24,13 +25,14 @@ export const paseoManagedSetupInput = z.object({ action: z.literal("setup") });
 export const paseoManagedUpdateInput = z.object({ action: z.literal("update"), version: z.string().regex(/^\d+\.\d+\.\d+$/).max(32) });
 export const paseoManagedCheckUpdateInput = z.object({ action: z.literal("check-update") });
 export const paseoManagedRestartInput = z.object({ action: z.literal("restart") });
+export const paseoManagedForceRestartInput = z.object({ action: z.literal("force-restart") });
 export const paseoManagedPairInput = z.object({ action: z.literal("pair") });
 export const paseoManagedUnpairInput = z.object({ action: z.literal("unpair") });
-export const paseoManagedProviderInput = z.object({ action: z.literal("default-provider"), provider: z.string().regex(/^[a-z][a-z0-9-]*$/).max(64) });
+export const paseoManagedProviderInput = z.object({ action: z.literal("default-provider"), provider: z.string().regex(/^[a-z][a-z0-9-]*$/).max(64), model: z.string().trim().max(512).optional() });
 
 export const paseoManagedInput = z.discriminatedUnion("action", [
   paseoManagedRepairInput, paseoManagedSetupInput, paseoManagedUpdateInput, paseoManagedCheckUpdateInput,
-  paseoManagedRestartInput, paseoManagedPairInput, paseoManagedUnpairInput, paseoManagedProviderInput,
+  paseoManagedRestartInput, paseoManagedForceRestartInput, paseoManagedPairInput, paseoManagedUnpairInput, paseoManagedProviderInput,
 ]);
 
 const managedReason = "Paseo installation, pairing and service control require the local dashboard.";
@@ -39,6 +41,7 @@ export const paseoManagedSetup = localPaseoAction(paseoManagedSetupInput, "POST"
 export const paseoManagedUpdate = localPaseoAction(paseoManagedUpdateInput, "POST", "/api/paseo/managed", managedReason, "body action=update");
 export const paseoManagedCheckUpdate = localPaseoAction(paseoManagedCheckUpdateInput, "POST", "/api/paseo/managed", managedReason, "body action=check-update");
 export const paseoManagedRestart = localPaseoAction(paseoManagedRestartInput, "POST", "/api/paseo/managed", managedReason, "body action=restart");
+export const paseoManagedForceRestart = localPaseoAction(paseoManagedForceRestartInput, "POST", "/api/paseo/managed", managedReason, "body action=force-restart");
 export const paseoManagedPair = localPaseoAction(paseoManagedPairInput, "POST", "/api/paseo/managed", managedReason, "body action=pair");
 export const paseoManagedUnpair = localPaseoAction(paseoManagedUnpairInput, "POST", "/api/paseo/managed", managedReason, "body action=unpair");
 export const paseoManagedProvider = localPaseoAction(paseoManagedProviderInput, "POST", "/api/paseo/managed", managedReason, "body action=default-provider");
@@ -48,6 +51,7 @@ export const paseoManagedActions = {
   update: paseoManagedUpdate,
   "check-update": paseoManagedCheckUpdate,
   restart: paseoManagedRestart,
+  "force-restart": paseoManagedForceRestart,
   pair: paseoManagedPair,
   unpair: paseoManagedUnpair,
   "default-provider": paseoManagedProvider,
@@ -108,3 +112,19 @@ export const paseoUpdate = defineAction<typeof paseoUpdateInput, PaseoUpdateCont
   mcp: { reason: "Paseo update checks are a local setup surface." },
   handler: (_input, context) => context.check(),
 });
+
+const pluginReason = "Paseo plugins and agent decisions belong to the local dashboard.";
+const [pluginStatusInput, pluginAsksInput, pluginUsageInput, pluginTranscriptsInput, pluginWorkspaceInput] = paseoPluginReadInput.options;
+export const paseoPluginsStatus = localPaseoAction(pluginStatusInput, "GET", "/api/paseo/plugins", pluginReason, "query view=status or absent");
+export const paseoPluginsAsks = localPaseoAction(pluginAsksInput, "GET", "/api/paseo/plugins", pluginReason, "query view=asks");
+export const paseoPluginsUsage = localPaseoAction(pluginUsageInput, "GET", "/api/paseo/plugins", pluginReason, "query view=usage");
+export const paseoPluginsTranscripts = localPaseoAction(pluginTranscriptsInput, "GET", "/api/paseo/plugins", pluginReason, "query view=transcripts");
+export const paseoPluginsWorkspace = localPaseoAction(pluginWorkspaceInput, "GET", "/api/paseo/plugins", pluginReason, "query view=workspace");
+export const paseoPluginReads = { status: paseoPluginsStatus, asks: paseoPluginsAsks, usage: paseoPluginsUsage, transcripts: paseoPluginsTranscripts, workspace: paseoPluginsWorkspace };
+const [pluginInstallInput, pluginEnableInput, pluginDisableInput, pluginAnswerInput, pluginRestoreInput] = paseoPluginWriteInput.options;
+export const paseoPluginsInstall = localPaseoAction(pluginInstallInput, "POST", "/api/paseo/plugins", pluginReason, "body action=install");
+export const paseoPluginsEnable = localPaseoAction(pluginEnableInput, "POST", "/api/paseo/plugins", pluginReason, "body action=enable");
+export const paseoPluginsDisable = localPaseoAction(pluginDisableInput, "POST", "/api/paseo/plugins", pluginReason, "body action=disable");
+export const paseoPluginsAnswer = localPaseoAction(pluginAnswerInput, "POST", "/api/paseo/plugins", pluginReason, "body action=answer");
+export const paseoPluginsRestore = localPaseoAction(pluginRestoreInput, "POST", "/api/paseo/plugins", pluginReason, "body action=restore");
+export const paseoPluginWrites = { install: paseoPluginsInstall, enable: paseoPluginsEnable, disable: paseoPluginsDisable, answer: paseoPluginsAnswer, restore: paseoPluginsRestore };

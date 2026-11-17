@@ -40,15 +40,15 @@ type TerminalCommandBlock,
 import { lastTerminalBlock,saveTerminalCaptureNote } from "@/lib/terminal/capture";
 import { resolveTerminalCopyText } from "@/lib/terminal/clipboard";
 import {
-AGENT_TAB_CLOSE_DELAY_MS,clampDockHeight,clampPopoutPos,injectKindForPropose,isAgentRunSource,readAlwaysExpandPref,
+AGENT_TAB_CLOSE_DELAY_MS,TERMINAL_INJECT_START_TIMEOUT_MS,clampDockHeight,clampPopoutPos,injectKindForPropose,isAgentRunSource,readAlwaysExpandPref,
 readAutoRunPref,readDockHeight,
 readPersistedDockState,
-readPopoutPos,readTerminalPopoutSize,shouldInjectProposal,shouldExpandOnTerminalOpen,
+readPopoutPos,readTerminalPopoutSize,shouldInjectProposal,terminalOpenPolicy,
 shouldAutoCloseAgentTab,
 shouldNotifyCommandFinished,writeAutoRunPref,writeDockHeight,
 writePersistedDockState,
 writePopoutPos,writeTerminalPopoutSize,type DockFrame,type NotificationPermissionState,
-type PopoutPos
+type PopoutPos,type TerminalOpenOrigin
 } from "@/lib/terminal/dock-state";
 import {
 TERMINAL_FOCUS_EVENT,
@@ -119,8 +119,7 @@ interface DockTab {
   agentExitCode?: number;
 }
 
-interface OpenDetail {
-  agentRun?: boolean;
+interface OpenDetail extends TerminalOpenOrigin {
   cwd?: string;
   label?: string;
   command?: string;
@@ -133,6 +132,7 @@ interface OpenDetail {
 
 interface PendingInject {
   command: string;
+  startTimer?: number;
   agentCommand?: boolean;
   proposalId?: string;
   /** True when the proposal came from the server store (MCP/API). */
@@ -204,16 +204,17 @@ export function TerminalDock() {
   const [menuHasTerminalSelection, setMenuHasTerminalSelection] = useState(false);
   const menuCutRef = useRef<(() => boolean) | null>(null);
   const openedTabsRef = useRef(new Set<number>());
+  const userInputTabsRef = useRef(new Set<number>());
   useEffect(() => () => {
     copyAbortRef.current?.abort();
   }, [activeId, open]);
   const sessionStacksRef = useRef(new Map<number, HTMLDivElement | null>());
-  /** Commands waiting for a reattached/reused tab's reader to come online. */
+  /** Commands waiting for their new tab's reader to come online. */
   const pendingInjectRef = useRef(new Map<number, PendingInject>());
   const addTabRef = useRef<(detail?: OpenDetail) => { id: number; created: boolean }>(
     () => ({ id: -1, created: false }),
   );
-  /** Tabs opened only to host a proposal confirm — close on deny if unused. */
+  /** Tabs opened only to host a proposal confirm — close once resolved if unused. */
   const proposalScaffoldTabsRef = useRef(new Map<string, number>());
   /** Server proposal ids this session already acted on (chip or auto-run). */
   const handledProposalIdsRef = useRef(new Set<string>());
@@ -518,12 +519,8 @@ export function TerminalDock() {
     setOpen(true);
   }, []);
 
-  /**
-   * Agent and MCP work raises the dock only if the user has not put it away.
-   * A collapsed dock gets the unread dot instead; opening it clears the flag.
-   */
-  const expandForAgentWork = useCallback(() => {
-    if (shouldExpandOnTerminalOpen({ userCollapsed: userCollapsedRef.current, alwaysExpand: readAlwaysExpandPref() })) {
+  const presentTerminalOpen = useCallback((origin: TerminalOpenOrigin) => {
+    if (terminalOpenPolicy({ ...origin, userCollapsed: userCollapsedRef.current, alwaysExpand: readAlwaysExpandPref() }).expand) {
       expandDock();
     } else {
       setUnread(true);
@@ -602,6 +599,90 @@ export function TerminalDock() {
   const flushingInjectRef = useRef(new Set<number>());
   /** Tabs whose quiet inject will report its own exit — idle is not completion there. */
   const injectExitPendingRef = useRef(new Set<number>());
+  const injectedCommandsRef = useRef(new Map<number, PendingInject>());
+
+  const clearAgentTabClose = useCallback((id: number) => {
+    window.clearTimeout(agentCloseTimersRef.current.get(id));
+    agentCloseTimersRef.current.delete(id);
+  }, []);
+
+  const closeTab = useCallback((id: number) => {
+    const tab = tabsRef.current.find((t) => t.id === id);
+    clearAgentTabClose(id);
+    agentCommandSentRef.current.delete(id);
+    window.clearTimeout(pendingInjectRef.current.get(id)?.startTimer);
+    pendingInjectRef.current.delete(id);
+    injectedCommandsRef.current.delete(id);
+    flushingInjectRef.current.delete(id);
+    injectExitPendingRef.current.delete(id);
+    busySinceRef.current.delete(id);
+    openedTabsRef.current.delete(id);
+    userInputTabsRef.current.delete(id);
+    awaitingInjectedOscRef.current.delete(id);
+    sessionStacksRef.current.delete(id);
+    for (const [proposalId, tabId] of proposalScaffoldTabsRef.current) {
+      if (tabId === id) proposalScaffoldTabsRef.current.delete(proposalId);
+    }
+    for (const block of commandBlocksRef.current[id] ?? []) blockMarkersRef.current.delete(block.id);
+    readersRef.current.get(id)?.dispose();
+    readersRef.current.delete(id);
+    setCommandBlocks((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    if (tab) syncSessionRegistry(tab, true);
+    setTabs((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      setActiveId((curr) => (curr === id ? (next[next.length - 1]?.id ?? null) : curr));
+      return next;
+    });
+  }, [clearAgentTabClose]);
+
+  const closeProposalScaffold = useCallback((proposalId: string) => {
+    const id = proposalScaffoldTabsRef.current.get(proposalId);
+    proposalScaffoldTabsRef.current.delete(proposalId);
+    if (id == null) return;
+    // Login-shell output is not use: only user input claims a scaffold tab.
+    if (!userInputTabsRef.current.has(id) && !pendingInjectRef.current.has(id)) closeTab(id);
+  }, [closeTab]);
+
+  const failPendingInject = useCallback((tabId: number, message: string) => {
+    const pending = pendingInjectRef.current.get(tabId);
+    if (!pending) return;
+    if (pending.proposalId) {
+      const proposalId = pending.proposalId;
+      if (pending.serverTracked) {
+        patchServerProposal({ id: proposalId, source: "ui" }, "failed", { finalCommand: pending.command, error: message });
+      }
+      closeProposalScaffold(proposalId);
+      setProposalQueue((prev) => prev.filter((item) => item.id !== proposalId));
+      setInjectQueuedId((current) => current === proposalId ? null : current);
+    }
+    setInjectError(null);
+    toast.error(message);
+    // The command was never dispatched; there is no completion event to wait for.
+    closeTab(tabId);
+  }, [closeProposalScaffold, closeTab, patchServerProposal, toast]);
+
+  const queuePendingInject = useCallback((tabId: number, pending: PendingInject) => {
+    window.clearTimeout(pendingInjectRef.current.get(tabId)?.startTimer);
+    pending.startTimer = window.setTimeout(() => {
+      if (pendingInjectRef.current.get(tabId) === pending) {
+        failPendingInject(tabId, "Terminal startup timed out; command was not sent.");
+      }
+    }, TERMINAL_INJECT_START_TIMEOUT_MS);
+    pendingInjectRef.current.set(tabId, pending);
+  }, [failPendingInject]);
+
+  useEffect(() => {
+    const pending = pendingInjectRef.current;
+    return () => {
+      for (const inject of pending.values()) window.clearTimeout(inject.startTimer);
+      pending.clear();
+    };
+  }, []);
 
   const flushPendingInject = useCallback(
     (tabId: number) => {
@@ -622,29 +703,15 @@ export function TerminalDock() {
       }
 
       const fail = (message: string) => {
-        flushingInjectRef.current.delete(tabId);
-        pendingInjectRef.current.delete(tabId);
-        setInjectQueuedId(null);
-        setInjectError(message);
-        toast.error(message);
-        if (pending.proposalId && pending.serverTracked) {
-          void fetch("/api/terminal/propose", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              id: pending.proposalId,
-              action: "failed",
-              finalCommand: pending.command,
-              error: message,
-            }),
-          });
-        }
+        if (pendingInjectRef.current.get(tabId) === pending) failPendingInject(tabId, message);
       };
 
       const succeed = () => {
+        window.clearTimeout(pending.startTimer);
         flushingInjectRef.current.delete(tabId);
         pendingInjectRef.current.delete(tabId);
-        setInjectQueuedId(null);
+        injectedCommandsRef.current.set(tabId, pending);
+        setInjectQueuedId((current) => current === pending.proposalId ? null : current);
         setInjectError(null);
         if (tabsRef.current.find((t) => t.id === tabId)?.agentRun) {
           agentCommandSentRef.current.add(tabId);
@@ -664,6 +731,7 @@ export function TerminalDock() {
         }
         if (pending.proposalId) {
           const id = pending.proposalId;
+          closeProposalScaffold(id);
           setProposalQueue((prev) => {
             if (prev[0]?.id === id) return prev.slice(1);
             return prev.filter((p) => p.id !== id);
@@ -756,7 +824,7 @@ export function TerminalDock() {
       if (pending.proposalId) setInjectQueuedId(pending.proposalId);
       window.setTimeout(inject, 200);
     },
-    [beginCommandBlock, toast],
+    [beginCommandBlock, closeProposalScaffold, failPendingInject],
   );
 
   const addTab = useCallback(
@@ -766,9 +834,15 @@ export function TerminalDock() {
       // look identical from here — and guessing wrong queued a command behind a
       // session that never went idle. A spare tab is the cheaper failure.
 
+      const policy = terminalOpenPolicy({ ...detail, userCollapsed: userCollapsedRef.current, alwaysExpand: readAlwaysExpandPref() });
       const id = ++idRef.current;
       if (detail?.command) {
-        pendingInjectRef.current.set(id, { command: detail.command });
+        queuePendingInject(id, {
+          command: detail.command,
+          agentCommand: !policy.activate,
+          quiet: !policy.activate,
+          mode: detail.mode,
+        });
       }
       const kind = injectKindForPropose({ kind: detail?.kind });
       const label = formatTerminalTabLabel({
@@ -788,56 +862,23 @@ export function TerminalDock() {
           status: "connecting",
           generation: 0,
           lastMode: detail?.mode,
-          ...(detail?.agentRun ? { agentRun: true } : {}),
+          ...(!policy.activate ? { agentRun: true } : {}),
         },
       ]);
-      setActiveId(id);
-      if (
-        shouldExpandOnTerminalOpen({
-          userCollapsed: userCollapsedRef.current,
-          alwaysExpand: readAlwaysExpandPref(),
-        })
-      ) {
+      if (policy.activate) setActiveId(id);
+      if (policy.expand) {
         expandDock();
       } else {
         setUnread(true);
       }
       return { id, created: true };
     },
-    [expandDock],
+    [expandDock, queuePendingInject],
   );
 
   useEffect(() => {
     addTabRef.current = addTab;
   }, [addTab]);
-
-  const clearAgentTabClose = useCallback((id: number) => {
-    window.clearTimeout(agentCloseTimersRef.current.get(id));
-    agentCloseTimersRef.current.delete(id);
-  }, []);
-
-  const closeTab = useCallback((id: number) => {
-    const tab = tabsRef.current.find((t) => t.id === id);
-    clearAgentTabClose(id);
-    agentCommandSentRef.current.delete(id);
-    pendingInjectRef.current.delete(id);
-    openedTabsRef.current.delete(id);
-    awaitingInjectedOscRef.current.delete(id);
-    readersRef.current.get(id)?.dispose();
-    readersRef.current.delete(id);
-    setCommandBlocks((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    if (tab) syncSessionRegistry(tab, true);
-    setTabs((prev) => {
-      const next = prev.filter((t) => t.id !== id);
-      setActiveId((curr) => (curr === id ? (next[next.length - 1]?.id ?? null) : curr));
-      return next;
-    });
-  }, [clearAgentTabClose]);
 
   /**
    * A finished agent command leaves nothing to do in its tab, so it closes
@@ -848,7 +889,7 @@ export function TerminalDock() {
   const closeAgentTabAfterExit = useCallback(
     (id: number, exitCode: number | null | undefined) => {
       const tab = tabsRef.current.find((t) => t.id === id);
-      if (!shouldAutoCloseAgentTab({ agentRun: tab?.agentRun, exitCode })) return;
+      if (!shouldAutoCloseAgentTab({ agentRun: tab?.agentRun, exitCode, status: tab?.status })) return;
       if (agentCloseTimersRef.current.has(id)) return;
       agentCloseTimersRef.current.set(
         id,
@@ -856,8 +897,8 @@ export function TerminalDock() {
           agentCloseTimersRef.current.delete(id);
           const current = tabsRef.current.find((t) => t.id === id);
           if (!current) return;
-          if (current.busy && current.status !== "closed") return;
-          if (!current.agentRun || current.agentCommandPending || current.agentExitCode !== exitCode) return;
+          if (!shouldAutoCloseAgentTab({ agentRun: current.agentRun, exitCode: current.agentExitCode, status: current.status })
+            || current.agentCommandPending || current.agentExitCode !== exitCode) return;
           closeTab(id);
         }, AGENT_TAB_CLOSE_DELAY_MS),
       );
@@ -867,7 +908,7 @@ export function TerminalDock() {
 
   useEffect(() => {
     for (const tab of tabs) {
-      if (tab.agentCommandPending || (tab.busy && tab.status !== "closed")) {
+      if (tab.agentCommandPending) {
         clearAgentTabClose(tab.id);
       } else {
         closeAgentTabAfterExit(tab.id, tab.agentExitCode);
@@ -884,6 +925,7 @@ export function TerminalDock() {
   }, []);
 
   const keepUserTerminal = useCallback((id: number) => {
+    userInputTabsRef.current.add(id);
     if (agentCommandSentRef.current.has(id)) return;
     if (tabsRef.current.find((tab) => tab.id === id)?.agentExitCode == null) return;
     clearAgentTabClose(id);
@@ -898,6 +940,7 @@ export function TerminalDock() {
     }
     userCollapsedRef.current = false;
     if (tabsRef.current.length === 0) addTab({ label: "zsh", kind: "shell" });
+    else setActiveId((current) => current ?? tabsRef.current[0]?.id ?? null);
     expandDock();
   }, [addTab, collapseDock, expandDock]);
 
@@ -916,8 +959,12 @@ export function TerminalDock() {
    * tracks a real write (no optimistic "injected" PATCH).
    */
   const injectProposalNow = useCallback(
-    (detail: TerminalProposeDetail) => {
+    (detail: TerminalProposeDetail, initiator = detail.initiator) => {
+      const origin = { ...detail, initiator };
       const result = addTab({
+        initiator,
+        source: detail.source,
+        autoRun: detail.autoRun,
         cwd: detail.cwd,
         label: detail.label,
         kind: injectKindForPropose({ kind: detail.kind, source: detail.source }),
@@ -927,22 +974,22 @@ export function TerminalDock() {
         providerLabel: detail.providerLabel,
         agentRun: isAgentRunSource(detail.source),
       });
-      pendingInjectRef.current.set(result.id, {
+      queuePendingInject(result.id, {
         command: detail.command,
         agentCommand: detail.source === "mcp" || detail.source === "agent-job",
         proposalId: detail.id,
         serverTracked: detail.source === "mcp" || detail.source === "ui",
-        quiet: isAgentRunSource(detail.source),
+        quiet: !terminalOpenPolicy({ ...origin, userCollapsed: false }).activate,
         mode: detail.mode,
       });
       flushPendingInject(result.id);
     },
-    [addTab, flushPendingInject],
+    [addTab, flushPendingInject, queuePendingInject],
   );
 
   const handlePropose = useCallback(
     (detail: TerminalProposeDetail) => {
-      expandForAgentWork();
+      presentTerminalOpen(detail);
       const injectKind = injectKindForPropose({ kind: detail.kind, source: detail.source });
       if (shouldInjectProposal({ autoRun: autoRunRef.current, command: detail.command, skipConfirm: detail.skipConfirm, requiresConfirmation: detail.requiresConfirmation })) {
         injectProposalNow(detail);
@@ -951,6 +998,9 @@ export function TerminalDock() {
       enqueueProposal(detail);
       const beforeIds = new Set(tabsRef.current.map((t) => t.id));
       const result = addTab({
+        initiator: detail.initiator,
+        source: detail.source,
+        autoRun: detail.autoRun,
         cwd: detail.cwd,
         label: detail.label,
         kind: injectKind,
@@ -964,7 +1014,7 @@ export function TerminalDock() {
         proposalScaffoldTabsRef.current.set(detail.id, result.id);
       }
     },
-    [addTab, enqueueProposal, expandForAgentWork, injectProposalNow],
+    [addTab, enqueueProposal, presentTerminalOpen, injectProposalNow],
   );
 
   useEffect(() => {
@@ -975,13 +1025,7 @@ export function TerminalDock() {
     const onPropose = (e: Event) => handlePropose((e as CustomEvent<TerminalProposeDetail>).detail);
     const onFocus = (e: Event) => {
       const detail = (e as CustomEvent<TerminalFocusDetail>).detail;
-      addTab({
-        cwd: detail.cwd,
-        label: detail.label,
-        kind: detail.kind,
-        repoName: detail.repoName,
-        command: detail.command,
-      });
+      addTab(detail);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "`" && e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1107,6 +1151,7 @@ export function TerminalDock() {
           repoName: next.repoName,
           reason: next.reason,
           source: next.source === "mcp" ? "mcp" : "ui",
+          initiator: "agent",
           // Server-authorised proposals can request automatic injection.
           skipConfirm: next.autoRun === true,
           requiresConfirmation: next.requiresConfirmation === true,
@@ -1120,10 +1165,10 @@ export function TerminalDock() {
         for (const detail of fresh) handledProposalIdsRef.current.add(detail.id);
 
         const chips: TerminalProposeDetail[] = [];
-        expandForAgentWork();
+        presentTerminalOpen({ initiator: "agent" });
         for (const detail of fresh) {
           if (!detail.hostApproval && shouldInjectProposal({ autoRun: autoRunRef.current, command: detail.command, skipConfirm: detail.skipConfirm, requiresConfirmation: detail.requiresConfirmation })) {
-            injectProposalNow(detail);
+            injectProposalNow(detail, "agent");
           } else {
             chips.push(detail);
           }
@@ -1139,6 +1184,7 @@ export function TerminalDock() {
         const focus = chips[0];
         if (focus && !focus.hostApproval) {
           const result = addTab({
+            initiator: "agent",
             cwd: focus.cwd,
             label: focus.label,
             kind: injectKindForPropose({ kind: focus.kind, source: focus.source }),
@@ -1163,7 +1209,7 @@ export function TerminalDock() {
       cancelled = true;
       unsubscribe();
     };
-  }, [hydrated, addTab, expandForAgentWork, injectProposalNow]);
+  }, [hydrated, addTab, presentTerminalOpen, injectProposalNow]);
 
   const setStatus = useCallback(
     (id: number, status: Status) => {
@@ -1185,12 +1231,19 @@ export function TerminalDock() {
   }, []);
 
   const restartTab = useCallback((id: number) => {
+    clearAgentTabClose(id);
+    agentCommandSentRef.current.delete(id);
+    userInputTabsRef.current.add(id);
     readersRef.current.get(id)?.dispose();
     openedTabsRef.current.delete(id);
     awaitingInjectedOscRef.current.delete(id);
     // A queued inject must not fire into the fresh shell — it already ran (or
     // never ran) in the old one; replaying it double-executes the command.
+    window.clearTimeout(pendingInjectRef.current.get(id)?.startTimer);
     pendingInjectRef.current.delete(id);
+    injectedCommandsRef.current.delete(id);
+    flushingInjectRef.current.delete(id);
+    injectExitPendingRef.current.delete(id);
     setInjectQueuedId(null);
     setCommandBlocks((prev) => {
       if (!(id in prev)) return prev;
@@ -1208,11 +1261,14 @@ export function TerminalDock() {
               sessionId: null,
               lastExitCode: null,
               reattached: false,
+              agentRun: false,
+              agentCommandPending: false,
+              agentExitCode: undefined,
             }
           : t,
       ),
     );
-  }, []);
+  }, [clearAgentTabClose]);
 
   const copyActive = useCallback(async () => {
     const reader = activeId != null ? readersRef.current.get(activeId) : undefined;
@@ -1378,9 +1434,23 @@ export function TerminalDock() {
       })) void notify("DevHub terminal", `${tab.label} — command finished`);
     }
     if (!busy && !readersRef.current.get(tab.id)?.hasShellIntegration() && !injectExitPendingRef.current.has(tab.id)) completeCommandBlocks(tab.id);
-    if (busy) clearAgentTabClose(tab.id);
     if (busy && !openRef.current) setUnread(true);
-  }, [notifyDone, completeCommandBlocks, clearAgentTabClose]);
+  }, [notifyDone, completeCommandBlocks]);
+
+  const finishInjectedCommand = useCallback((id: number, code?: number) => {
+    const injected = injectedCommandsRef.current.get(id);
+    injectedCommandsRef.current.delete(id);
+    if (injected && code !== 0) {
+      const message = code == null ? "Terminal closed before the command reported an exit code."
+        : `Terminal command failed with exit code ${code}.`;
+      if (injected.proposalId && injected.serverTracked) {
+        patchServerProposal({ id: injected.proposalId, source: "ui" }, "failed", { finalCommand: injected.command, error: message });
+      }
+      toast.error(message);
+      setTabs((prev) => prev.map((tab) => tab.id === id
+        ? { ...tab, agentRun: true, agentCommandPending: false, agentExitCode: code } : tab));
+    }
+  }, [patchServerProposal, toast]);
 
   const setTabCommandExit = useCallback((id: number, code: number) => {
     const quietSetup = pendingInjectRef.current.get(id)?.quietSetup;
@@ -1390,51 +1460,43 @@ export function TerminalDock() {
     }
     injectExitPendingRef.current.delete(id);
     completeCommandBlocks(id, code);
+    finishInjectedCommand(id, code);
     if (agentCommandSentRef.current.delete(id)) {
       setTabs((prev) => prev.map((tab) => tab.id === id
         ? { ...tab, agentCommandPending: false, agentExitCode: code } : tab));
     }
     setTabs((prev) => prev.map((tab) => tab.id === id ? { ...tab, lastExitCode: code } : tab));
-  }, [completeCommandBlocks]);
+  }, [completeCommandBlocks, finishInjectedCommand]);
 
   const setTabExit = useCallback((id: number, code: number) => {
-    injectExitPendingRef.current.delete(id);
+    if (pendingInjectRef.current.has(id)) {
+      failPendingInject(id, `Terminal exited before the command was sent (exit code ${code}).`);
+      return;
+    }
+    setTabCommandExit(id, code);
     setTabs((prev) => prev.map((tab) => tab.id === id
       ? { ...tab, lastExitCode: code, ...(tab.agentRun ? { agentCommandPending: false, agentExitCode: code } : {}) } : tab));
     if (!openRef.current) setUnread(true);
-  }, []);
+  }, [failPendingInject, setTabCommandExit]);
 
   const setSessionStatus = useCallback((id: number, status: Status) => {
     if (status === "open") openedTabsRef.current.add(id);
-    else if (openedTabsRef.current.has(id)) {
+    else {
       const pending = pendingInjectRef.current.get(id);
-      if (pending) {
+      if (pending && (status === "closed" || openedTabsRef.current.has(id))) {
         // A dropped connection cannot prove whether queued input arrived.
-        pendingInjectRef.current.delete(id);
-        flushingInjectRef.current.delete(id);
-        setCommandBlocks((prev) => {
-          const blocks = prev[id];
-          if (!blocks) return prev;
-          const kept = blocks.filter((block) => {
-            const discard = block.pending && block.command === pending.command.trim();
-            if (discard) blockMarkersRef.current.delete(block.id);
-            return !discard;
-          });
-          return kept.length === blocks.length ? prev : { ...prev, [id]: kept };
-        });
-        setInjectQueuedId(null);
-        const message = pending.quietEchoDisabled
-          ? "Terminal disconnected; queued input was not resent. Echo may be disabled; run stty echo in the terminal."
-          : "Terminal disconnected; queued input was not resent.";
-        setInjectError(message);
-        toast.error(message);
-        if (pending.proposalId && pending.serverTracked) {
-          patchServerProposal({ id: pending.proposalId, source: "ui" }, "failed", { finalCommand: pending.command, error: message });
-        }
+        failPendingInject(id, "Terminal disconnected; queued input was not resent.");
+        return;
+      }
+      if (status === "closed") {
+        finishInjectedCommand(id);
+        agentCommandSentRef.current.delete(id);
+        setTabs((prev) => prev.map((tab) => tab.id === id
+          ? { ...tab, agentCommandPending: false } : tab));
       }
     }
     setStatus(id, status);
-  }, [patchServerProposal, setStatus, toast]);
+  }, [failPendingInject, finishInjectedCommand, setStatus]);
 
   const handleRestart = useCallback(
     (id: number) => {
@@ -1464,9 +1526,10 @@ export function TerminalDock() {
   }, [tabs, unread]);
 
   if (tabs.length === 0 && proposalQueue.length === 0) return null;
-  const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
+  const active = tabs.find((t) => t.id === activeId);
   const restartArmed = !!active && armedRestartId === active.id;
   const activeBusy = active?.busy === true;
+  const proposalTakesFocus = proposal && terminalOpenPolicy({ ...proposal, userCollapsed: false }).activate;
   const showSessionActions = !!active;
   // Popout detaches the whole dock as a floating window — tabs, actions and
   // all — so nothing stops working while it floats.
@@ -1693,30 +1756,23 @@ export function TerminalDock() {
             const denied = proposal;
             if (denied.hostApproval) { void resolveHostApproval(denied, "deny"); return; }
             pendingInjectRef.current.forEach((pending, tabId) => {
-              if (pending.proposalId === denied.id) pendingInjectRef.current.delete(tabId);
+              if (pending.proposalId === denied.id) closeTab(tabId);
             });
             setInjectQueuedId(null);
             setInjectError(null);
             patchServerProposal(denied, "deny");
-            const scaffoldId = proposalScaffoldTabsRef.current.get(denied.id);
-            proposalScaffoldTabsRef.current.delete(denied.id);
+            closeProposalScaffold(denied.id);
             setProposalQueue((prev) => prev.filter((p) => p.id !== denied.id));
-            if (scaffoldId != null) {
-              const tab = tabsRef.current.find((t) => t.id === scaffoldId);
-              // Close empty Agent tab corpse if we opened it only for this chip.
-              if (tab && !tab.busy && tab.lastExitCode == null && !pendingInjectRef.current.has(scaffoldId)) {
-                closeTab(scaffoldId);
-              }
-            }
           }}
           onConfirm={(command) => {
             const current = proposal;
             if (current.hostApproval) { void resolveHostApproval(current, "approve"); return; }
             const injectKind = injectKindForPropose({ kind: current.kind, source: current.source });
             const serverTracked = current.source === "mcp" || current.source === "ui";
-            proposalScaffoldTabsRef.current.delete(current.id);
+            closeProposalScaffold(current.id);
             setInjectError(null);
             const openDetail = {
+              initiator: "user" as const,
               cwd: current.cwd,
               label: current.label,
               kind: injectKind,
@@ -1730,7 +1786,7 @@ export function TerminalDock() {
                 prev.map((t) => (t.id === target ? { ...t, lastMode: current.mode } : t)),
               );
             }
-            pendingInjectRef.current.set(target, {
+            queuePendingInject(target, {
               command,
               agentCommand: current.source === "mcp" || current.source === "agent-job",
               proposalId: current.id,
@@ -2005,7 +2061,10 @@ export function TerminalDock() {
         {tabs.map((tab) => {
           const terminalPane = (
             <div
-              ref={(element) => { sessionStacksRef.current.set(tab.id, element); }}
+              ref={(element) => {
+                if (element) sessionStacksRef.current.set(tab.id, element);
+                else sessionStacksRef.current.delete(tab.id);
+              }}
               className="terminal-session-stack"
               onContextMenu={(e) => {
                 const reader = readersRef.current.get(tab.id);
@@ -2023,7 +2082,7 @@ export function TerminalDock() {
                   cwd={tab.cwd}
                   attachSessionId={tab.sessionId}
                   active={open && tab.id === active?.id}
-                  autoFocus={open && tab.id === active?.id && !proposal}
+                  autoFocus={open && tab.id === active?.id && !proposalTakesFocus}
                   fontSize={fontSize ?? TERMINAL_FONT_SIZE_DEFAULT}
                   onStatus={(status) => setSessionStatus(tab.id, status)}
                   onSessionId={(sid) => setSessionId(tab.id, sid)}

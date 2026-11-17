@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, afterEach, describe, expect, it } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { NotesStorage } from "../storage.ts";
 import { createFileContentStorage } from "../../../../packages/shared/storage/file-content.ts";
 import { TasksStorage } from "../task-diagram-storage.ts";
-import type { Context } from "../context.ts";
+import { createContext, type Context } from "../context.ts";
+import { writeActiveProfileId } from "../../../../packages/shared/vault/task-profiles.ts";
 import { blocksToText, textToBlocks } from "../convert.ts";
 import { registerTasksTools } from "./tasks.ts";
 import { extractTaskNoteMetaFromMarkdown } from "../../../../packages/shared/task-note/meta.ts";
@@ -104,17 +105,17 @@ describe("tasks_context_sync", () => {
       ...previous, id: TASK_ID, rolledFromId: previousId, rolledFromDate: previousDate,
     }]));
     await env.ctx.storage.write(notePath, textToBlocks("## Plan\n\nKeep the original plan."));
-    const original = fs.readFileSync(path.join(env.notesDir, `${notePath}.json`), "utf8");
+    const original = fs.readFileSync(path.join(env.notesDir, `${notePath}.md`), "utf8");
     const result = await env.handlers.get("notes_create_task")!({ id: TASK_ID, text: previous.text, date: DAY });
     expect(JSON.stringify(result)).toContain(`Already exists: ${notePath}`);
-    expect(fs.readFileSync(path.join(env.notesDir, `${notePath}.json`), "utf8")).toBe(original);
+    expect(fs.readFileSync(path.join(env.notesDir, `${notePath}.md`), "utf8")).toBe(original);
 
     await call({ id: TASK_ID, date: DAY, noteSummary: "Implementation update.", noteSummaryKey: "carryover" });
     const markdown = blocksToText(env.ctx.storage.read(notePath)!.content as unknown[]);
     expect(markdown).toContain("Keep the original plan.");
     expect(markdown).toContain("Implementation update.");
     expect(env.ctx.tasksStorage.getDay(DAY).tasks[0]!.notePath).toBe(notePath);
-    expect(fs.existsSync(path.join(env.notesDir, `task-notes/${DAY}-${TASK_ID}.json`))).toBe(false);
+    expect(fs.existsSync(path.join(env.notesDir, `task-notes/${DAY}-${TASK_ID}.md`))).toBe(false);
   });
 
   it("merges links, note links, and keyed summary", async () => {
@@ -300,5 +301,45 @@ describe("tasks_update completion readies draft PRs", () => {
     expect((await update({ text: "Renamed" })).content[0]!.text).not.toContain("draft PRs");
     expect(calls).toHaveLength(0);
     expect((await update({ done: true })).content[0]!.text).toContain("Couldn't check this task's draft PRs (is the dashboard running?): connect ECONNREFUSED");
+  });
+});
+
+describe("active task profile", () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "devhub-tasks-profile-"));
+    for (const profile of ["work", "personal"]) fs.mkdirSync(path.join(root, "tasks", profile), { recursive: true });
+    fs.mkdirSync(path.join(root, "notes"));
+    fs.writeFileSync(path.join(root, "tasks", "profiles.json"), JSON.stringify({ default: "work" }));
+    vi.stubEnv("REPO_ROOT", root);
+    vi.stubEnv("NOTES_DIR", path.join(root, "notes"));
+    vi.stubEnv("TASKS_DIR", path.join(root, "tasks"));
+    vi.stubEnv("DOCS_DIR", path.join(root, "docs"));
+    vi.stubEnv("DEVHUB_CONFIG_DIR", path.join(root, "config"));
+    vi.stubEnv("DEVHUB_PROFILE", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // A long-lived MCP process once kept the profile it started with, so tasks
+  // filed after a switch to "personal" landed on the work board.
+  it("follows a profile switch made after the server started", async () => {
+    const handlers = new Map<string, (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>>();
+    const server = { registerTool: (name: string, _config: unknown, handler: never) => handlers.set(name, handler) } as unknown as McpServer;
+    registerTasksTools(server, createContext());
+    const items = (profile: string) => fs.readdirSync(path.join(root, "tasks", profile, "items"));
+
+    await handlers.get("tasks_create")!({ text: "Work thing" });
+    expect(items("work")).toHaveLength(1);
+
+    writeActiveProfileId("personal");
+    await handlers.get("tasks_create")!({ text: "Personal thing" });
+    expect(items("personal")).toHaveLength(1);
+    expect(items("work")).toHaveLength(1);
+    const listed = (await handlers.get("tasks_list")!({})).content[0]!.text;
+    expect(listed).toContain("Personal thing");
+    expect(listed).not.toContain("Work thing");
   });
 });

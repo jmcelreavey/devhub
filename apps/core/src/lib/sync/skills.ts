@@ -1,4 +1,4 @@
-import { TOOL_DIRS, skillSyncToolEntries, snapshotSkillTree, skillTreesEqualForSync, copySkillForSync, type SkillTreeSnapshot } from "../../local/skill-copy";
+import { TOOL_DIRS, skillSyncToolEntries, snapshotSkillTree, skillTreesEqualForSync, replaceSkillForSync, type SkillTreeSnapshot } from "../../local/skill-copy";
 export { TOOL_DIRS, AGENT_TOOL_DIRS, SKILL_SYNC_EXCLUDE_TOOLS_ENV, toolDirPaths, skillSyncToolEntries, agentDirEntries, snapshotSkillTree, skillTreesEqualForSync, copySkillForSync } from "../../local/skill-copy";
 /**
  * In-process port of scripts/sync_skills.py.
@@ -28,8 +28,7 @@ import {
   devhubSharedSkillsDir,
   listSkillDirNames,
 } from "../skills/shared";
-import { safeRemovePath } from "../server-utils";
-import { pluginOriginGuard, managedTargetPaths } from "../plugins/origin-guard";
+import { pluginOriginGuard, pluginOriginSyncable, managedTargetPaths } from "../plugins/origin-guard";
 import { withPluginPathsLock } from "../plugins/lock";
 import { resolvePluginPaths } from "../plugins/paths";
 
@@ -79,7 +78,7 @@ function blockedVendorSkillNames(
 }
 
 /** Low-use vendored skills kept in-repo for provenance/evals but not synced to tools by default. */
-const DEFAULT_SYNC_EXCLUDE_SKILLS = [
+export const DEFAULT_SYNC_EXCLUDE_SKILLS = [
   "project-graveyard",
   "scope-creep-detector",
 ] as const;
@@ -155,6 +154,7 @@ async function syncSkillsLocked(opts: SyncSkillsOptions): Promise<number> {
 
   const originGuard = pluginOriginGuard();
   let syncedTotal = 0;
+  let failed = 0;
   for (const [tool, targetRoot] of toolEntries) {
     emit(`[${tool}] ${targetRoot}`);
 
@@ -182,11 +182,11 @@ async function syncSkillsLocked(opts: SyncSkillsOptions): Promise<number> {
           syncedTotal++;
           continue;
         }
-        safeRemovePath(dst);
-        copySkillForSync(entry, dst);
+        replaceSkillForSync(entry, dst);
         emit(`  SYNCED [${tag}]: ${entry.name}`);
         syncedTotal++;
       } catch (e) {
+        failed++;
         emit(`  FAILED: ${entry.name} (${e instanceof Error ? e.message : String(e)})`);
       }
     }
@@ -208,6 +208,7 @@ async function syncSkillsLocked(opts: SyncSkillsOptions): Promise<number> {
         fs.rmSync(parked, { recursive: true, force: true });
         emit(`  REMOVED PARKED: ${name}`);
       } catch (e) {
+        failed++;
         emit(`  REMOVE PARKED FAILED: ${name} (${e instanceof Error ? e.message : String(e)})`);
       }
     }
@@ -227,6 +228,7 @@ async function syncSkillsLocked(opts: SyncSkillsOptions): Promise<number> {
           fs.rmSync(stale, { recursive: true, force: true });
           emit(`  PRUNED: ${existing.name}`);
         } catch (e) {
+          failed++;
           emit(`  PRUNE FAILED: ${existing.name} (${e instanceof Error ? e.message : String(e)})`);
         }
       }
@@ -238,7 +240,7 @@ async function syncSkillsLocked(opts: SyncSkillsOptions): Promise<number> {
   }
 
   emit(`Done. ${syncedTotal} skill(s) synced.`);
-  return blocked.size > 0 ? 1 : 0;
+  return blocked.size > 0 || failed > 0 ? 1 : 0;
 }
 
 function writeAntigravitySkillsIndex(
@@ -271,7 +273,10 @@ export interface VerifyResult {
 
 export async function verifySync(opts: VerifySyncOptions): Promise<VerifyResult> {
   const { emit, repoRoot } = opts;
-  const expected = buildMergedSkillCatalog(repoRoot).map((e) => e.name);
+  const excluded = new Set<string>(DEFAULT_SYNC_EXCLUDE_SKILLS);
+  const expected = buildMergedSkillCatalog(repoRoot)
+    .filter((entry) => !excluded.has(entry.name) && pluginOriginSyncable(entry.origin))
+    .map((entry) => entry.name);
   if (expected.length === 0) return { healthy: 0, missing: [], unreadable: [] };
 
   const home = os.homedir();

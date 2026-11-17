@@ -218,7 +218,9 @@ describe("git-conflicts", () => {
     repos.push(repo, outside);
     const outsideFile = path.join(outside, "file.txt");
     const original = "original conflict\n";
-    fs.writeFileSync(outsideFile, original, { mode: 0o444 });
+    fs.writeFileSync(outsideFile, original);
+    // Creation modes are masked by the host; this security case needs exactly read-only permissions.
+    fs.chmodSync(outsideFile, 0o444);
     fs.linkSync(outsideFile, path.join(repo, "file.txt"));
     const chmod = vi.spyOn(fs, "fchmodSync");
     try {

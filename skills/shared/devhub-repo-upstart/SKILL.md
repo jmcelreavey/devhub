@@ -26,6 +26,14 @@ type next.
 old location is legacy; if you find one, prefer copying/updating the DevHub
 store path instead.
 
+## Expo and React Native apps
+
+When the repo is an Expo or React Native app, load `expo-overview` first, then the relevant official Expo skills and
+`vercel-react-native-skills` from the vendored catalog. They sync with the
+rest of the skill catalog. Do not start a simulator, emulator, Maestro or
+device build from an implementer or reviewer run; the QA phase owns device
+verification.
+
 ## When To Use
 
 - DevHub launches you from a repo card Upstart button.
@@ -84,6 +92,18 @@ store path instead.
   If reusing a simulator build, check both the branch's native-input fingerprint
   and the identity of the installed binary: another worktree may have replaced
   the same bundle. A working Metro endpoint does not verify a native app launch.
+- **Reuse native builds across runs.** Stamp the native-input fingerprint and
+  installed build after a successful build, and rebuild or reinstall only when
+  that fingerprint changes; JavaScript-only changes reload through Metro. Boot
+  emulators from their snapshot (never `-no-snapshot`) and keep one booted
+  simulator or emulator per task. Print the build path and fingerprint so the
+  agent can record them in the task handoff. Prefer debug builds; for offline
+  tests keep Metro reachable (`adb reverse tcp:8081 tcp:8081` on Android)
+  instead of switching to a release build.
+- **Keep repo verification notes beside the upstart.** For apps with device or
+  e2e tests, add `upstarts/<repo>/VERIFY.md` with the focused test commands,
+  when to rebuild, the offline/network-error recipe and the time cap, plus any
+  helper script it uses. Agents read it before testing.
 - **Match the running app, not just the installed app.** After bundle-id or variant
   changes, old and new development clients can share a URL scheme. Inspect the
   running simulator process and both installed Info.plist files before assuming

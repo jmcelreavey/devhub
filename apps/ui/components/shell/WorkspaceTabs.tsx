@@ -15,6 +15,7 @@ import {
 import { usePathname, useRouter, useSearchParams } from "@/lib/navigation";
 import { FileText, FolderGit2, GitBranch, LayoutGrid, Plus, X } from "lucide-react";
 import { workspaceTabChordFromEvent } from "@/lib/navigation/app-shortcuts";
+import { handleDesktopScreenshotMessage } from "@/lib/ui-context/publisher";
 import { isDesktop } from "@/lib/desktop/bridge";
 import { PanelVisibilityContext } from "@/lib/hooks/panel-visibility";
 import { workspaceTabHrefFromClick } from "@/lib/workspace/tab-links";
@@ -209,6 +210,7 @@ export function WorkspaceTabsProvider({ children }: { children: ReactNode }) {
     }
     const source = new EventSource("/api/desktop/navigation");
     const onMessage = (event: MessageEvent<string>) => {
+      handleDesktopScreenshotMessage(event.data);
       try {
         const navigation = JSON.parse(event.data) as { href?: unknown; newTab?: unknown };
         if (

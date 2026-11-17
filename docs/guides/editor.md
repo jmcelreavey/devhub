@@ -37,6 +37,6 @@ For WSL, install the add-on in the workspace's WSL extension host. Real paths mu
 
 ## From an agent
 
-Use `editor_selection` to read a paired-editor preview or pending workspace selection, and `editor_discussions` to inspect same-checkout conversation choices for that snapshot. After the human reviews the exact code, question and provider, `editor_discuss` requires `confirm: true` and a stable `requestId`. These tools cannot pair an editor or grant filesystem access. See [MCP server](../architecture/mcp-server.md#discuss-an-editor-selection).
+Use `editor_selection` to read a paired-editor preview or pending workspace selection, and `editor_discussions` to inspect same-checkout conversation choices for that snapshot. After the human reviews the exact code, question and provider, `editor_discuss` requires `confirm: true` and a stable `requestId`. These tools cannot pair an editor or grant filesystem access. See [MCP server](../architecture/mcp-server.md#writes-and-agent-runs).
 
 See [VS Code's extension allowlist](https://code.visualstudio.com/docs/enterprise/extensions), and [remote extension placement](https://code.visualstudio.com/api/advanced-topics/remote-extensions).

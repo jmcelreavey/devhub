@@ -4,6 +4,7 @@ import {
   uniqueSessionHistory,
   type SessionHistoryEntry,
 } from "@/lib/workspace/session-history";
+import { randomUUID } from "@shared/random-uuid.ts";
 
 export type WorkspaceTabKind = "repo" | "nav" | "note" | "other";
 
@@ -43,14 +44,8 @@ export const MAX_WORKSPACE_TABS = 24;
 /** Where the "+" button lands — Today, the same place a cold start opens. */
 export const NEW_TAB_HREF = "/";
 
-let idSeq = 0;
-
 export function createTabId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  idSeq += 1;
-  return `tab-${idSeq}`;
+  return randomUUID();
 }
 
 export function normalizeHref(href: string): string {

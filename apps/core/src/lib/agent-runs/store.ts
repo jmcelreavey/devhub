@@ -167,6 +167,12 @@ export function updateAgentRunStatus(run: AgentRun, patch: Partial<AgentRunStatu
   const status = writeRunStatus(run.dir, next);
   syncLinkedTaskAgentRun(run, status);
   if (current.state !== status.state) void recordWorkflowRun(run.spec, status).catch((error: unknown) => console.error("[workflow] Could not record run transition", error));
+  if (run.spec.batchId && current.state !== status.state) {
+    void import("../storyboard/auto-ticker").then(({ runAutoTick }) => runAutoTick()).catch((error: unknown) => console.error("[batch] event reconciliation failed", error));
+  }
+  if (isActiveAgentRunState(current.state) && (status.state === "succeeded" || status.state === "completed") && status.finishedAt) {
+    void import("../skills/proposals").then(({ scheduleAutoApplyForRun }) => scheduleAutoApplyForRun(run.spec.id)).catch((error: unknown) => console.error("[skills] Could not auto-apply proposals for run", error));
+  }
   if (run.spec.runtime !== "generation" && isActiveAgentRunState(current.state) && !isActiveAgentRunState(status.state)) {
     // Finished here (MCP finish, cancel, closed tab): leave the next agent a handoff.
     void recordRunSnapshot(
@@ -297,15 +303,27 @@ export function readAgentRun(id: string): AgentRun | null {
 
 /** Bounded lookup for read-only integrations; does not reconcile or migrate runs. */
 export function findAgentRunByConversation(conversationId: string): AgentRun | null {
+  return findAgentRunsByConversation(new Set([conversationId]), 200).get(conversationId) ?? null;
+}
+
+/** Batch lookup keeps account-wide usage from rescanning the run registry per chat. */
+export function findAgentRunsByConversation(conversationIds: ReadonlySet<string>, limit = Infinity): Map<string, AgentRun> {
+  const found = new Map<string, AgentRun>();
+  if (!conversationIds.size) return found;
   const root = agentRunsDir();
   const names = sqliteRunsEnabled() ? sqliteRunDirectories(root).map((dir) => path.basename(dir)) : safeReaddir(root);
   const newest = names.filter(isValidAgentRunId)
-    .sort((a, b) => parseInt(b.split("-")[1], 36) - parseInt(a.split("-")[1], 36)).slice(0, 200);
+    .sort((a, b) => parseInt(b.split("-")[1], 36) - parseInt(a.split("-")[1], 36)).slice(0, limit);
   for (const id of newest) {
-    const run = readRunFromDir(path.join(root, id));
-    if (run?.status.conversationId === conversationId) return run;
+    const dir = path.join(root, id);
+    const status = readRunStatus(dir);
+    const conversationId = status?.conversationId;
+    if (!status || !conversationId || !conversationIds.has(conversationId) || found.has(conversationId)) continue;
+    const spec = readRunSpec(dir);
+    if (spec) found.set(conversationId, { spec, status, dir });
+    if (found.size === conversationIds.size) break;
   }
-  return null;
+  return found;
 }
 
 function scanAgentWaiting(onSelected?: (entry: { id: string; dir: string }, status: AgentRunStatus) => boolean, includeActive = false, includeAll = false): { waiting: number; incomplete: boolean } {

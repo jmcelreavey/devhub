@@ -135,7 +135,7 @@ export function DetailBody({ detail, onCopyDiagnostics }: { detail: PluginDetail
             <DetailRow label="Tracking">{detail.ref ? `Default branch (${detail.ref})` : "Default branch"}</DetailRow>
           </>
         ) : null}
-        <DetailRow label="Location" action={<CopyButton text={detail.path} label="path" showLabel />}>
+        <DetailRow label={detail.managed ? "Installed runtime" : "Source folder"} action={<CopyButton text={detail.path} label="path" showLabel />}>
           {detail.locationLabel}
           <span className="mt-0.5 block break-all font-mono text-text-subtle">{detail.pathDisplay}</span>
         </DetailRow>
@@ -147,6 +147,7 @@ export function DetailBody({ detail, onCopyDiagnostics }: { detail: PluginDetail
           <DetailRow label="Last operation">{detail.lastOperation.label} {formatDate(detail.lastOperation.at)}</DetailRow>
         ) : null}
       </dl>
+      {detail.managed ? <p className="mt-3 text-xs leading-relaxed text-text-muted">DevHub runs a reviewed copy from its application data folder. Edit the plugin in its cloned source repository, then update and review it here to install those changes. {detail.githubUrl ? "Open on GitHub leads to the source repository." : "This installation has no repository link recorded; use your separate source checkout for development."} The installed runtime path is the copy DevHub runs.</p> : null}
       {detail.state === "disabled" ? (
         <p className="mt-3 text-xs text-text-muted">This plugin is kept on this computer and isn’t included in future syncs.</p>
       ) : null}

@@ -38,6 +38,7 @@ export async function loadZaiUsage(): Promise<ProviderUsage | null> {
   return {
     id: "zai",
     name: "z.ai",
+    billingMode: "subscription",
     plan: level,
     status: "ok",
     meters: limits.map((limit) => ({

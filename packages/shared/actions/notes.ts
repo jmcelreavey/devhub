@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ContentConflictError } from "../storage/content.ts";
+import { ContentConflictError, type ContentFile, type ContentStorage } from "../storage/content.ts";
+import { appendNoteContent } from "../vault/note-content.ts";
 import { defineAction } from "./define.ts";
 import { textToBlocks } from "../markdown-convert/index.ts";
 import { withPrReviewEntityLinks } from "../pr-note/index.ts";
@@ -23,13 +24,14 @@ export interface NotesReadResult {
 }
 
 export const notesReadInput = z.object({
+  profile: z.string().optional().describe("Named profile for this request; leaves the active profile unchanged"),
   path: z.string().describe("Relative path (e.g. daily/2026-05-11, learnings/tools, my-scratch-note)"),
 }).meta({ additionalProperties: false });
 
 export const notesRead = defineAction<typeof notesReadInput, NotesReader, NotesReadResult>({
   input: notesReadInput,
   http: { method: "GET", path: "/api/notes/[...path]", discriminator: "path does not start with diagrams/" },
-  mcp: { name: "notes_read", toolset: "notes", description: "Read a note by its relative path (with or without .json). Returns the content as readable markdown text. Day journals: daily/YYYY-MM-DD. General scratch: root filenames like index." },
+  mcp: { name: "notes_read", toolset: "notes", description: "Read a note by its relative path (with or without .md; legacy .json paths also work). Returns the content as readable markdown text. Day journals: daily/YYYY-MM-DD. General scratch: root filenames like index." },
   handler: ({ path }, storage) => ({ path, file: storage.read(path) }),
 });
 
@@ -105,26 +107,23 @@ export const notesCreate = defineAction<typeof notesWriteInput, NotesWriteContex
 });
 
 export const notesAppendInput = z.object({
+  profile: z.string().optional().describe("Named profile for this request; leaves the active profile unchanged"),
   path: z.string().describe("Relative path to the note"),
   content: z.string().describe("Markdown content to append"),
+  expectedRevision: z.string().nullable().optional().describe("Revision from notes_read; the append fails with a conflict if the note changed since. null means the note must not exist yet. Omit to append to whatever is there."),
 }).meta({ additionalProperties: false });
 
-export const notesAppend = defineAction<typeof notesAppendInput, NotesWriter, NotesWriteResult>({
+export interface NotesAppendResult {
+  path: string;
+  existed: boolean;
+  file: ContentFile;
+}
+
+export const notesAppend = defineAction<typeof notesAppendInput, ContentStorage, NotesAppendResult>({
   input: notesAppendInput,
-  http: { reason: "Appending is an MCP-only operation." },
+  http: { method: "PATCH", path: "/api/notes/[...path]", discriminator: "body has append" },
   mcp: { name: "notes_append", toolset: "notes", description: "Append content to an existing note. Adds new blocks at the end." },
-  handler: async ({ path, content }, storage) => {
-    for (let attempt = 0; ; attempt++) {
-      const existing = storage.read(path);
-      const blocks = textToBlocks(content);
-      const combined = existing ? [...((existing.content as unknown[]) || []), ...blocks] : blocks;
-      try {
-        return { path, existed: Boolean(existing), file: await storage.write(path, combined, existing?.revision ?? null) };
-      } catch (error) {
-        if (!(error instanceof ContentConflictError) || attempt !== 0) throw error;
-      }
-    }
-  },
+  handler: async ({ path, content, expectedRevision }, storage) => ({ path, ...await appendNoteContent(storage, path, textToBlocks(content), expectedRevision) }),
 });
 
 export interface NotesDeleter extends NotesReader {
@@ -167,7 +166,7 @@ export interface NotesRenamer extends NotesReader {
 
 export const notesRename = defineAction<typeof notesRenameInput, NotesRenamer, NoteFile | { path: string } | null>({
   input: notesRenameInput,
-  http: { method: "PATCH", path: "/api/notes/[...path]" },
+  http: { method: "PATCH", path: "/api/notes/[...path]", discriminator: "body has no append" },
   mcp: { reason: "The notes API renames arbitrary vault files and folders; diagrams_rename only renames diagrams in place." },
   handler: async ({ path, newPath, dir, expectedRevision }, storage) => {
     const current = dir ? await storage.readDirectory(path) : storage.read(path);
@@ -187,12 +186,12 @@ export const notesListInput = z.object({
 export const notesList = defineAction<typeof notesListInput, NotesActionContext<z.output<typeof notesListInput>>, unknown>({
   input: notesListInput,
   http: { reason: "This workspace-scoped tree listing has no equivalent HTTP operation." },
-  mcp: { name: "notes_list", toolset: "notes", description: "List workspace notes: dated journals under daily/ plus root-level .json files (scratch/context). For structured learnings use an explicit path with notes_read (e.g. learnings/engineering)." },
+  mcp: { name: "notes_list", toolset: "notes", description: "List workspace notes: dated journals under daily/ plus root-level Markdown files (scratch/context). For structured learnings use an explicit path with notes_read (e.g. learnings/engineering)." },
   handler: (input, context) => context.execute(input),
 });
 
 export const notesDevhubOpenInput = z.object({
-        path: z.string().describe("Notes-relative path, with or without .json"),
+        path: z.string().describe("Notes-relative path, with or without .md; legacy .json paths also work"),
 }).meta({ additionalProperties: false });
 export const notesDevhubOpen = defineAction<typeof notesDevhubOpenInput, NotesActionContext<z.output<typeof notesDevhubOpenInput>>, unknown>({
   input: notesDevhubOpenInput,
@@ -207,7 +206,7 @@ export const notesSearchInput = z.object({
 export const notesSearch = defineAction<typeof notesSearchInput, NotesActionContext<z.output<typeof notesSearchInput>>, unknown>({
   input: notesSearchInput,
   http: { reason: "The HTTP search covers the full vault and supports additional modes; this headless search is workspace-scoped." },
-  mcp: { name: "notes_search", toolset: "notes", description: "Search workspace notes only: root .json files and everything under daily/ (day journals). Does not search learnings/ unless you notes_read those paths directly." },
+  mcp: { name: "notes_search", toolset: "notes", description: "Search workspace notes only: root Markdown files and everything under daily/ (day journals). Does not search learnings/ unless you notes_read those paths directly." },
   handler: (input, context) => context.execute(input),
 });
 
@@ -316,7 +315,7 @@ export const notesPlanLoad = defineAction<typeof notesPlanLoadInput, NotesAction
 export const notesPlanPreviewInput = z.object({
   notePath: z.string().trim().min(1).max(1_000),
   refineTitles: z.boolean().default(false),
-  provider: z.enum(["cursor-cli", "chatgpt-cli", "antigravity-cli", "opencode", "api"]).optional(),
+    provider: z.enum(["paseo", "cursor-cli", "chatgpt-cli", "antigravity-cli", "opencode", "api"]).optional(),
   model: z.string().trim().max(256).refine((value) => !/[\r\n\0]/.test(value)).optional(),
   effort: z.string().trim().regex(/^[A-Za-z0-9_-]{0,32}$/).optional(),
 });

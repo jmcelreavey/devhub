@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Code2, Copy, FileDiff } from "lucide-react";
+import { ContextMenu, RowMenuKebab, useContextMenu } from "@/components/shell/ContextMenu";
 import { SkeletonRows } from "@/components/ui/SkeletonRows";
 import { FetchError } from "@/components/ui/FetchError";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import { openRepoFileInCursor } from "@/lib/editor/open-in-cursor-client";
+import { useToast } from "@/lib/hooks/use-toast";
 import { isGitNoisePath } from "../../../../packages/shared/ui-lib/repos/git-parsers";
 import { fetchGitJson, repoApi, type StatusFile, type StatusPayload } from "./shared";
 
@@ -24,6 +28,9 @@ export function HubWorkingTree({
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
+  const menu = useContextMenu<StatusFile>();
+  const toast = useToast();
+  const target = menu.target;
 
   useEffect(() => {
     let live = true;
@@ -68,7 +75,7 @@ export function HubWorkingTree({
         ) : (
           <div className="repo-hub-working-tree-list mt-2">
             {files.map((file) => (
-              <div key={file.path} className="repo-git-file-row">
+              <div key={file.path} className="repo-git-file-row" {...menu.bindRow(file)}>
                 <button
                   type="button"
                   className="repo-git-file-main"
@@ -80,11 +87,30 @@ export function HubWorkingTree({
                     {file.path}
                   </span>
                 </button>
+                <RowMenuKebab label={`Actions for ${file.path}`} onOpen={(x, y) => menu.openAtPoint(x, y, file)} />
               </div>
             ))}
           </div>
         )
       ) : null}
+      <ContextMenu
+        open={target !== null}
+        position={menu.position}
+        onClose={menu.close}
+        label={target ? `Actions for ${target.path}` : "File actions"}
+        groups={target ? [{ id: "file", items: [
+          { id: "diff", label: "View changes", icon: <FileDiff size={12} />, onSelect: () => onOpenFile?.(target.path), disabled: !onOpenFile },
+          { id: "editor", label: "Open in Cursor", icon: <Code2 size={12} />, onSelect: () => void openRepoFileInCursor(repoName, toast, target.path) },
+          { id: "copy-path", label: "Copy path", icon: <Copy size={12} />, onSelect: async () => {
+            try {
+              await copyTextToClipboard(target.path);
+              toast.success("Path copied");
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Couldn’t copy the path.");
+            }
+          } },
+        ] }] : []}
+      />
     </div>
   );
 }

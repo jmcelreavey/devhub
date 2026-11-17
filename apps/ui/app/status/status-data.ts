@@ -17,6 +17,10 @@ export interface McpRuntimeEntry {
   binaryExists: boolean;
   runningCount: number;
   pids: number[];
+  source?: string;
+  transport?: "stdio" | "http";
+  state?: "on-demand" | "configured" | "running" | "idle" | "unknown" | "missing" | "disabled";
+  clients?: string[];
 }
 
 export interface GitHint {

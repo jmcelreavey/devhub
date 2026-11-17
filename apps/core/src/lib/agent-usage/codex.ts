@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { z } from "zod";
-import type { ProviderUsage, UsageSpend } from "./types";
+import type { ProviderUsage, UsageMeter, UsageSpend } from "./types";
 
 interface TokenUsage {
   input_tokens: number;
@@ -21,11 +22,14 @@ interface ModelPrice {
   output: number;
 }
 
-// Seeded from https://developers.openai.com/api/docs/pricing (checked 2026-09-24).
+// Seeded from https://developers.openai.com/api/docs/pricing (checked 2026-09-24;
+// gpt-6.1-sol added from https://developers.openai.com/api/docs/models/gpt-6.1-sol
+// and the same pricing page, checked 2026-11-12).
 // Exact model ids only: a prefix match would price "gpt-5.5-pro" as "gpt-5.5".
 // Unknown ids are filled at runtime from models.dev (OpenAI section) so a new
 // Codex model does not sit unpriced until someone edits this table.
 export const CODEX_MODEL_PRICES: Record<string, ModelPrice> = {
+  "gpt-6.1-sol": { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
   "gpt-6.1-terra": { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 },
   "gpt-6-astra": { input: 10, cachedInput: 1, cacheWrite: 12.5, output: 50 },
   "gpt-6-sol": { input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 10 },
@@ -103,11 +107,7 @@ export function applyRemoteCodexPrices(remote: Record<string, ModelPrice>): bool
   return gained;
 }
 
-/** Refresh the price book from disk cache and, when stale, models.dev. */
-export async function refreshCodexModelPrices(now = Date.now()): Promise<void> {
-  const cached = readPriceCache();
-  if (cached) applyRemoteCodexPrices(cached.prices);
-  if (cached && now - cached.fetchedAt < PRICE_CACHE_TTL_MS) return;
+async function fetchRemoteCodexPrices(now: number): Promise<void> {
   try {
     const response = await fetch(MODELS_DEV_URL, { signal: AbortSignal.timeout(12_000) });
     if (!response.ok) return;
@@ -118,6 +118,19 @@ export async function refreshCodexModelPrices(now = Date.now()): Promise<void> {
   } catch {
     // Offline or models.dev down: keep seed + any disk cache we already applied.
   }
+}
+
+let priceRefresh: Promise<void> | null = null;
+
+/** Refresh the price book from disk cache and, when stale, models.dev.
+ *  Seed prices are always enough to tally, so a stale or missing cache must
+ *  not block the usage request on a models.dev round-trip. */
+export async function refreshCodexModelPrices(now = Date.now()): Promise<void> {
+  const cached = readPriceCache();
+  if (cached) applyRemoteCodexPrices(cached.prices);
+  if (cached && now - cached.fetchedAt < PRICE_CACHE_TTL_MS) return;
+  // Seed + any disk cache already applied; refresh in the background.
+  priceRefresh ??= fetchRemoteCodexPrices(now).finally(() => { priceRefresh = null; });
 }
 
 /** Test helper: reset the live book to the compile-time seed. */
@@ -165,6 +178,8 @@ export function localDayKey(date: Date): string {
 }
 
 function addUsage(days: Map<string, DayTotals>, timestamp: string, model: string, usage: TokenUsage): void {
+  // Codex can also log sessions routed to other providers; those belong on their own cards.
+  if (!/^(?:gpt-|codex-|o\d+(?:-|$))/.test(model)) return;
   const key = localDayKey(new Date(timestamp));
   const day = days.get(key) ?? { costUsd: 0, tokens: 0, unpricedTokens: {} };
   const tokens = usage.input_tokens + usage.output_tokens;
@@ -187,14 +202,14 @@ function addUsage(days: Map<string, DayTotals>, timestamp: string, model: string
  * `last_token_usage` instead, because a resumed thread's total already
  * includes usage logged in another file.
  */
-export async function tallyRollout(lines: AsyncIterable<string> | Iterable<string>): Promise<Map<string, DayTotals>> {
+export async function tallyRollout(lines: AsyncIterable<string> | Iterable<string>, onRateLimits?: (value: unknown, timestamp: string) => void): Promise<Map<string, DayTotals>> {
   const fromRecords = new Map<string, DayTotals>();
   const fromTotals = new Map<string, DayTotals>();
   let model = "unknown";
   let previous: TokenUsage | null = null;
   for await (const line of lines) {
     // Cheap substring gate: most lines are multi-KB transcript items we never need to parse.
-    if (!line.includes('"token_count"') && !line.includes('"token_usage_record"') && !line.includes('"turn_context"') && !line.includes('"thread_settings_applied"')) continue;
+    if (!line.includes('"token_count"') && !line.includes('"token_usage_record"') && !line.includes('"turn_context"') && !line.includes('"thread_settings_applied"') && !line.includes('"rate_limits"')) continue;
     let event: { timestamp?: string; type?: string; payload?: Record<string, unknown> };
     try { event = JSON.parse(line); } catch { continue; }
     const payload = event.payload ?? {};
@@ -202,6 +217,7 @@ export async function tallyRollout(lines: AsyncIterable<string> | Iterable<strin
     const settings = payload.thread_settings as { model?: unknown } | undefined;
     if (payload.type === "thread_settings_applied" && typeof settings?.model === "string") { model = settings.model; continue; }
     if (!event.timestamp) continue;
+    if (payload.rate_limits) onRateLimits?.(payload.rate_limits, event.timestamp);
 
     if (event.type === "token_usage_record") {
       const usage = readUsage(payload.usage);
@@ -223,45 +239,146 @@ function codexHome(): string {
   return process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 }
 
-// A month of rollouts runs to hundreds of MB; only re-read files that changed.
-const rolloutCache = new Map<string, { mtimeMs: number; size: number; days: Map<string, DayTotals> }>();
+// A month of rollouts runs to hundreds of MB / GB; only re-read files that changed.
+// Memory cache is per process; the disk cache makes the first request after a
+// restart cheap too.
+const rateWindowSchema = z.object({ used_percent: z.number().finite().min(0).max(100), window_minutes: z.number().int().positive(), resets_at: z.number().int().positive() });
+const rateLimitsSchema = z.object({
+  limit_id: z.string().nullish(),
+  primary: rateWindowSchema.nullish(), secondary: rateWindowSchema.nullish(),
+});
+const allowanceSchema = z.object({ observedAt: z.string().datetime(), limits: rateLimitsSchema });
+type Allowance = z.infer<typeof allowanceSchema>;
+interface RolloutTally { mtimeMs: number; size: number; priceFp: string; days: Map<string, DayTotals>; allowance?: Allowance }
+const rolloutCache = new Map<string, RolloutTally>();
+let tallyDiskHydrated = false;
+const TALLY_PARSE_CONCURRENCY = 8;
+
+/** Prices, not just model ids: a repriced model must re-tally. Hashed because it is saved once per rollout file. */
+function priceFingerprint(): string {
+  // Bump the tally version when parsing changes so old disk tallies cannot survive a fix.
+  return createHash("sha256").update(JSON.stringify({ version: 3, prices: Object.entries(priceBook).sort(([a], [b]) => a.localeCompare(b)) })).digest("hex").slice(0, 16);
+}
+
+function tallyCachePath(): string {
+  return process.env.DEVHUB_CODEX_TALLY_CACHE?.trim() || path.join(os.homedir(), ".cache", "devhub", "codex-rollout-tallies.json");
+}
+
+export function resetCodexRolloutCacheForTests(): void {
+  rolloutCache.clear();
+  tallyDiskHydrated = false;
+}
+
+function hydrateTallyDisk(priceFp: string): void {
+  if (tallyDiskHydrated) return;
+  tallyDiskHydrated = true;
+  try {
+    const raw = JSON.parse(fs.readFileSync(tallyCachePath(), "utf8")) as {
+      files?: Record<string, { mtimeMs?: unknown; size?: unknown; priceFp?: unknown; days?: unknown; allowance?: unknown }>;
+    };
+    if (!raw.files || typeof raw.files !== "object") return;
+    for (const [file, entry] of Object.entries(raw.files)) {
+      if (typeof entry?.mtimeMs !== "number" || typeof entry.size !== "number" || entry.priceFp !== priceFp) continue;
+      if (!entry.days || typeof entry.days !== "object") continue;
+      const days = new Map<string, DayTotals>();
+      for (const [key, day] of Object.entries(entry.days as Record<string, DayTotals>)) {
+        if (!day || typeof day.costUsd !== "number" || typeof day.tokens !== "number") continue;
+        days.set(key, { costUsd: day.costUsd, tokens: day.tokens, unpricedTokens: day.unpricedTokens ?? {} });
+      }
+      const allowance = allowanceSchema.safeParse(entry.allowance);
+      rolloutCache.set(file, { mtimeMs: entry.mtimeMs, size: entry.size, priceFp, days, allowance: allowance.success ? allowance.data : undefined });
+    }
+  } catch {
+    // Missing or unreadable cache: tally from the logs instead.
+  }
+}
+
+function persistTallyDisk(priceFp: string): void {
+  try {
+    const files: Record<string, { mtimeMs: number; size: number; priceFp: string; days: Record<string, DayTotals>; allowance?: Allowance }> = {};
+    for (const [file, entry] of rolloutCache) {
+      if (entry.priceFp !== priceFp) continue;
+      files[file] = { mtimeMs: entry.mtimeMs, size: entry.size, priceFp, days: Object.fromEntries(entry.days), allowance: entry.allowance };
+    }
+    const dest = tallyCachePath();
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, JSON.stringify({ files }) + "\n");
+  } catch {
+    // Usage still works without a disk cache.
+  }
+}
 
 async function rolloutFilesSince(sinceMs: number): Promise<{ file: string; mtimeMs: number; size: number }[]> {
   const found: { file: string; mtimeMs: number; size: number }[] = [];
   for (const dir of ["sessions", "archived_sessions"].map((name) => path.join(codexHome(), name))) {
     let entries: string[];
     try { entries = await fs.promises.readdir(dir, { recursive: true }); } catch { continue; }
-    for (const entry of entries) {
-      if (!entry.endsWith(".jsonl")) continue;
-      const file = path.join(dir, entry);
+    const jsonl = entries.filter((entry) => entry.endsWith(".jsonl")).map((entry) => path.join(dir, entry));
+    const stats = await Promise.all(jsonl.map(async (file) => {
       const stat = await fs.promises.stat(file).catch(() => null);
-      if (stat && stat.mtimeMs >= sinceMs) found.push({ file, mtimeMs: stat.mtimeMs, size: stat.size });
-    }
+      return stat && stat.mtimeMs >= sinceMs ? { file, mtimeMs: stat.mtimeMs, size: stat.size } : null;
+    }));
+    for (const row of stats) if (row) found.push(row);
   }
   return found;
+}
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next++;
+      await fn(items[index]);
+      await yieldEventLoop();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) || 0 }, () => worker()));
+}
+
+async function parseRolloutFile(file: string, mtimeMs: number, size: number, priceFp: string): Promise<RolloutTally> {
+  const stream = fs.createReadStream(file, { encoding: "utf8" });
+  try {
+    let allowance: Allowance | undefined;
+    const days = await tallyRollout(readline.createInterface({ input: stream, crlfDelay: Infinity }), (limits, observedAt) => {
+      const parsed = allowanceSchema.safeParse({ limits, observedAt });
+      if (parsed.success && (!parsed.data.limits.limit_id || parsed.data.limits.limit_id === "codex") && (!allowance || observedAt > allowance.observedAt)) allowance = parsed.data;
+    });
+    return { mtimeMs, size, priceFp, days, allowance };
+  } finally {
+    stream.destroy();
+  }
 }
 
 async function tallyLocalUsage(now: Date): Promise<{ today: DayTotals; month: DayTotals }> {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const monthPrefix = localDayKey(monthStart).slice(0, 7);
   const todayKey = localDayKey(now);
+  const priceFp = priceFingerprint();
+  hydrateTallyDisk(priceFp);
   const files = await rolloutFilesSince(monthStart.getTime());
   const live = new Set(files.map((f) => f.file));
   for (const file of rolloutCache.keys()) if (!live.has(file)) rolloutCache.delete(file);
 
+  const missing = files.filter(({ file, mtimeMs, size }) => {
+    const cached = rolloutCache.get(file);
+    return !cached || cached.mtimeMs !== mtimeMs || cached.size !== size || cached.priceFp !== priceFp;
+  });
+  if (missing.length) {
+    await mapLimit(missing, TALLY_PARSE_CONCURRENCY, async ({ file, mtimeMs, size }) => {
+      rolloutCache.set(file, await parseRolloutFile(file, mtimeMs, size, priceFp));
+    });
+    persistTallyDisk(priceFp);
+  }
+
   const today: DayTotals = { costUsd: 0, tokens: 0, unpricedTokens: {} };
   const month: DayTotals = { costUsd: 0, tokens: 0, unpricedTokens: {} };
-  for (const { file, mtimeMs, size } of files) {
-    let cached = rolloutCache.get(file);
-    if (!cached || cached.mtimeMs !== mtimeMs || cached.size !== size) {
-      const stream = fs.createReadStream(file, { encoding: "utf8" });
-      try {
-        cached = { mtimeMs, size, days: await tallyRollout(readline.createInterface({ input: stream, crlfDelay: Infinity })) };
-      } finally {
-        stream.destroy();
-      }
-      rolloutCache.set(file, cached);
-    }
+  for (const { file } of files) {
+    const cached = rolloutCache.get(file);
+    if (!cached) continue;
     for (const [key, day] of cached.days) {
       if (!key.startsWith(monthPrefix)) continue;
       const targets = key === todayKey ? [month, today] : [month];
@@ -315,15 +432,29 @@ function authMode(): string | null {
   }
 }
 
+function allowanceMeters(now: Date): { meters: UsageMeter[]; observedAt?: string } {
+  const latest = [...rolloutCache.values()].flatMap(row => row.allowance ? [row.allowance] : []).sort((a, b) => b.observedAt.localeCompare(a.observedAt))[0];
+  if (!latest) return { meters: [] };
+  const meters = [latest.limits.primary, latest.limits.secondary].flatMap(window => {
+    if (!window || window.resets_at * 1000 <= now.getTime()) return [];
+    const label = window.window_minutes === 10080 ? "Weekly allowance" : `${window.window_minutes / 60}-hour allowance`;
+    return [{ label, percent: window.used_percent, resetsAt: new Date(window.resets_at * 1000).toISOString() }];
+  });
+  return { meters, observedAt: latest.observedAt };
+}
+
 export async function loadCodexUsage(now = new Date()): Promise<ProviderUsage> {
   const base = { id: "codex", name: "Codex", meters: [] } satisfies Partial<ProviderUsage>;
   if (!fs.existsSync(path.join(codexHome(), "sessions"))) return { ...base, spend: [], status: "unavailable", summary: "No Codex sessions yet", message: "Usage appears after your first Codex session on this machine. You can ignore this if you don't use Codex." };
+  // Let sibling provider fetches leave the event loop before we touch local logs.
+  await yieldEventLoop();
   const mode = authMode();
+  const subscription = mode === "chatgpt";
   const notes: string[] = [];
   const spend: UsageSpend[] = [];
 
   const adminKey = process.env.OPENAI_ADMIN_KEY?.trim();
-  if (adminKey) {
+  if (adminKey && !subscription) {
     try {
       const billed = await loadBilledSpend(adminKey, now);
       spend.push(
@@ -334,24 +465,27 @@ export async function loadCodexUsage(now = new Date()): Promise<ProviderUsage> {
     } catch (err) {
       notes.push(`Billed spend unavailable (${err instanceof Error ? err.message : "request failed"}).`);
     }
-  } else {
+  } else if (!subscription) {
     notes.push("Estimated from local Codex logs at list prices. Set OPENAI_ADMIN_KEY for billed spend.");
   }
 
   await refreshCodexModelPrices();
-  const priceFp = Object.keys(priceBook).sort().join("|");
+  const priceFp = priceFingerprint();
   if (priceFp !== pricedWithFingerprint) {
     rolloutCache.clear();
     pricedWithFingerprint = priceFp;
   }
   const local = await tallyLocalUsage(now);
-  spend.push(
+  if (!subscription) spend.push(
     { label: "Today", amount: local.today.costUsd, currency: "USD", source: "estimate" },
     { label: "This month", amount: local.month.costUsd, currency: "USD", source: "estimate" },
   );
   const unpriced = Object.entries(local.month.unpricedTokens).filter(([model]) => !model.endsWith(":free"));
-  if (unpriced.length) notes.push(`No price for ${unpriced.map(([model, tokens]) => `${model} (${tokens.toLocaleString()} tokens)`).join(", ")}.`);
-  if (mode && mode !== "apikey") notes.push("Codex is signed in with ChatGPT, so these are API-equivalent costs, not charges.");
+  if (!subscription && unpriced.length) notes.push(`No price for ${unpriced.map(([model, tokens]) => `${model} (${tokens.toLocaleString()} tokens)`).join(", ")}.`);
+  const allowance = subscription ? allowanceMeters(now) : { meters: [] };
+  if (subscription) notes.push(allowance.observedAt && allowance.meters.length
+    ? `Account allowance last reported by Codex at ${new Date(allowance.observedAt).toLocaleString()}. Includes usage outside DevHub; tasks below show recorded tokens.`
+    : "Signed in with ChatGPT. Codex hasn't reported a current allowance reading in its local sessions yet.");
 
-  return { ...base, plan: mode === "apikey" ? "API key" : undefined, status: "ok", spend, message: notes.join(" ") };
+  return { ...base, billingMode: subscription ? "subscription" : mode === "apikey" ? "api" : undefined, plan: subscription ? "ChatGPT" : mode === "apikey" ? "API key" : undefined, status: "ok", meters: allowance.meters, spend, message: notes.join(" ") };
 }

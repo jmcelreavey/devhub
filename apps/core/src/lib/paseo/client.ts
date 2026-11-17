@@ -102,6 +102,21 @@ export async function withPaseo<T>(fn: (session: PaseoSession) => Promise<T>, en
   }
 }
 
+/** An archived workspace can be reopened only while its Paseo project still exists. */
+export async function restorePaseoWorkspaceIfArchived(daemon: DaemonClient, workspaceId: string): Promise<string | null> {
+  const recovery = await daemon.inspectWorkspaceRecovery(workspaceId);
+  if (recovery.kind === "recoverable") {
+    try {
+      await daemon.restoreWorkspace(workspaceId);
+      return null;
+    } catch (error) {
+      console.warn("[agents] could not restore the archived workspace", error);
+      return "Paseo could not restore the archived workspace.";
+    }
+  }
+  return recovery.reason === "workspace_not_archived" ? null : recovery.message;
+}
+
 /**
  * Web UI link for an agent. `/h/<server>/agent/<id>` doesn't survive a cold
  * load; the workspace URL does, and opens with the agent's tab selected.
@@ -116,8 +131,17 @@ export async function paseoAgentWebUrl(agentId: string, env: NodeJS.ProcessEnv =
   if (!response.ok) throw new Error(`Paseo returned HTTP ${response.status} for its status.`);
   const { serverId } = (await response.json()) as { serverId?: unknown };
   if (typeof serverId !== "string" || !/^srv_[A-Za-z0-9_-]+$/.test(serverId)) throw new Error("Paseo did not report a server id.");
-  const fetched = await withPaseo(({ daemon }) => daemon.fetchAgent(agentId), env);
-  const workspaceId = fetched?.agent.workspaceId;
+  const workspaceId = await withPaseo(async ({ daemon }) => {
+    const fetched = await daemon.fetchAgent(agentId);
+    if (!fetched?.agent.workspaceId) return null;
+    const unavailable = await restorePaseoWorkspaceIfArchived(daemon, fetched.agent.workspaceId);
+    if (unavailable) throw new PaseoUserError(unavailable);
+    if (fetched.agent.archivedAt) {
+      const current = await daemon.fetchAgent(agentId);
+      if (!current || current.agent.archivedAt) throw new PaseoUserError("This archived chat could not be restored. Start a new task run from the Board.");
+    }
+    return fetched.agent.workspaceId;
+  }, env);
   if (!workspaceId) return null;
   return `${origin}/h/${encodeURIComponent(serverId)}/workspace/${encodeURIComponent(workspaceId)}?open=${encodeURIComponent(`agent:${agentId}`)}`;
 }

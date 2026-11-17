@@ -40,6 +40,7 @@ export function searchTextFiles(
   extension: string,
   query: string,
   limit = 50,
+  includePath: (relativePath: string) => boolean = () => true,
 ): TextSearchResult[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
@@ -51,6 +52,7 @@ export function searchTextFiles(
   const extRe = new RegExp(`${extension.replace(".", "\\.")}$`);
 
   for (const relPath of files) {
+    if (!includePath(relPath)) continue;
     const fullPath = path.join(root, relPath);
     const raw = fs.readFileSync(fullPath, "utf-8");
     const lines = raw.split("\n");

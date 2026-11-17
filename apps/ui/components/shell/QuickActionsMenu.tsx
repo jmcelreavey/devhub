@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 import { HoverTip } from "@/components/ui/HoverTip";
+import { preloadSidePanelForEvent } from "@/lib/panels/preload-side-panels";
 
 /** WebKit ignores :focus-visible on element.focus() unless focusVisible is set. */
 function moveFocus(el: HTMLElement | null | undefined, visible = false) {
@@ -231,6 +232,8 @@ export function QuickActionsMenu({
                       className="launch-menu-item"
                       role="menuitem"
                       tabIndex={-1}
+                      onPointerEnter={() => preloadSidePanelForEvent(action.event)}
+                      onFocus={() => preloadSidePanelForEvent(action.event)}
                       onClick={(event) => {
                         close(true, event.detail === 0);
                         if (action.event) window.dispatchEvent(new CustomEvent(action.event));

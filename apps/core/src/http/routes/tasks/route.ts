@@ -13,9 +13,11 @@ import { isActiveTaskAgentRunStatus, isValidTaskAgentTaskId, listTaskAgentRuns }
 import { readOrchestration } from "../../../lib/storyboard/orchestration-store";
 import { queueReadyLinkedDraftPrs } from "../../../domains/tasks/ready-linked-prs";
 import { getActiveTasksDir } from "../../../lib/notes/dir";
+import { ensureTaskNote } from "../../../domains/tasks/task-notes";
 import { taskStorage } from "@devhub/core/storage/tasks";
 import { taskCompletion, taskCreate, taskDelete, taskList, taskReorder, taskTimerStart, taskTimerStop, taskUpdate } from "../../../../../../packages/shared/actions/tasks";
 import { httpAction } from "../../../lib/actions/http";
+import { withNamedProfileRequest } from "../../../domains/tasks/named-profile-request";
 
 export const GET = withErrorHandler(async (req: Request) => {
   const params = new URL(req.url).searchParams;
@@ -37,7 +39,7 @@ export const GET = withErrorHandler(async (req: Request) => {
   })(req);
 }, "tasks.get");
 
-export const POST = withErrorHandler(async (req: Request) => {
+export const POST = withErrorHandler(withNamedProfileRequest(async (req: Request) => {
   const body = await req.json().catch(() => ({}));
   const parsed = TaskCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -49,10 +51,11 @@ export const POST = withErrorHandler(async (req: Request) => {
       prepare: ensureTasksMigrated,
       today: todayISO,
       create: (input) => addTask(input.text.trim(), input.startDate, input.due, input.links, input.stage, input.parentKey),
+      createNote: ensureTaskNote,
     }),
-    response: ({ task }) => Response.json(task, { status: 201 }),
+    response: ({ task, notePath }) => Response.json(notePath ? { ...task, notePath } : task, { status: 201 }),
   })(req);
-}, "tasks.post");
+}), "tasks.post");
 
 export const PATCH = withErrorHandler(async (req: Request) => {
   const body = await req.json().catch(() => ({}));

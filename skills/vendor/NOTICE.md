@@ -47,6 +47,73 @@ Each `SKILL.md` retains its upstream `license`, `metadata.author`,
 (`apps/ui/lib/skills/provenance.ts`) requires those fields on every skill in
 this tree and fails the sync if they are missing.
 
+## Additional vendored skills (MIT)
+
+These were added later from official upstream catalogs. They are also
+third-party and read-only; the same re-vendor rules apply.
+
+### Expo skills
+
+Official Expo agent skills, copied from `plugins/expo/skills/` in
+<https://github.com/expo/skills>. Licence: MIT
+([`LICENSE-MIT-EXPO.txt`](./LICENSE-MIT-EXPO.txt)).
+
+**Upstream commit:** `a9e5bd3fa00b4e61f632e43f85da73aee1942582`
+**Vendored on:** 2026-11-12
+
+| Skill | Upstream path | Licence | Author | Version |
+|---|---|---|---|---|
+| `eas-app-stores` | `plugins/expo/skills/eas-app-stores` | MIT | Expo | 2026-11-01 |
+| `eas-hosting` | `plugins/expo/skills/eas-hosting` | MIT | Expo | 2026-11-01 |
+| `eas-observe` | `plugins/expo/skills/eas-observe` | MIT | Expo | 2026-11-01 |
+| `eas-simulator` | `plugins/expo/skills/eas-simulator` | MIT | Expo | 2026-11-01 |
+| `eas-update` | `plugins/expo/skills/eas-update` | MIT | Expo | 2026-11-01 |
+| `eas-update-insights` | `plugins/expo/skills/eas-update-insights` | MIT | Expo | 2026-11-01 |
+| `eas-workflows` | `plugins/expo/skills/eas-workflows` | MIT | Expo | 2026-11-01 |
+| `expo-animation` | `plugins/expo/skills/expo-animation` | MIT | Expo | 2026-11-01 |
+| `expo-app-clip` | `plugins/expo/skills/expo-app-clip` | MIT | Expo | 2026-11-01 |
+| `expo-brownfield` | `plugins/expo/skills/expo-brownfield` | MIT | Expo | 2026-11-01 |
+| `expo-data-fetching` | `plugins/expo/skills/expo-data-fetching` | MIT | Expo | 2026-11-01 |
+| `expo-design-system` | `plugins/expo/skills/expo-design-system` | MIT | Expo | 2026-11-01 |
+| `expo-dev-client` | `plugins/expo/skills/expo-dev-client` | MIT | Expo | 2026-11-01 |
+| `expo-dom` | `plugins/expo/skills/expo-dom` | MIT | Expo | 2026-11-01 |
+| `expo-examples` | `plugins/expo/skills/expo-examples` | MIT | Expo | 2026-11-01 |
+| `expo-module` | `plugins/expo/skills/expo-module` | MIT | Expo | 2026-11-01 |
+| `expo-native-ui` | `plugins/expo/skills/expo-native-ui` | MIT | Expo | 2026-11-01 |
+| `expo-overview` | `plugins/expo/skills/expo-overview` | MIT | Expo | 2026-11-01 |
+| `expo-project-structure` | `plugins/expo/skills/expo-project-structure` | MIT | Expo | 2026-11-01 |
+| `expo-router` | `plugins/expo/skills/expo-router` | MIT | Expo | 2026-11-01 |
+| `expo-ui` | `plugins/expo/skills/expo-ui` | MIT | Expo | 2026-11-01 |
+| `expo-upgrade` | `plugins/expo/skills/expo-upgrade` | MIT | Expo | 2026-11-01 |
+| `expo-web-to-native` | `plugins/expo/skills/expo-web-to-native` | MIT | Expo | 2026-11-01 |
+
+`eas-workflows` ships a `scripts/fetch.js` helper upstream that is a generic
+HTTP client. That script is **not** vendored here (vendored skills may not
+ship unrestricted network fetchers). The skill body still describes official
+schema URLs; use those directly if you need the latest workflow schema.
+`expo-ui/scripts/list-components.js` is included: it only reads the project's
+installed `@expo/ui` typings from disk.
+
+Provenance `metadata.author`, `metadata.version`, `metadata.source` and
+`license` were added to each `SKILL.md` frontmatter so the vendor validator
+can record them. The skill bodies are otherwise unchanged.
+
+### Vercel React Native skills
+
+**Source:** <https://github.com/vercel-labs/agent-skills>
+**Upstream commit:** `1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62`
+**Licence:** MIT ([`LICENSE-MIT-VERCEL.txt`](./LICENSE-MIT-VERCEL.txt); upstream
+states MIT in its README and does not ship a separate LICENSE file at this pin)
+**Vendored on:** 2026-11-12
+
+| Skill | Upstream path | Licence | Author | Version |
+|---|---|---|---|---|
+| `vercel-react-native-skills` | `skills/react-native-skills` | MIT | vercel | 1.0.0 |
+
+This is the React Native / Expo sibling of the already-shipped
+`vercel-react-best-practices` skill (which lives in `skills/shared/`). It is
+markdown and rule files only; no scripts.
+
 ## Security review
 
 These scripts run with your agent's full permissions — your shell, your files,

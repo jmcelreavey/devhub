@@ -15,7 +15,7 @@ export const POST = withErrorHandler(async (req: Request) => {
     try {
       const result = await recoverFailure(input, new URL(req.url).origin);
       if (result.execute) runBackground("tasks/failure", result.execute);
-      return storyboardJson({ ok: true });
+      return storyboardJson({ ok: true, ...(result.run ? { run: result.run } : {}) });
     } catch (error) {
       if (error instanceof TaskAgentResumeError) return storyboardJson({ error: error.message }, error.status);
       return storyboardError(error);

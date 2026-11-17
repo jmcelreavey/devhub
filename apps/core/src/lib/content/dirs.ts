@@ -1,7 +1,7 @@
 import path from "node:path";
 import { resolveContentDir as resolveSharedContentDir } from "../../../../../packages/shared/vault/content-dirs.ts";
 import { resolveActiveTasksDir } from "../../../../../packages/shared/vault/task-profiles.ts";
-import { scopedTaskDirectory } from "../../domains/tasks/profile-context";
+import { scopedNotesDirectory, scopedTaskDirectory } from "../../domains/tasks/profile-context";
 import {
   getAppDataDir,
   getCheckoutRoot,
@@ -63,7 +63,8 @@ export function resolveContentDir(envKey: string, relativeSegment: string): stri
  * exactly what those hand-built joins did.
  */
 export function getNotesDir(): string {
-  return resolveContentDir("NOTES_DIR", "notes");
+  const root = resolveContentDir("NOTES_DIR", "notes");
+  return scopedNotesDirectory(root) ?? root;
 }
 
 /** Repo documentation tree; defaults to `REPO_ROOT/docs` when `DOCS_DIR` is unset. */

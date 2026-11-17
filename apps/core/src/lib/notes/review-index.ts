@@ -15,7 +15,11 @@ export interface ReviewNoteRef {
   /** Repo the note is about, from its PR link or filename. */
   repo: string | null;
   prNumbers: number[];
+  /** Canonical GitHub PR URLs found in the note body. */
+  prUrls?: string[];
   tickets: string[];
+  /** The review's one-line outcome from its `Verdict:` paragraph, if it has one. */
+  verdict?: string | null;
 }
 
 export type MatchConfidence = "pr" | "ticket" | "related";
@@ -65,6 +69,18 @@ export function blocksToSearchText(blocks: unknown): string {
   return out.join(" ");
 }
 
+const VERDICT_RE = /^\s*verdict\s*:\s*(.+)$/i;
+
+/** First top-level block that reads `Verdict: …`, trimmed to something a list row can show. */
+export function reviewVerdict(blocks: unknown): string | null {
+  if (!Array.isArray(blocks)) return null;
+  for (const block of blocks) {
+    const match = VERDICT_RE.exec(blocksToSearchText([block]).replace(/\s+/g, " "));
+    if (match?.[1]) return match[1].trim().slice(0, 400);
+  }
+  return null;
+}
+
 /**
  * Build a note ref from one review note.
  *
@@ -76,14 +92,19 @@ export function buildReviewNoteRef(
   blocks: unknown,
 ): ReviewNoteRef {
   const text = blocksToSearchText(blocks);
-  const fileName = path.split("/").pop()?.replace(/\.json$/, "") ?? path;
+  const fileName = path.split("/").pop()?.replace(/\.(?:json|md)$/, "") ?? path;
 
   const prNumbers: number[] = [];
+  const prUrls: string[] = [];
   let repo: string | null = null;
-  for (const [, , repoName, num] of text.matchAll(PR_URL_RE)) {
+  for (const [, owner, repoName, num] of text.matchAll(PR_URL_RE)) {
     repo = repo ?? repoName ?? null;
     const n = Number(num);
     if (Number.isFinite(n) && !prNumbers.includes(n)) prNumbers.push(n);
+    if (owner && repoName && num) {
+      const url = `https://github.com/${owner}/${repoName}/pull/${num}`;
+      if (!prUrls.includes(url)) prUrls.push(url);
+    }
   }
 
   const fromName = FILENAME_RE.exec(fileName);
@@ -97,7 +118,7 @@ export function buildReviewNoteRef(
 
   const { tickets } = parseCommitRefs(text);
 
-  return { path, title: fileName, repo, prNumbers, tickets };
+  return { path, title: fileName, repo, prNumbers, ...(prUrls.length ? { prUrls } : {}), tickets, verdict: reviewVerdict(blocks) };
 }
 
 /** Does this note belong to `repoName`? Suffix match handles `org-repo` prefixes. */

@@ -1,6 +1,7 @@
 import { getDocsDir, getNotesDir } from "../content/dirs";
 import { NotesStorage } from "../../domains/storage/notes";
 import { jsonVaultCodec, markdownVaultCodec } from "./vault-codec";
+import { noteMarkdownCodec } from "../../../../../packages/shared/vault/note-codec";
 import type { VaultPathHelpers } from "../../../../../packages/shared/vault/vault-path.ts";
 import {
   parseVaultId,
@@ -31,7 +32,7 @@ export const VAULTS: Record<VaultId, VaultDefinition> = {
   notes: {
     ...VAULT_PUBLIC.notes,
     getRoot: getNotesDir,
-    codec: jsonVaultCodec,
+    codec: noteMarkdownCodec,
   },
   docs: {
     ...VAULT_PUBLIC.docs,

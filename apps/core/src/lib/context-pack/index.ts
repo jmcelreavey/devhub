@@ -1,3 +1,4 @@
+import { existingNoteFilePath, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 /**
  * The one-click "context pack" — today's state, ready to paste into an agent.
  *
@@ -81,11 +82,11 @@ export interface ContextPack {
 const LEARNING_LIMIT = 8;
 
 function readDailyNotePreview(notesDir: string, today: string): string | null {
-  const filePath = path.join(notesDir, "daily", `${today}.json`);
+  const filePath = path.join(notesDir, existingNoteFilePath(notesDir, `daily/${today}`));
   try {
     if (!fs.existsSync(filePath)) return null;
     const raw = fs.readFileSync(filePath, "utf-8");
-    const blocks = JSON.parse(raw) as unknown;
+    const blocks = parseNoteFile(raw, filePath);
     const text = blocksToText(Array.isArray(blocks) ? blocks : [blocks]);
     return text.slice(0, 1200) || null;
   } catch {
@@ -178,7 +179,7 @@ export async function buildContextPack(fetchStandup: () => Promise<string | null
   const dailyNotePreview = readDailyNotePreview(getNotesDir(), today);
   const learnings = selectLearnings(repoRoot, buildLearningQuery(tasks, dailyNotePreview));
 
-  let standupMarkdown: string | null = null;
+  let standupMarkdown: string | null;
   try {
     standupMarkdown = await fetchStandup();
   } catch {

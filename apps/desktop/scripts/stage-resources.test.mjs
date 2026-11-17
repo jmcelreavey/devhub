@@ -4,15 +4,25 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { stageResources } from "./stage-resources.mjs";
 import { resourcesDir } from "./staging-paths.mjs";
 
 test("installed resources contain runnable bootstraps with all local imports", async () => {
   const manifest = stageResources();
-  for (const resource of ["package.json", "CHANGELOG.md", "scripts/workspace-paths.mjs", "scripts/checkout-rebuild.mjs", "scripts/checkout-payload-smoke.mjs", "scripts/paseo-web-keyboard.mjs", "scripts/paseo-web-image-send.mjs", "apps/core/src/lib/desktop/build-env.mjs"]) {
-    assert.equal(manifest.filter((entry) => entry.path === resource).length, 1);
+  const staged = new Set(manifest.map((entry) => entry.path));
+  for (const resource of ["package.json", "CHANGELOG.md", "scripts/workspace-paths.mjs", "scripts/checkout-rebuild.mjs", "scripts/checkout-payload-smoke.mjs", "scripts/paseo-plugin-cli.mjs", "scripts/paseo-web-keyboard.mjs", "scripts/paseo-web-image-send.mjs", "scripts/paseo-web-worktree-groups.mjs", "apps/core/src/lib/desktop/build-env.mjs"]) {
+    assert.equal(staged.has(resource), true, resource);
+  }
+  const bootstrapFile = fileURLToPath(new URL("../../../scripts/paseo-web-bootstrap.mjs", import.meta.url));
+  const bootstrapSource = fs.readFileSync(bootstrapFile, "utf8");
+  // Catch both static imports and readFileSync(new URL("./foo.mjs")) siblings so a new
+  // helper next to the bootstrap cannot ship unstaged again.
+  for (const match of bootstrapSource.matchAll(/["'`](\.\/[^"'`]+\.mjs)["'`]/g)) {
+    const name = path.posix.basename(match[1]);
+    if (!fs.existsSync(path.join(path.dirname(bootstrapFile), name))) continue;
+    assert.equal(staged.has(`scripts/${name}`), true, `stage-resources must package scripts/${name} because paseo-web-bootstrap.mjs loads it`);
   }
   const bootstrap = await import(pathToFileURL(path.join(resourcesDir, "scripts", "checkout-rebuild.mjs")).href);
   assert.equal(bootstrap.optionsFromArgs(["--launcher=systemd-run", "--pull"]).launcher, "systemd-run");
@@ -50,9 +60,11 @@ test("resource staging replaces personal voice files with a generic guide", asyn
       "scripts/install-paseo.mjs",
       "scripts/paseo-config.mjs",
       "scripts/paseo-service.mjs",
+      "scripts/paseo-plugin-cli.mjs",
       "scripts/paseo-web-bootstrap.mjs",
       "scripts/paseo-web-keyboard.mjs",
       "scripts/paseo-web-image-send.mjs",
+      "scripts/paseo-web-worktree-groups.mjs",
       "scripts/paseo-release.json",
       "agents/shared/example.md",
       "persona/shared-persona.md",

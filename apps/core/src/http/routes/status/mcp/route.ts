@@ -1,11 +1,19 @@
 import { httpAction } from "../../../../lib/actions/http";
 import { statusMcp } from "../../../../../../../packages/shared/actions/status";
 import fs from "node:fs";
+import os from "node:os";
 import { execExternal } from "../../../../lib/exec-external";
-import { getRepoRoot } from "../../../../lib/notes/dir";
+import { redactArgs } from "../../../../lib/exec-registry";
+import { getResourceRoot } from "../../../../lib/desktop/runtime-paths";
+import { scanLocalMcpImportCandidates } from "../../../../lib/collect/mcp";
+import { listPersonalMcpServerNames } from "../../../../lib/mcp/personal";
+import { pluginContext } from "../../../../lib/plugins/context";
+import { runtimeCatalog } from "../../../../lib/plugins/runtime-catalog";
+import { resolveBinary } from "../../../../lib/agent-runs/providers";
 import {
   listSharedMcpServerNames,
-  readSharedMcpServer,
+  pluginMcpServers,
+  readCatalogMcpServer,
   substituteRepoRoot,
 } from "../../../../lib/sync/mcp";
 
@@ -18,6 +26,10 @@ interface McpRuntimeEntry {
   binaryExists: boolean;
   runningCount: number;
   pids: number[];
+  source: string;
+  transport: "stdio" | "http";
+  state: "on-demand" | "configured" | "running" | "idle" | "unknown" | "missing" | "disabled";
+  clients: string[];
 }
 
 interface PsRow {
@@ -56,15 +68,9 @@ function dedupeMatchingPids(rows: PsRow[]): number[] {
  * exist on disk; a bare command name (npx, node, docker, uvx, bunx, …) only has
  * to be resolvable on PATH — those aren't "missing binaries".
  */
-async function commandResolves(command: string): Promise<boolean> {
+function commandResolves(command: string): boolean {
   if (command.includes("/") || command.includes("\\")) return fs.existsSync(command);
-  const finder = process.platform === "win32" ? "where" : "which";
-  try {
-    const { stdout } = await execExternal(finder, [command], { timeoutMs: 2_000, label: "mcp:binary" });
-    return stdout.trim().length > 0;
-  } catch {
-    return false;
-  }
+  return resolveBinary([command]) !== null;
 }
 
 /** Best identifying string for a server: first arg (script path) if any, else command. */
@@ -74,7 +80,7 @@ function chooseFingerprint(command: string, args: string[] | undefined): string 
     // path. Falls back to first arg, then the command itself.
     const candidate = [...args].sort((a, b) => b.length - a.length).find((a) => a.includes("/"));
     if (candidate) return candidate;
-    return args[0];
+    if (args[0].length > 5 && !args[0].startsWith("-")) return args[0];
   }
   return command;
 }
@@ -87,10 +93,14 @@ function chooseFingerprint(command: string, args: string[] | undefined): string 
 export const GET = httpAction(statusMcp, { input: () => ({}), context: () => ({ read: readMcp }), response: (data) => Response.json(data) });
 
 async function readMcp() {
-  const repoRoot = getRepoRoot();
-  const names = listSharedMcpServerNames(repoRoot);
+  const repoRoot = getResourceRoot();
+  const home = os.homedir();
+  const plugins = pluginMcpServers(home);
+  const local = new Map(scanLocalMcpImportCandidates(repoRoot).map(item => [item.name, item]));
+  const names = [...new Set([...listSharedMcpServerNames(repoRoot), ...plugins.keys(), ...listPersonalMcpServerNames(home), ...local.keys()])].sort();
 
   const psRows: PsRow[] = [];
+  let processesAvailable = true;
   try {
     const { stdout } = await execExternal("ps", ["-axo", "pid=,ppid=,command="], { timeoutMs: 3_000, label: "mcp:processes" });
     for (const line of stdout.split("\n")) {
@@ -98,30 +108,62 @@ async function readMcp() {
       if (row) psRows.push(row);
     }
   } catch {
-    /* ps unavailable — runningCount will be 0 for everything */
+    processesAvailable = false;
   }
 
-  const entries: McpRuntimeEntry[] = [];
+  const entries: McpRuntimeEntry[] = [{
+    name: "devhub (dashboard)", command: "/api/mcp", fingerprint: "", binaryExists: true,
+    runningCount: 0, pids: [], source: "DevHub", transport: "http", state: "on-demand", clients: [],
+  }];
+  for (const plugin of runtimeCatalog(pluginContext())) {
+    for (const server of plugin.runtime.mcp) {
+      entries.push({ name: `${plugin.name} / ${server.name}`, command: `/api/plugins/runtime/${plugin.name}/mcp/${server.name}`,
+        fingerprint: "", binaryExists: true, runningCount: 0, pids: [], source: `Plugin: ${plugin.name}`,
+        transport: "http", state: "on-demand", clients: ["DevHub agents"],
+      });
+    }
+  }
+  const binaries = new Map<string, boolean>();
   for (const name of names) {
-    const server = readSharedMcpServer(repoRoot, name);
-    if (!server?.command) continue;
+    const catalog = readCatalogMcpServer(repoRoot, home, name, plugins);
+    const discovered = local.get(name);
+    const server = catalog?.server ?? discovered?.sources.find(item => item.canonical)?.canonical;
+    if (!server) continue;
+    const source = catalog?.source === "plugin" ? plugins.get(name)?.origin ?? "Plugin" : catalog?.source ?? "Local tool config";
+    const clients = [...new Set(discovered?.sources.map(item => item.tool) ?? [])];
+    if (server.url) {
+      let endpoint: string;
+      try { const url = new URL(server.url); endpoint = `${url.origin}${url.pathname}`; } catch { endpoint = "Invalid endpoint"; }
+      entries.push({ name, command: endpoint, fingerprint: "", binaryExists: true, runningCount: 0, pids: [],
+        source, clients, transport: "http", state: server.enabled === false ? "disabled" : "configured" });
+      continue;
+    }
+    if (!server.command) continue;
     const command = substituteRepoRoot(server.command, repoRoot) as string;
     const args = (substituteRepoRoot(server.args ?? [], repoRoot) as string[]).filter(
       (x): x is string => typeof x === "string",
     );
     const fingerprint = chooseFingerprint(command, args);
+    const clientManaged = !catalog && /^\.{1,2}[/\\]/.test(command);
 
     const matching = psRows.filter(
-      (row) => row.command.includes(fingerprint) && row.pid !== process.pid,
+      (row) => !clientManaged && row.command.includes(fingerprint) && row.pid !== process.pid,
     );
     const pids = dedupeMatchingPids(matching);
+    let binaryExists = binaries.get(command);
+    if (binaryExists === undefined) {
+      binaryExists = clientManaged || commandResolves(command);
+      binaries.set(command, binaryExists);
+    }
     entries.push({
       name,
       command,
-      fingerprint,
-      binaryExists: await commandResolves(command),
+      fingerprint: (() => { const safe = chooseFingerprint(command, redactArgs(args)); try { const url = new URL(safe); return url.origin + url.pathname; } catch { return safe; } })(),
+      binaryExists,
       runningCount: pids.length,
       pids,
+      source, clients, transport: "stdio",
+      state: server.enabled === false ? "disabled" : clientManaged ? "configured" : !binaryExists ? "missing" : !processesAvailable ? "unknown" : pids.length ? "running" : "idle",
     });
   }
 

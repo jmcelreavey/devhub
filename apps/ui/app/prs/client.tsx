@@ -27,7 +27,7 @@ import type { WorktreeCleanupResult } from "../../../core/src/lib/repos/worktree
 import { OwnedPrsPanel } from "@/components/prs/OwnedPrsPanel";
 import { prTabFromSearch, type PrTab } from "@/lib/github/pr-tabs";
 import type { TaskProfileOverview } from "@shared/tasks/profile-types";
-import { actionablePrs, prIdentity } from "../../../../packages/shared/ui-lib/github/actionable-prs";
+import { actionablePrs, isOpenUnapprovedPr, prIdentity } from "../../../../packages/shared/ui-lib/github/actionable-prs";
 import { OWNED_REPOS_SWR_KEY } from "@/lib/ownership/owned-repos-swr";
 import type { OwnedReposResponse } from "@shared/repos/ownership-types";
 import { useOwnedPrs } from "@/lib/github/use-owned-prs";
@@ -39,8 +39,8 @@ const EMPTY_SKIPPED: SkippedPrRecord[] = [];
 /** Keep the GitHub-wide fallback a hint, not a second inbox. */
 const MAX_REMOTE_RESULTS = 10;
 
-function PrCard({ row, mode, canSkip = true }: { row: GithubPrRow; mode: "authored" | "reviews"; canSkip?: boolean }) {
-  return <PrRow row={row} kind={mode} density="comfortable" canSkip={canSkip} />;
+function PrCard({ row, mode, canSkip = true, notOwned = false }: { row: GithubPrRow; mode: "authored" | "reviews"; canSkip?: boolean; notOwned?: boolean }) {
+  return <PrRow row={row} kind={mode} density="comfortable" canSkip={canSkip} notOwned={notOwned} />;
 }
 
 function RecentlyReviewedCard({ row }: { row: RecentlyReviewedPr }) {
@@ -109,8 +109,11 @@ export default function PrsPage() {
   const reviews = data?.reviews ?? EMPTY_PR_ROWS;
   const recentlyReviewed = data?.recentlyReviewed ?? EMPTY_RECENTLY_REVIEWED;
   const skipped = skippedState.data?.skipped ?? EMPTY_SKIPPED;
-  const attention = useMemo(() => actionablePrs(authored, reviews, owned.data?.repos.map((repo) => repo.fullName) ?? []), [authored, reviews, owned.data]);
-  const actionCount = attention.mine.length + attention.reviews.length;
+  const attention = useMemo(
+    () => actionablePrs(authored, reviews, owned.data?.repos.map((repo) => repo.fullName) ?? [], data?.linked ?? EMPTY_PR_ROWS),
+    [authored, reviews, owned.data, data?.linked],
+  );
+  const actionCount = attention.mine.length + attention.reviews.length + attention.linked.length;
   const actionCountKnown = !!data?.configured && !!owned.data && !owned.error && authored.every((pr) => pr.checks !== undefined);
   const authoredIds = useMemo(() => new Set(authored.map(prIdentity)), [authored]);
 
@@ -147,7 +150,15 @@ export default function PrsPage() {
     () => (isFiltering ? filterPrRows(reviews, trimmed) : reviews),
     [reviews, trimmed, isFiltering],
   );
-  const filteredAttention = useMemo(() => filterPrRows([...attention.mine, ...attention.reviews], isFiltering ? trimmed : ""), [attention, trimmed, isFiltering]);
+  const filteredMineOwned = useMemo(
+    () => filterPrRows([...attention.mine, ...attention.reviews], isFiltering ? trimmed : ""),
+    [attention, trimmed, isFiltering],
+  );
+  const filteredLinked = useMemo(
+    () => filterPrRows(attention.linked, isFiltering ? trimmed : ""),
+    [attention, trimmed, isFiltering],
+  );
+  const filteredAttention = useMemo(() => [...filteredMineOwned, ...filteredLinked], [filteredMineOwned, filteredLinked]);
   const filteredRecent = useMemo(
     () => (isFiltering ? filterPrRows(recentlyReviewed, trimmed) : recentlyReviewed),
     [recentlyReviewed, trimmed, isFiltering],
@@ -158,13 +169,13 @@ export default function PrsPage() {
     [skippedRows, trimmed, isFiltering],
   );
 
-  const filteredOwned = useMemo(() => filterPrRows(ownedPrs.data?.prs ?? [], isFiltering ? trimmed : ""), [ownedPrs.data, trimmed, isFiltering]);
+  const filteredOwned = useMemo(() => filterPrRows((ownedPrs.data?.prs ?? []).filter(isOpenUnapprovedPr), isFiltering ? trimmed : ""), [ownedPrs.data, trimmed, isFiltering]);
   const canSearchGithub = !["owned", "cleanup", "skipped"].includes(prTab);
   const searchingGithub = isFiltering && canSearchGithub && githubQuery === trimmed;
   const remote = useGithubPrSearch(trimmed, searchingGithub, 0);
   const knownUrls = useMemo(
-    () => new Set([...authored, ...reviews, ...recentlyReviewed, ...pinned, ...skippedRows].map((r) => r.url)),
-    [authored, reviews, recentlyReviewed, pinned, skippedRows],
+    () => new Set([...authored, ...reviews, ...recentlyReviewed, ...(data?.linked ?? []), ...pinned, ...skippedRows].map((r) => r.url)),
+    [authored, reviews, recentlyReviewed, data?.linked, pinned, skippedRows],
   );
   const remoteResults = useMemo(
     () => remote.results.filter((r) => !knownUrls.has(r.url)).slice(0, MAX_REMOTE_RESULTS),
@@ -390,7 +401,23 @@ export default function PrsPage() {
               })
             : prTab === "cleanup" || prTab === "owned"
               ? null
-              : activePrs.map((row) => (
+              : prTab === "attention"
+                ? (
+                  <>
+                    {filteredMineOwned.map((row) => (
+                      <PrCard key={`${row.repo}-${row.number}`} row={row} mode={authoredIds.has(prIdentity(row)) ? "authored" : "reviews"} />
+                    ))}
+                    {filteredLinked.length > 0 ? (
+                      <section className="space-y-2 pt-2" aria-label="Auto reviews and linked tasks">
+                        <p className="text-xs text-text-muted">Auto reviews and linked tasks · not owned</p>
+                        {filteredLinked.map((row) => (
+                          <PrCard key={`${row.repo}-${row.number}`} row={row} mode={authoredIds.has(prIdentity(row)) ? "authored" : "reviews"} notOwned />
+                        ))}
+                      </section>
+                    ) : null}
+                  </>
+                )
+                : activePrs.map((row) => (
                   <PrCard key={`${row.repo}-${row.number}`} row={row} mode={authoredIds.has(prIdentity(row)) ? "authored" : "reviews"} />
                 ))}
       </div>

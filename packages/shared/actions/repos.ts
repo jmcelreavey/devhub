@@ -9,6 +9,9 @@ export interface ReposListItem {
   dirtyCount: number;
   unpushedCount: number;
   hasCompose?: boolean;
+  hasUpstart?: boolean;
+  /** Absolute path to the stored DevHub upstart script, when hasUpstart is true. */
+  upstartPath?: string;
 }
 
 export interface ReposListResult {
@@ -506,11 +509,18 @@ export interface RepoGitStatusFile {
   unstaged: boolean;
   untracked: boolean;
   status: string;
+  /** Untracked directory rows only: how many files staging it would add. */
+  fileCount?: number;
 }
 
 export interface RepoGitStatusData {
   currentBranch: string;
   upstream: string | null;
+  /** Commits ahead of / behind the upstream, from the same status call. */
+  ahead: number;
+  behind: number;
+  /** Newest mtime across HEAD, its reflog, FETCH_HEAD and the ref directories: changes when refs move. */
+  refsStamp: number;
   files: RepoGitStatusFile[];
   staged: RepoGitStatusFile[];
   unstaged: RepoGitStatusFile[];
@@ -1193,6 +1203,21 @@ export const coreGitOverview = defineAction<typeof coreGitOverviewInput, { read:
   http: { method: "GET", path: "/api/git/overview" },
   mcp: { reason: "The Git hub rail is a cross-repo dashboard view; MCP exposes repository state through the repos tools." },
   handler: (input, context) => context.read(input),
+});
+
+export const coreGitSyncInput = z.object({
+  action: z.enum(["fetch-all", "pull-all"]),
+  names: z.array(z.string()).max(500).optional(),
+  /** fetch-all only: start it on the server and return at once. */
+  background: z.boolean().optional(),
+  /** fetch-all only: refetch even repositories fetched in the last few minutes. */
+  force: z.boolean().optional(),
+}).meta({ additionalProperties: false });
+export const coreGitSync = defineAction<typeof coreGitSyncInput, { sync: (input: z.output<typeof coreGitSyncInput>) => Promise<RepoGitResponse> }, RepoGitResponse>({
+  input: coreGitSyncInput,
+  http: { method: "POST", path: "/api/git/overview" },
+  mcp: { reason: "Fetch-all and pull-all are Git hub rail actions; MCP fetches and pulls one repository at a time through the repos tools." },
+  handler: (input, context) => context.sync(input),
 });
 
 export const coreGitConflictsInput = z.object({}).meta({ additionalProperties: false });

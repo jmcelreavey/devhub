@@ -10,9 +10,9 @@ related:
 
 # Performance Appraisal (MCP + Dashboard)
 
-The optional Career plugin supplies Appraisal, 1:1 preparation and the `appraisal_*` tools on the `devhub` MCP server. Entries remain BlockNote JSON under `notes/appraisal/`, so the core notes editor can still open them when Career is disabled.
+The optional Career plugin supplies Appraisal, 1:1 preparation and the `appraisal_*` tools on the `devhub` MCP server. Entries live under `notes/appraisal/`, where the core notes editor can still open them when Career is disabled.
 
-Career must be installed and enabled as a reviewed runtime plugin. Without Career, these pages, APIs and MCP tools are absent; existing notes and the generic 1:1 note template remain. Packaged delivery and enablement need separate verification before a live cutover.
+Career must be installed and enabled as a reviewed runtime plugin. Without Career, these pages, APIs and MCP tools are absent; existing notes and the generic 1:1 note template remain.
 
 Use this when you want **dated, reference-backed moments** during the year — not a scramble to reconstruct impact at review time.
 
@@ -31,9 +31,11 @@ MCP tools remain the primary capture path for agents (`appraisal_record`, etc.);
 
 ```text
 notes/appraisal/
-  self/<year>.json              # your self-review
-  people/<slug>/<year>.json     # direct reports or others you appraise
+  self/<year>                  # your self-review note
+  people/<slug>/<year>         # direct reports or others you appraise
 ```
+
+These are logical note paths; see [Notes and vaults](../architecture/notes-system.md#storage-and-migration) for Markdown storage and legacy JSON support.
 
 Appraisal paths are **outside** the default `notes_search` workspace slice. Read or edit them with the `appraisal_*` tools or by opening the note path in the dashboard.
 

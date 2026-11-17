@@ -90,7 +90,7 @@ export interface DriftEntry {
   id: string;
   label: string;
   area: SignalArea;
-  /** Days since you last touched this signal's files anywhere. null = never. */
+  /** Days since recorded authorship of this signal's files; null = unavailable. */
   daysSinceMine: number | null;
   /** How many more repos it's in vs the previous snapshot. */
   repoDelta: number;
@@ -100,9 +100,14 @@ export interface DriftEntry {
 export interface CapabilityDiff {
   fromId: string | null;
   toId: string;
+  comparison?: {
+    fromCreatedAt: string;
+    addedRepoCount: number;
+    missingRepoCount: number;
+  };
   /** New signals not present in the previous snapshot. */
   added: DiffEntry[];
-  /** Signals that disappeared entirely. */
+  /** Signals no longer detected after their previous repos were rescanned. */
   removed: DiffEntry[];
   /** Existing signals now present in strictly more repos. */
   spread: DiffEntry[];

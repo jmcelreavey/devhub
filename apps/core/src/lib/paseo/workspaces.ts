@@ -1,8 +1,30 @@
-import type { PaseoWorkspace } from "@getpaseo/client";
+import type { PaseoWorkspace, PaseoWorkspaceHandle } from "@getpaseo/client";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import { withPaseo } from "./client";
+import { withPaseo, type PaseoSession } from "./client";
 
 const PAGE_SIZE = 200;
+
+/** Register the source checkout rather than letting an external worktree become a project. */
+export async function paseoProjectId({ daemon }: PaseoSession, root: string): Promise<string> {
+  const result = await daemon.addProject(root);
+  if (result.error || !result.project) throw new Error(result.error || `Paseo could not register ${root}.`);
+  return result.project.projectId;
+}
+
+export async function openPaseoWorktree(session: PaseoSession, input: { cwd: string; repoRoot: string; title: string }): Promise<PaseoWorkspaceHandle> {
+  const projectId = await paseoProjectId(session, input.repoRoot);
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await session.daemon.fetchWorkspaces({ filter: { projectId }, page: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) } });
+    const existing = page.entries.find((workspace) => workspace.workspaceDirectory === input.cwd && !workspace.archivingAt);
+    if (existing) return session.api.workspaces.ref(existing);
+    cursor = nextPageCursor(page.pageInfo, cursors);
+  } while (cursor);
+  // Adopting a directory keeps worktree removal with DevHub, which created it.
+  return session.api.workspaces.create({ title: input.title, source: { kind: "directory", path: input.cwd, projectId } });
+}
+
 interface ChatActivity {
   lastActiveAt: number;
   /** An agent here is running, initializing, or waiting on the user. */

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { GET } from "../../http/routes/events/route";
-import { taskEventStream } from "./task-stream";
+import { isAdvisoryLockPath, taskEventStream } from "./task-stream";
 import { emitCoreEvent, subscribeCoreEvents } from "./core-events";
 import { isMining, mineRepoConventions } from "../../lib/conventions/miner";
 import { beginExternalCall, endExternalCall, listInFlightCalls } from "../../lib/exec-registry";
@@ -380,25 +380,29 @@ it("invalidates execution state on start and finish", async () => {
   }
 });
 
-it("only broadcasts short execution calls when they time out", () => {
+it("coalesces execution refreshes for completed, running and timed-out calls", () => {
   vi.useFakeTimers();
   const events: string[] = [];
   const unsubscribe = subscribeCoreEvents((domain) => events.push(domain));
   try {
     const shortCall = beginExternalCall({ file: "probe", args: [], timeoutMs: 1000 });
     endExternalCall(shortCall, { ok: true, timedOut: false });
-    vi.advanceTimersByTime(250);
+    vi.advanceTimersByTime(249);
     expect(events).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(events).toEqual(["exec"]);
 
     const longCall = beginExternalCall({ file: "probe", args: [], timeoutMs: 1000 });
     vi.advanceTimersByTime(250);
-    expect(events).toEqual(["exec"]);
-    endExternalCall(longCall, { ok: true, timedOut: false });
     expect(events).toEqual(["exec", "exec"]);
+    endExternalCall(longCall, { ok: true, timedOut: false });
+    vi.advanceTimersByTime(250);
+    expect(events).toEqual(["exec", "exec", "exec"]);
 
     const timedOutCall = beginExternalCall({ file: "probe", args: [], timeoutMs: 1 });
     endExternalCall(timedOutCall, { ok: false, timedOut: true });
-    expect(events).toEqual(["exec", "exec", "exec"]);
+    vi.advanceTimersByTime(250);
+    expect(events).toEqual(["exec", "exec", "exec", "exec"]);
   } finally {
     unsubscribe();
     vi.useRealTimers();
@@ -797,3 +801,13 @@ it.skipIf(process.platform !== "linux")("does not register watches inside ignore
     await fs.rm(root, { recursive: true, force: true });
   }
 }, 15_000);
+
+it("ignores advisory lock churn but keeps real lockfiles as changes", () => {
+  // Coordinator ticks take these every couple of seconds; watching them refetched every open view.
+  expect(isAdvisoryLockPath(".config/orchestration-batches/coordinator/locks/mutation.lock/95899-1-abc")).toBe(true);
+  expect(isAdvisoryLockPath(".config/orchestration-batches/coordinator/locks")).toBe(true);
+  expect(isAdvisoryLockPath(".config/storyboard/.locks/work-task/locks/mutation.lock")).toBe(true);
+  expect(isAdvisoryLockPath("yarn.lock")).toBe(false);
+  expect(isAdvisoryLockPath("notes/pr-reviews/app-261.json")).toBe(false);
+  expect(isAdvisoryLockPath(".config/orchestration-batches/ledger.json")).toBe(false);
+});

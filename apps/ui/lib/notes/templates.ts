@@ -130,7 +130,7 @@ export function noteTemplateById(id: string): NoteTemplate | undefined {
 /** "scratch/fence-repair_notes" → "Fence repair notes". */
 export function noteTitleFromPath(path: string): string {
   const base = path.split("/").filter(Boolean).pop() ?? "";
-  const words = base.replace(/\.json$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  const words = base.replace(/\.(?:json|md)$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Untitled";
 }
 

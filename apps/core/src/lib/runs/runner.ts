@@ -293,13 +293,13 @@ const ACTIONS: Record<string, ActionDef> = {
   },
   sync_skills: {
     label: "Sync Skills",
-    description: "Push skills/shared/ + ai-tools upstream → local tool skill dirs, optional prune.",
+    description: "Sync the enabled skill catalog to your local AI tools.",
     timeoutMs: 60_000,
     mutates: true,
     effects: [
-      "Refreshes ai-tools upstream skills cache when configured",
-      "Overwrites local tool skills from DevHub and ai-tools catalog",
-      "Optional prune removes tool-dir skill folders not in the merged catalog",
+      "Copies DevHub and vendor skills; plugin assets stay managed in Plugins",
+      "Includes and refreshes ai-tools only while that source is enabled",
+      "Optional prune removes unmanaged skill folders outside the selected catalog",
     ],
     cmd: "dashboard: syncSkills (TypeScript)",
     run: (emit, repoRoot, o) =>
@@ -313,12 +313,12 @@ const ACTIONS: Record<string, ActionDef> = {
   },
   sync_agents: {
     label: "Sync Agents",
-    description: "Push agents/shared/ → local tool agent dirs, optional prune.",
+    description: "Sync shared agent definitions to your local AI tools.",
     timeoutMs: 60_000,
     mutates: true,
     effects: [
-      "Overwrites local tool agents from the repo",
-      "Optional prune removes tool-dir agent files not in agents/shared",
+      "Updates shared agents; plugin agents stay managed in Plugins",
+      "Optional prune removes unmanaged agent files outside the selected catalog",
     ],
     cmd: "dashboard: syncAgents (TypeScript)",
     run: (emit, repoRoot, o) =>

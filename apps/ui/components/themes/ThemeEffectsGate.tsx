@@ -9,6 +9,7 @@ import { resetThemeLifecycleFailure, useThemeEffects, useThemeLifecycleFailed } 
 import { getRuntimeThemes } from "@/lib/plugins/runtime-theme-client";
 import { RuntimeThemeHost } from "./RuntimeThemeHost";
 import { useRuntimeThemes } from "./RuntimeThemes";
+import { getSeasonalAmbiancePack } from "@/lib/themes/seasonal-ambiance";
 
 const Effects = lazy(() => import("@/components/graphite/GraphiteEffects").then((module) => ({ default: module.GraphiteEffects })));
 export function hasPluginThemeLifecycle(preset: string): boolean {
@@ -28,8 +29,9 @@ export function ThemeEffectsGate() {
   }, [preset, preferences, motion]);
   useEffect(() => () => resetThemeLifecycleFailure(preset), [preset, runtime?.revision]);
   const animated = canMountPluginThemeEffects(preset, preferences.master, motion);
-  const cursor = (!runtime || runtime.hostEffects?.includes("cursor") === true) && animated && preset !== "hollow" && effectEnabled(preset, preferences, "cursor", motion);
-  const celebrations = (!runtime || runtime.hostEffects?.includes("celebrations") === true) && animated && effectEnabled(preset, preferences, "celebrations", motion);
+  const seasonal = Boolean(getSeasonalAmbiancePack(runtime));
+  const cursor = (!runtime || seasonal || runtime.hostEffects?.includes("cursor") === true) && animated && (preset !== "hollow" || seasonal) && effectEnabled(preset, preferences, "cursor", motion);
+  const celebrations = (!runtime || seasonal || runtime.hostEffects?.includes("celebrations") === true) && animated && effectEnabled(preset, preferences, "celebrations", motion);
   return <>
     {runtime && !lifecycleFailed && <RuntimeThemeHost key={`${runtime.revision}:${preset}`} theme={runtime} />}
     {mounted && (cursor || celebrations) && <Suspense fallback={null}><Effects preset={preset} cursor={cursor} celebrations={celebrations} /></Suspense>}

@@ -1,3 +1,4 @@
+import { existingNoteFilePath } from "../../../../../packages/shared/vault/note-codec";
 import fs from "node:fs";
 import path from "node:path";
 import { findTask, invalidateTaskCache } from "../../domains/tasks/store";
@@ -29,7 +30,7 @@ export async function serviceTaskDispatch(request: ServiceTaskDispatchRequest, r
       const record = readOrchestration(request.taskId, notes);
       if (!record) return false;
       const notePath = resolveTaskNotePath(task, record.taskDate);
-      assertSafePath(notes, path.resolve(notes, notePath + ".json"));
+      assertSafePath(notes, path.resolve(notes, existingNoteFilePath(notes, notePath)));
       const markdown = readTaskNoteMarkdown(notePath);
       if (markdown === null || servicePlanFingerprint(request.planRunId, markdown) !== request.fingerprint) return false;
     }

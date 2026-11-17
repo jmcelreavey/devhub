@@ -32,7 +32,7 @@ import {
 openTerminal,
 repoUpstartCommand
 } from "@/lib/terminal-launch";
-import { AlertTriangle,Plus,ShieldCheck } from "lucide-react";
+import { AlertTriangle,ArrowRight,GitPullRequest,History,Plus,ShieldCheck } from "lucide-react";
 import Link from "@/lib/navigation";
 import { useRouter } from "@/lib/navigation";
 import { useMemo,useState } from "react";
@@ -54,6 +54,7 @@ interface SummaryRow {
   unattended: number;
   attention: AttentionSummary;
   error: string | null;
+  warning?: string | null;
 }
 
 interface Payload {
@@ -71,6 +72,7 @@ export default function OwnIndex({ embedded = false }: { embedded?: boolean } = 
   const toast = useToast();
   const confirm = useConfirm();
   const [fullName, setFullName] = useState("");
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<OwnIndexFilter>("all");
   const { data, error, isLoading, mutate } = useLive<Payload>("/api/own?summary=1", { refreshInterval: 0, revalidateOnMount: true });
@@ -125,6 +127,7 @@ export default function OwnIndex({ embedded = false }: { embedded?: boolean } = 
       const body = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Could not update ownership");
       setFullName("");
+      setAdding(false);
       await refreshLists();
       toast.success(method === "POST" ? `${repo} is now owned.` : `${repo} removed.`);
     } catch (cause) {
@@ -136,19 +139,29 @@ export default function OwnIndex({ embedded = false }: { embedded?: boolean } = 
 
   return (
     <div className={embedded ? undefined : "page-wrapper"}>
-      {embedded ? (
-        <p className="mb-3 text-xs text-text-muted">
-          Ownership radar — PRs, gaps, and obligations you are accountable for.
-        </p>
-      ) : (
+      {!embedded ? (
       <PageHeader
-        title="Own"
-        subtitle="Repo-centric radar for the changes, gaps, and obligations you are accountable for."
+        title="Owned repositories"
+        subtitle="The repos you look after, with what needs your attention first."
       />
-      )}
+      ) : null}
 
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          {embedded ? <h2 className="text-base font-semibold text-text">Owned repositories</h2> : null}
+          <p className="mt-1 text-xs text-text-muted">
+            {data ? `${data.repos.length} repos · ${filterCounts.neglected} ${filterCounts.neglected === 1 ? "needs" : "need"} attention` : "Checking your repos…"}
+          </p>
+        </div>
+        <button type="button" className="btn btn-ghost text-xs min-h-11 sm:min-h-8" aria-expanded={adding || data?.repos.length === 0} aria-controls="add-owned-repo" onClick={() => setAdding((value) => !value)}>
+          <Plus size={13} /> Add repo
+        </button>
+      </div>
+
+      {adding || data?.repos.length === 0 ? (
       <form
-        className="card card-body mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"
+        id="add-owned-repo"
+        className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end"
         onSubmit={(event) => {
           event.preventDefault();
           if (fullName.trim()) void updateOwnership("POST", fullName.trim());
@@ -166,31 +179,31 @@ export default function OwnIndex({ embedded = false }: { embedded?: boolean } = 
           />
         </label>
         <button type="submit" className="btn btn-primary max-sm:min-h-11" disabled={!fullName.trim() || busy !== null}>
-          <Plus size={13} /> Own repo
+          <Plus size={13} /> Add repo
         </button>
       </form>
+      ) : null}
 
       {data && data.repos.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter owned repos">
-          {OWN_INDEX_FILTERS.map((chip) => {
+          {OWN_INDEX_FILTERS.filter((chip) => chip.id === "all" || filterCounts[chip.id] > 0 || filter === chip.id).map((chip) => {
             const count = filterCounts[chip.id];
             const active = filter === chip.id;
             return (
               <button
                 key={chip.id}
                 type="button"
-                className={`badge ${active ? "badge-accent" : count === 0 ? "badge-muted" : "badge-warning"}`}
+                className="btn btn-ghost text-xs min-h-11 sm:min-h-8"
                 style={{
-                  cursor: "pointer",
-                  border: active ? "1px solid var(--accent)" : "1px solid transparent",
-                  fontSize: 11,
-                  padding: "3px 8px",
+                  background: active ? "var(--accent-dim)" : undefined,
+                  borderColor: active ? "var(--accent)" : undefined,
+                  color: active ? "var(--accent-text)" : undefined,
                 }}
                 aria-pressed={active}
                 onClick={() => setFilter(chip.id)}
               >
                 {chip.label}
-                <span style={{ opacity: 0.85, marginLeft: 4 }}>{count}</span>
+                <span className="badge badge-muted">{count}</span>
               </button>
             );
           })}
@@ -260,6 +273,8 @@ export function OwnRepoCard({
   const [cloning, setCloning] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
   const cells = summary && !summary.error ? obligationCells(summary.obligations) : null;
+  const incomplete = summary?.warning || summary?.obligations.partial || cells?.some((cell) => cell.tone === "unknown");
+  const status = !summary ? "Checking…" : summary.error ? "Checks unavailable" : summary.attention.score > 0 ? "Needs attention" : incomplete ? "Some checks unavailable" : "No action needed";
   const clonedName = repo.localRepoName;
   const clonedPath = local?.path ?? repo.localPath;
 
@@ -386,7 +401,7 @@ export function OwnRepoCard({
     <article className="card card-body group" {...menu.bindRow("row")}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ShieldCheck size={15} className="text-accent" aria-hidden />
             <Link
               href={ownedRepoHref(repo.fullName)}
@@ -395,6 +410,7 @@ export function OwnRepoCard({
             >
               {repo.fullName}
             </Link>
+            <span className={`badge ${summary && (summary.error || incomplete || summary.attention.score > 0) ? "badge-warning" : "badge-muted"}`}>{status}</span>
           </div>
           <p className="mt-1 text-xs text-text-subtle">
             {summary
@@ -416,10 +432,16 @@ export function OwnRepoCard({
         onClose={menu.close}
         label={`${repo.fullName} actions`}
       />
+      {summary?.attention.reasons.length ? (
+        <p className="mt-3 text-xs text-warning">{summary.attention.reasons.slice(0, 3).join(" · ")}</p>
+      ) : null}
+      {summary?.warning ? <p className="mt-2 text-xs text-text-muted" role="status">{summary.warning}</p> : null}
       {cells ? (
-        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <details className="mt-3 text-xs text-text-muted">
+          <summary className="min-h-8 cursor-pointer py-1">Repository checks</summary>
+          <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {cells.map((cell) => (
-            <div key={cell.label} className="rounded-md border px-2.5 py-2" style={{ borderColor: "var(--border)" }}>
+            <div key={cell.label}>
               <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: TONE_COLOR[cell.tone] }} aria-hidden />
                 {cell.label}
@@ -428,18 +450,18 @@ export function OwnRepoCard({
               <div className="mt-1 text-sm font-medium text-text">{cell.value}</div>
             </div>
           ))}
-        </div>
+          </div>
+        </details>
       ) : (
-        <div className="mt-3 flex items-center gap-2 text-xs text-text-subtle">
-          <AlertTriangle size={13} /> {summary?.error ?? "Loading this repo's obligations..."}
-        </div>
+        summary?.error ? <div className="mt-3 flex items-center gap-2 text-xs text-text-subtle"><AlertTriangle size={13} /> {summary.error}</div> : <div className="skeleton mt-3 h-5 w-48 rounded" />
       )}
 
-      {summary?.attention.reasons.length ? (
-        <p className="mt-2 text-[11px] text-warning">
-          Needs attention: {summary.attention.reasons.slice(0, 3).join(" · ")}
-        </p>
-      ) : null}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Link href={ownedRepoCatchUpHref(repo.fullName)} className="btn btn-ghost text-xs min-h-11 sm:min-h-8"><History size={13} /> Catch up</Link>
+        <Link href={ownedRepoHref(repo.fullName)} className="btn btn-ghost text-xs min-h-11 sm:min-h-8">
+          {summary && summary.openPrs > 0 ? <><GitPullRequest size={13} /> {summary.openPrs} open PRs</> : <>View repo <ArrowRight size={13} /></>}
+        </Link>
+      </div>
       {clonedName && clonedPath ? (
         <RepoGitWorkspace
           repoName={clonedName}

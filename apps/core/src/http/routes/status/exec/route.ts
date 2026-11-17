@@ -1,6 +1,6 @@
 import { httpAction } from "../../../../lib/actions/http";
 import { statusExec } from "../../../../../../../packages/shared/actions/status";
-import { listInFlightCalls, listSlowCalls } from "../../../../lib/exec-registry";
+import { listInFlightCalls, listRecentCalls, listSlowCalls } from "../../../../lib/exec-registry";
 import { listInFlightQueries, listSlowQueries } from "../../../../lib/db/query-registry";
 import { listOpenConnections } from "../../../../lib/db/pool";
 
@@ -25,6 +25,7 @@ export const GET = httpAction(statusExec, { input: () => ({}), context: () => ({
 async function readExec() {
   const now = Date.now();
   const inFlight = listInFlightCalls().map((call) => ({
+    id: call.id,
     command: call.command,
     cwd: call.cwd,
     label: call.label,
@@ -49,6 +50,7 @@ async function readExec() {
     inFlight,
     services: listInFlightCalls(true),
     slowest: listSlowCalls(),
+    recent: listRecentCalls(),
     dbQueries,
     dbSlowest: listSlowQueries(),
     dbConnections: listOpenConnections(),

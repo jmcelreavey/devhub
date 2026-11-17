@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronUp, CornerDownLeft, GitBranch, RotateCw } from "lucide-react";
 import { useConfirm } from "@/components/shell/ConfirmDialog";
 import { useToast } from "@/lib/hooks/use-toast";
-import { agentStashConflictCommand, openTerminal } from "@/lib/terminal-launch";
+import { agentStashConflictPrompt } from "@/lib/terminal-launch";
+import { openAgentHandoff } from "@/lib/agent-handoff";
 import type { BranchesApiPayload, StashConflictPayload } from "@shared/repos/types";
 
 interface RepoBranchPanelProps {
@@ -102,7 +103,7 @@ export function RepoBranchPanel({ repoName, repoPath, onMutate }: RepoBranchPane
       "",
       `Conflicts: ${conflictFileSummary(conflict.conflictFiles)}`,
       "",
-      "Hand this off to your agent CLI to resolve?",
+      "Hand this off to an agent in Paseo to resolve?",
     ].join("\n");
 
     const ok = await confirm({
@@ -121,16 +122,17 @@ export function RepoBranchPanel({ repoName, repoPath, onMutate }: RepoBranchPane
       return;
     }
 
-    openTerminal({
+    openAgentHandoff({
       cwd: repoPath,
-      label: `resolve conflicts · ${repoName}`,
-      command: await agentStashConflictCommand({
+      title: `resolve conflicts · ${repoName}`,
+      repoName,
+      worktree: false,
+      prompt: agentStashConflictPrompt({
         repoName,
         branch: conflict.branch,
         conflictFiles: conflict.conflictFiles,
       }),
     });
-    toast.info("Resolving conflicts in the terminal — watch the agent session.");
   }
 
   async function checkoutBranch(branch: string) {

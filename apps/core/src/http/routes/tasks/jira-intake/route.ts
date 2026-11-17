@@ -1,7 +1,7 @@
 import { taskJiraIntakeCapture, taskJiraIntakeList } from "../../../../../../../packages/shared/actions/tasks";
 import { parseBody, requireDashboardAuth, withErrorHandler } from "../../../../lib/api-utils";
 import { ensureTasksMigrated } from "../../../../domains/tasks/storage";
-import { captureJiraTask, jiraIntakeProfile, jiraLinkedTasks } from "../../../../domains/tasks/jira-intake";
+import { captureJiraTask, jiraIntakeProfile, jiraLinkedTasksCurrent } from "../../../../domains/tasks/jira-intake";
 
 
 export const GET = withErrorHandler(async (req: Request) => {
@@ -9,7 +9,7 @@ export const GET = withErrorHandler(async (req: Request) => {
   if (!auth.ok) return auth.response;
   return taskJiraIntakeList.handler(taskJiraIntakeList.input.parse({}), { execute: async () => {
     await ensureTasksMigrated();
-    return Response.json({ profile: jiraIntakeProfile(), linked: jiraLinkedTasks() });
+    return Response.json({ profile: jiraIntakeProfile(), linked: await jiraLinkedTasksCurrent() });
   } });
 }, "tasks.jiraIntake.get");
 

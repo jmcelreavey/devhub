@@ -97,15 +97,22 @@ export function pickAutoTier(input: AutoTierInput): { tier: ModelTier; reason?: 
   return { tier, reason: `${direction} model (${base} → ${tier}): ${reasons.join("; ")}` };
 }
 
-/** `git diff --numstat` output → files and changed lines (binary files count as one line). */
+const LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|go\.sum|poetry\.lock|Pipfile\.lock|uv\.lock|Gemfile\.lock|composer\.lock|Podfile\.lock|gradle\.lockfile|packages\.lock\.json)$/;
+
+/** `git diff --numstat` output → files and changed lines (binary files count as one line; generated lockfiles are excluded unless nothing else changed). */
 export function parseNumstat(output: string): DiffStats {
   let files = 0;
   let lines = 0;
+  let lockfiles = 0;
   for (const row of output.split("\n")) {
-    const [added, removed] = row.split("\t");
+    const [added, removed, file] = row.split("\t");
     if (added === undefined || removed === undefined || !row.trim()) continue;
+    if (file && LOCKFILE.test(file.trim())) {
+      lockfiles += 1;
+      continue;
+    }
     files += 1;
     lines += added === "-" ? 1 : Number(added) + Number(removed);
   }
-  return { files, lines };
+  return files === 0 && lockfiles > 0 ? { files: lockfiles, lines: lockfiles } : { files, lines };
 }

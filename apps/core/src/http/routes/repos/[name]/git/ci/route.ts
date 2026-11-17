@@ -1,13 +1,7 @@
 import { repoGitCi, repoGitCiDashboard, repoGitCiInput } from "../../../../../../../../../packages/shared/actions/repos";
 import { httpAction } from "../../../../../../lib/actions/http";
-import { summarizeChecks, type GhCheckRow } from "../../../../../../lib/github/branch-pr";
-import { execGh } from "../../../../../../lib/gh-exec";
+import { readCommitChecks } from "../../../../../../lib/github/commit-ci";
 import { repoDashboardQueryHttp, withScannedRepo, type RepoParams } from "../_shared";
-
-interface CheckRunsPayload {
-  check_runs?: GhCheckRow[];
-  status?: GhCheckRow;
-}
 
 /**
  * Rolled-up CI state for one commit, via `gh` (which expands the
@@ -42,18 +36,5 @@ async function readCommitCi(req: Request, { params }: RepoParams) {
     return Response.json({ error: "Invalid commit" }, { status: 400 });
   }
 
-  try {
-    const { stdout } = await execGh(
-      ["api", `repos/{owner}/{repo}/commits/${commit}/check-runs`],
-      { cwd: resolved.repoRoot },
-    );
-    const json = JSON.parse(stdout) as CheckRunsPayload;
-    // A lone legacy commit status arrives under `status`; rollups normally
-    // live in `check_runs`.
-    const rows = json.check_runs ?? (json.status ? [json.status] : []);
-    const { checks, checkCounts } = summarizeChecks(rows);
-    return Response.json({ state: checks, counts: checkCounts });
-  } catch {
-    return Response.json({ state: "none" as const, reason: "github-unavailable" });
-  }
+  return Response.json(await readCommitChecks(resolved.repoRoot, commit));
 }

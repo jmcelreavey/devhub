@@ -2,7 +2,8 @@
 
 import { usePathname, useSearchParams } from "@/lib/navigation";
 import { useEffect, useState } from "react";
-import { Bot } from "lucide-react";
+import { Bot, Database, GitBranch } from "lucide-react";
+import type { ReactNode } from "react";
 import { NotesBrowseButton } from "@/components/notes/NotesBrowseButton";
 import { TasksBrowseButton } from "@/components/tasks/TasksBrowseButton";
 import { DiagramsBrowseButton } from "@/components/diagrams/DiagramsBrowseButton";
@@ -44,6 +45,8 @@ export function QuickActions() {
         <NotesBrowseButton />
         <TasksBrowseButton />
         <DiagramsBrowseButton />
+        <ToolPanelButton label="Git" event="devhub:git-toggle" icon={<GitBranch size={14} aria-hidden />} />
+        <ToolPanelButton label="Databases" event="devhub:db-toggle" icon={<Database size={14} aria-hidden />} />
       </span>
       <TopBarMoreMenu />
       <TerminalDockButton />
@@ -59,5 +62,21 @@ export function QuickActions() {
         )}
       </HoverTip>
     </>
+  );
+}
+
+/** Git and Databases open as side panels, like notes and tasks. */
+function ToolPanelButton({ label, event, icon }: { label: string; event: string; icon: ReactNode }) {
+  return (
+    <HoverTip label={label} pos="bottom-end">
+      <button
+        type="button"
+        className="hub-icon-btn"
+        onClick={() => window.dispatchEvent(new Event(event))}
+        aria-label={`Open ${label} side panel`}
+      >
+        {icon}
+      </button>
+    </HoverTip>
   );
 }

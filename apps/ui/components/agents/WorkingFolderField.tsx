@@ -14,11 +14,19 @@ export interface WorkingFolderChoice {
 export function WorkingFolderField({
   cwd,
   repoName,
+  label = "Working folder",
+  placeholder,
+  compact = false,
+  allowClear = false,
   onChange,
   onPick,
 }: {
   cwd: string;
   repoName?: string;
+  label?: string;
+  placeholder?: string;
+  compact?: boolean;
+  allowClear?: boolean;
   onChange: (next: WorkingFolderChoice) => void;
   /** Only for an explicit user choice (select, Use, or a finished clone), never the automatic match. */
   onPick?: (next: WorkingFolderChoice) => void;
@@ -107,6 +115,8 @@ export function WorkingFolderField({
     return repos;
   }, [cwd, repoName, repos]);
 
+  const selectedPath = match?.path || cwd;
+
   const pick = (next: WorkingFolderChoice) => {
     picked.current = true;
     onChange(next);
@@ -147,19 +157,23 @@ export function WorkingFolderField({
   return (
     <div className="block text-sm">
       <label className="block">
-        Working folder
+        <span className="font-medium text-text-secondary">{label}</span>
         <select
           className="input mt-1 w-full"
-          value={cwd}
-          required
-          disabled={!loaded && !cwd}
+          value={selectedPath}
+          required={!allowClear}
+          disabled={!loaded && !selectedPath}
           onChange={(event) => {
             const path = event.target.value;
+            if (!path && allowClear) {
+              pick({ name: "", path: "" });
+              return;
+            }
             const repo = options.find((row) => row.path === path);
             if (repo) pick(repo);
           }}
         >
-          <option value="">{loaded ? "Select a repository…" : "Loading repositories…"}</option>
+          <option value="">{loaded ? placeholder ?? (allowClear ? "None (use task's linked repo)" : "Select a repository…") : "Loading repositories…"}</option>
           {options.map((repo) => (
             <option key={repo.path} value={repo.path}>
               {repo.name}
@@ -167,34 +181,38 @@ export function WorkingFolderField({
           ))}
         </select>
       </label>
-      {cwd ? <p className="mt-1 text-xs text-text-subtle">{cwd}</p> : null}
-      {missingAssigned ? (
-        <p className="mt-1 text-xs text-text-muted">
-          Linked repo “{repoName}” isn’t in {scanDirDisplay}. Clone it or pick another folder.
-        </p>
-      ) : (
-        <p className="mt-1 text-xs text-text-subtle">Local checkouts in {scanDirDisplay}.</p>
-      )}
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="min-w-0">
+          {selectedPath && !compact ? <p className="truncate text-text-subtle">{selectedPath}</p> : null}
+          {missingAssigned ? (
+            <p className="text-text-muted">
+              Linked repo “{repoName}” isn’t in {scanDirDisplay}. Clone it or pick another folder.
+            </p>
+          ) : !compact || !selectedPath ? (
+            <p className="text-text-subtle">Local checkouts in {scanDirDisplay}.</p>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="shrink-0 text-xs text-accent underline-offset-2 hover:underline"
+          aria-expanded={panelOpen}
+          onClick={() => {
+            if (panelOpen) {
+              setCloneOpen(false);
+              setDismissedMissingPrompt(true);
+            } else {
+              setCloneOpen(true);
+              setDismissedMissingPrompt(false);
+              if (!query && repoName) setQuery(repoName);
+            }
+          }}
+        >
+          {panelOpen ? "Hide GitHub clone" : "Clone from GitHub"}
+        </button>
+      </div>
       {loadError ? <p className="mt-1 text-xs text-text-muted">{loadError}</p> : null}
-      <button
-        type="button"
-        className="mt-1 text-xs text-accent underline-offset-2 hover:underline"
-        aria-expanded={panelOpen}
-        onClick={() => {
-          if (panelOpen) {
-            setCloneOpen(false);
-            setDismissedMissingPrompt(true);
-          } else {
-            setCloneOpen(true);
-            setDismissedMissingPrompt(false);
-            if (!query && repoName) setQuery(repoName);
-          }
-        }}
-      >
-        {panelOpen ? "Hide GitHub clone" : "Clone from GitHub"}
-      </button>
       {panelOpen ? (
-        <div className="mt-2 space-y-2">
+        <div className="mt-2 rounded-lg border border-border bg-bg-elevated p-3 space-y-2">
           <label className="block text-xs text-text-muted">
             GitHub repo
             <input

@@ -63,5 +63,6 @@ export async function main(): Promise<void> {
   const server = createCoreServer({ uiDist });
   server.on("error", error => { console.error("[core-http] server failed", error); process.exit(1); });
   server.listen(port, host, () => console.info(`[core-http] listening on ${host}:${port}`));
+  const { registerPhoneAccess } = await import("../lib/phone/access");
+  await registerPhoneAccess((origin, gate) => createCoreServer({ uiDist, publicOrigin: origin, requestGate: gate }), process.env.DEVHUB_PHONE_AUTOSTART !== "0");
 }
-

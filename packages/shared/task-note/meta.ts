@@ -24,6 +24,13 @@ export const TASK_NOTE_STATUSES = [
 
 export type TaskNoteStatus = (typeof TASK_NOTE_STATUSES)[number];
 
+/** Keep the legacy status readable without offering a removed Board column. */
+export const VISIBLE_TASK_NOTE_STATUSES = TASK_NOTE_STATUSES.filter((status) => status !== "draft-pr");
+
+export function visibleTaskNoteStatus(status: TaskNoteStatus): TaskNoteStatus {
+  return status === "draft-pr" ? "in-progress" : status;
+}
+
 export const TASK_NOTE_STATUS_LABEL: Record<TaskNoteStatus, string> = {
   todo: "To do",
   planning: "Planning",

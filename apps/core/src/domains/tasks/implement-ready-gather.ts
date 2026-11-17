@@ -12,6 +12,8 @@ import { getResolvedJiraEnv, authHeader, apiBase } from "../../lib/jira/env";
 export { adfToPlainText };
 import { resolveTaskNotePath } from "./task-notes";
 import { readSourceContextIfPresent } from "./source-context";
+import { readTaskNoteWithMigration } from "../../../../../packages/shared/task-note/sections";
+import { existingNoteFilePath, parseNoteFile } from "../../../../../packages/shared/vault/note-codec";
 import { currentTaskNode, loadTaskIndex, taskLineageIds, type TaskNode } from "./task-index";
 export { resolveTaskNotePath } from "./task-notes";
 import { isTaskOpen, type Task } from "../../../../../packages/shared/tasks/types";
@@ -22,24 +24,30 @@ import {
   type OpenPrerequisiteBlocker,
 } from "./implement-ready";
 
+/** The note's file on disk: Markdown since notes moved to .md, legacy .json otherwise. Null outside the notes dir. */
 function noteFilePath(relPath: string): string | null {
   const root = path.resolve(getNotesDir());
-  const full = path.resolve(root, `${relPath}.json`);
+  const full = path.resolve(root, existingNoteFilePath(root, relPath));
   return full === root || full.startsWith(root + path.sep) ? full : null;
+}
+
+/** The note's blocks from either format, or null when it is missing or unreadable. */
+function readNoteBlocks(relPath: string): unknown[] | null {
+  const full = noteFilePath(relPath);
+  if (!full || !fs.existsSync(full)) return null;
+  try {
+    const parsed = parseNoteFile(fs.readFileSync(full, "utf8"), full);
+    const blocks = Array.isArray(parsed) ? parsed : (parsed as { content?: unknown })?.content;
+    return Array.isArray(blocks) ? blocks : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Task note body as round-trip markdown, or null when missing. */
 export function readTaskNoteMarkdown(notePath: string): string | null {
-  const full = noteFilePath(notePath);
-  if (!full || !fs.existsSync(full)) return null;
-  try {
-    const raw = JSON.parse(fs.readFileSync(full, "utf8")) as unknown;
-    const blocks = Array.isArray(raw) ? raw : (raw as { content?: unknown })?.content;
-    if (!Array.isArray(blocks)) return null;
-    return blocksToText(blocks);
-  } catch {
-    return null;
-  }
+  const blocks = readNoteBlocks(notePath);
+  return blocks ? blocksToText(blocks) : null;
 }
 
 /** Best-effort Jira description text; null when unconfigured / missing / error. */
@@ -106,28 +114,29 @@ export function collectOpenPrerequisiteBlockers(
   return [...out.values()];
 }
 
-/** Gather everything the checklist reads for one task and evaluate it. */
-export async function checkTaskImplementReady(
-  task: Task,
-  date: string,
-  opts: {
+interface ImplementReadyOptions {
     selectedRepoId?: string | null;
     hubRepoId?: string | null;
     hardBlock: boolean;
     requirePlanSection?: boolean;
-  },
-): Promise<ImplementReadyResult & { notePath: string; noteExists: boolean; repoIds: string[] }> {
+    resolvedPrerequisiteIds?: string[];
+}
+/** A read-only local projection also used by batch UI/MCP; it never fetches Jira per item. */
+export function readTaskImplementReady(task: Task, date: string, opts: ImplementReadyOptions, jiraDescriptionText: string | null = null): ImplementReadyResult & { notePath: string; noteExists: boolean; repoIds: string[] } {
   const notePath = resolveTaskNotePath(task, date);
   const repoIds = (task.links ?? []).filter((l) => l.kind === "repo").map((l) => l.id);
   const noteMarkdown = readTaskNoteMarkdown(notePath);
+  const blocks = readNoteBlocks(notePath);
+  const questions = blocks ? readTaskNoteWithMigration(blocks).questions : [];
   const result = evaluateImplementReady({
     noteMarkdown,
-    jiraDescriptionText: task.jiraKey ? await fetchJiraDescriptionText(task.jiraKey) : null,
+    questions,
+    jiraDescriptionText,
     hasJiraKey: Boolean(task.jiraKey),
     repoIds,
     selectedRepoId: opts.selectedRepoId ?? null,
     hubRepoId: opts.hubRepoId ?? null,
-    openPrerequisiteBlockers: collectOpenPrerequisiteBlockers(task.id, task.links),
+    openPrerequisiteBlockers: collectOpenPrerequisiteBlockers(task.id, task.links).filter((item) => !opts.resolvedPrerequisiteIds?.includes(item.id)),
     hardBlock: opts.hardBlock,
     requirePlanSection: opts.requirePlanSection,
     notePath,
@@ -135,10 +144,18 @@ export async function checkTaskImplementReady(
   });
   const context = readSourceContextIfPresent(task.id);
   if (context?.snapshot) {
-    result.items.push({ id: "source-context", ok: !context.stale, label: "Jira source context reviewed",
-      detail: context.stale ? "The source or edited brief changed since the last context review." : "The reviewed source and brief revisions still match.",
+    const sourceReady = !context.stale && !context.snapshot.source.truncated;
+    result.items.push({ id: "source-context", ok: sourceReady, label: "Jira source context reviewed",
+      detail: context.snapshot.source.truncated ? "Full required Jira context is missing. Refresh it before acknowledgement." : context.stale ? "The source or edited brief changed since the last context review." : "The reviewed source and brief revisions still match.",
       fixHref: `/storyboard?task=${encodeURIComponent(task.id)}`, fixLabel: "Review source context" });
-    if (context.stale) { result.ok = false; result.blocked = opts.hardBlock; result.warn = !opts.hardBlock; }
+    if (!sourceReady) { result.ok = false; result.blocked = opts.hardBlock; result.warn = !opts.hardBlock; }
   }
   return { ...result, notePath, noteExists: noteMarkdown !== null, repoIds };
+}
+
+/** Gather everything the launch checklist reads and evaluate through the same canonical owner. */
+export async function checkTaskImplementReady(task: Task, date: string, opts: ImplementReadyOptions) {
+  const source = readSourceContextIfPresent(task.id)?.snapshot?.source;
+  const description = source && !source.truncated ? source.description : task.jiraKey ? await fetchJiraDescriptionText(task.jiraKey) : null;
+  return readTaskImplementReady(task, date, opts, description);
 }

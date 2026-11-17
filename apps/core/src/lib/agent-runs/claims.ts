@@ -5,6 +5,7 @@ import { agentRunsDir } from "./store";
 import { sqliteRunsEnabled } from "../../domains/storage/runs";
 import { requestClaimStorage } from "../../domains/storage/request-claims";
 
+export const AGENT_ADMISSION_BUSY = "Another agent request is starting. Try again in a moment.";
 function claimHash(requestId: string): string {
   return createHash("sha256").update(requestId).digest("hex");
 }
@@ -40,7 +41,7 @@ export async function withAgentAdmission<T>(action: () => T | Promise<T>): Promi
       try { process.kill(pid, 0); } catch (error) { alive = (error as NodeJS.ErrnoException).code !== "ESRCH"; }
     }
     if (!alive) { fs.rmSync(lock); return withAgentAdmission(action); }
-    throw new Error("Another agent request is starting. Try again in a moment.");
+    throw new Error(AGENT_ADMISSION_BUSY, { cause: error });
   }
   try { return await action(); } finally { fs.rmSync(lock, { force: true }); }
 }
@@ -57,7 +58,7 @@ export async function claimAgentRequest(requestId: string, runId: string): Promi
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     const claim: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (typeof claim !== "object" || claim === null || !("runId" in claim) || typeof claim.runId !== "string") throw new Error("The prior request needs attention before it can be retried.");
+    if (typeof claim !== "object" || claim === null || !("runId" in claim) || typeof claim.runId !== "string") throw new Error("The prior request needs attention before it can be retried.", { cause: error });
     return claim.runId;
   }
 }

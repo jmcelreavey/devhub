@@ -5,7 +5,8 @@ export type VaultId = "notes" | "docs";
 const notesPaths = createVaultPathHelpers({
   pagePrefix: "/notes",
   apiPrefix: "/api/notes",
-  extension: ".json",
+  extension: ".md",
+  legacyExtensions: [".json"],
   treeRefreshEvent: "devhub:notes-tree-changed",
 });
 

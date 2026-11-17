@@ -6,6 +6,8 @@ import {
   toNoteAssetMarkdownPath,
 } from "../notes-assets/markdown.ts";
 
+import { randomUUID } from "../random-uuid.ts";
+
 /** Mermaid diagram keywords agents sometimes use as the fence language. */
 const MERMAID_DIAGRAM_TYPES = new Set([
   "sequencediagram",
@@ -57,10 +59,20 @@ export function mermaidSourceFromFence(lang: string, body: string): string | nul
   return body.length > 0 ? `${trimmed}\n${body}` : trimmed;
 }
 
+/** A fence one backtick longer than any run inside the body, so the body cannot close it early. */
+function fenceFor(body: string): string {
+  const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length));
+  return "`".repeat(Math.max(3, longest + 1));
+}
+
 function fenceLines(lang: string, body: string): string[] {
   const mermaidCode = mermaidSourceFromFence(lang, body);
-  if (mermaidCode !== null) return ["```mermaid", mermaidCode, "```"];
-  return ["```" + lang, body, "```"];
+  if (mermaidCode !== null) {
+    const fence = fenceFor(mermaidCode);
+    return [fence + "mermaid", mermaidCode, fence];
+  }
+  const fence = fenceFor(body);
+  return [fence + lang, body, fence];
 }
 
 export interface BlocksToTextOptions {
@@ -110,13 +122,10 @@ function serializeRoundTripBlocks(blocks: unknown[]): string {
       lines.push(collectionId ? `::collection ${collectionId}` : "::collection");
     } else if (b.type === "mermaid") {
       const code = typeof props?.code === "string" ? props.code : "";
-      lines.push("```mermaid");
-      lines.push(code);
-      lines.push("```");
+      lines.push(...fenceLines("mermaid", code));
     } else if (b.type === "codeBlock") {
       const lang = (props?.language as string) || "";
-      const inline = extractInline(b.content as Record<string, unknown>[] | undefined);
-      lines.push(...fenceLines(lang, inline));
+      lines.push(...fenceLines(lang, extractPlainText(b.content as Record<string, unknown>[] | undefined)));
     } else if (b.type === "table") {
       lines.push(tableBlockToText(b));
     } else if (b.type === "divider") {
@@ -138,7 +147,8 @@ function serializeRoundTripBlocks(blocks: unknown[]): string {
     } else {
       const prefix = blockPrefix(b.type as string, props);
       const inline = extractInline(b.content as Record<string, unknown>[] | undefined);
-      lines.push(prefix + inline);
+      // A newline inside a block is a hard break; a bare one would start a new block.
+      lines.push(prefix + escapeBlockStart(b.type as string, inline).replace(/\n/g, "\\\n"));
     }
 
     if (Array.isArray(b.children) && (b.children as unknown[]).length > 0) {
@@ -381,6 +391,8 @@ interface ExtractInlineOptions {
   portable?: boolean;
   /** Block-level props.textColor applied when inline styles omit a color. */
   blockTextColor?: string;
+  /** Inside a link label, where a bare bracket would end the label. */
+  inLinkLabel?: boolean;
 }
 
 function portableInlineOpts(props?: Record<string, unknown>): ExtractInlineOptions {
@@ -449,9 +461,77 @@ function blockPrefix(type: string, props?: Record<string, unknown>): string {
       return "1. ";
     case "checkListItem":
       return props?.checked ? "- [x] " : "- [ ] ";
+    case "quote":
+      return "> ";
     default:
       return "";
   }
+}
+
+/** Text that the block parser would read as something other than a paragraph. */
+function looksLikeBlockStart(text: string): boolean {
+  return (
+    /^#{1,6}( |$)/.test(text) ||
+    /^[-*]( |$)/.test(text) ||
+    /^\d+\.\s/.test(text) ||
+    /^>( |$)/.test(text) ||
+    /^```/.test(text) ||
+    /^::(task-ref|diagram|shared-checklist|toggle|end-toggle|collection)(\s|$)/.test(text) ||
+    /^(---|\*\*\*|___)$/.test(text) ||
+    /^\|.*\|$/.test(text) ||
+    parseImageMarkdownLine(text) !== null
+  );
+}
+
+const CHECKBOX_TEXT = /^\[[ xX]?\](\s|$)/;
+
+/**
+ * A paragraph that says "- " or "# " is still a paragraph, and a bullet that
+ * says "[ ] " is still a bullet. One leading backslash keeps them that way.
+ */
+function escapeBlockStart(type: string, text: string): string {
+  if (type === "paragraph" && looksLikeBlockStart(text.replace(/^\\+/, ""))) return "\\" + text;
+  if ((type === "bulletListItem" || type === "numberedListItem") && CHECKBOX_TEXT.test(text.replace(/^\\+/, ""))) {
+    return "\\" + text;
+  }
+  return text;
+}
+
+/** Characters the inline parser gives meaning to; a backslash before one keeps it literal. */
+const INLINE_ESCAPABLE = "\\*`~[]";
+
+/** `inLinkLabel` also escapes brackets, which would otherwise end the label early. */
+function escapeInlineText(text: string, inLinkLabel = false): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    const next = text[i + 1];
+    if (ch === "\\") {
+      // Only where the parser would read it as an escape or a hard break; `C:\path` stays as typed.
+      out += next === undefined || next === "\n" || INLINE_ESCAPABLE.includes(next) ? "\\\\" : "\\";
+    } else if (ch === "*" || ch === "`") {
+      out += "\\" + ch;
+    } else if (ch === "~" && next === "~") {
+      out += "\\~";
+    } else if (inLinkLabel && (ch === "[" || ch === "]")) {
+      out += "\\" + ch;
+    } else if (ch === "[" && /^\[[^\]\n]+\]\(/.test(text.slice(i))) {
+      out += "\\[";
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/** Inline code, delimited by enough backticks that the text cannot close it. */
+function codeSpan(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const ticks = "`".repeat(longest + 1);
+  // Padding keeps a backtick or backslash off the delimiter, and is what the
+  // parser strips, so text that is itself space-wrapped needs it too.
+  const padded = longest > 0 || text.endsWith("\\") || (text.startsWith(" ") && text.endsWith(" "));
+  return padded ? `${ticks} ${text} ${ticks}` : ticks + text + ticks;
 }
 
 interface InlinePiece {
@@ -482,14 +562,15 @@ function extractInline(
       const uniformBold = isWhollyStyled(linkParts, "bold");
       const linkColor = portable ? uniformLinkTextColor(linkParts) : undefined;
       if (uniformItalic || uniformBold || linkColor) {
+        const label = extractPlainText(linkParts);
         pieces.push({
-          text: `[${extractPlainText(linkParts)}](${href})`,
+          text: `[${portable ? label : escapeInlineText(label, true)}](${href})`,
           italic: uniformItalic || undefined,
           bold: uniformBold || undefined,
           textColor: linkColor,
         });
       } else {
-        pieces.push({ text: `[${extractInline(linkParts, opts)}](${href})` });
+        pieces.push({ text: `[${extractInline(linkParts, { ...opts, inLinkLabel: true })}](${href})` });
       }
       continue;
     }
@@ -500,7 +581,7 @@ function extractInline(
         ? styles.textColor
         : undefined;
     pieces.push({
-      text,
+      text: portable || styles?.code ? text : escapeInlineText(text, opts.inLinkLabel),
       bold: styles?.bold ? true : undefined,
       italic: styles?.italic ? true : undefined,
       strike: styles?.strike ? true : undefined,
@@ -518,8 +599,7 @@ function extractInline(
     // swallow [label](url) and escape characters inside the link.
     if (
       prev &&
-      !prev.code &&
-      !piece.code &&
+      Boolean(prev.code) === Boolean(piece.code) &&
       isMdLink(prev) === isMdLink(piece) &&
       Boolean(prev.bold) === Boolean(piece.bold) &&
       Boolean(prev.italic) === Boolean(piece.italic) &&
@@ -532,23 +612,45 @@ function extractInline(
     }
   }
 
-  return merged
-    .map((piece) => {
-      const color =
-        portable && !piece.code
-          ? resolvePortableTextColor(piece.textColor) ?? blockColor
-          : null;
-      if (color) return formatPortableColoredPiece(piece, color);
+  if (portable) {
+    return merged
+      .map((piece) => {
+        const color = piece.code ? null : resolvePortableTextColor(piece.textColor) ?? blockColor;
+        if (color) return formatPortableColoredPiece(piece, color);
+        return wrapEmphasis(piece.code ? `\`${piece.text}\`` : piece.text, piece);
+      })
+      .join("");
+  }
 
-      let result = piece.text;
-      if (piece.code) result = `\`${result}\``;
-      if (piece.bold && piece.italic) result = `***${result}***`;
-      else if (piece.bold) result = `**${result}**`;
-      else if (piece.italic) result = `*${result}*`;
-      if (piece.strike) result = `~~${result}~~`;
-      return result;
-    })
-    .join("");
+  // Emphasis wraps a whole run once, code spans included: **see `foo` here**,
+  // not three separately-bolded fragments.
+  let out = "";
+  for (let i = 0; i < merged.length; ) {
+    const first = merged[i]!;
+    let inner = "";
+    let j = i;
+    while (j < merged.length && sameEmphasis(merged[j]!, first)) {
+      const piece = merged[j]!;
+      inner += piece.code ? codeSpan(piece.text) : piece.text;
+      j++;
+    }
+    out += wrapEmphasis(inner, first);
+    i = j;
+  }
+  return out;
+}
+
+function sameEmphasis(a: InlinePiece, b: InlinePiece): boolean {
+  return Boolean(a.bold) === Boolean(b.bold) && Boolean(a.italic) === Boolean(b.italic) && Boolean(a.strike) === Boolean(b.strike);
+}
+
+function wrapEmphasis(text: string, piece: InlinePiece): string {
+  let result = text;
+  if (piece.bold && piece.italic) result = `***${result}***`;
+  else if (piece.bold) result = `**${result}**`;
+  else if (piece.italic) result = `*${result}*`;
+  if (piece.strike) result = `~~${result}~~`;
+  return result;
 }
 
 function tableBlockToText(
@@ -598,8 +700,36 @@ export interface InlineSegment {
   styles: Record<string, boolean>;
 }
 
-const INLINE_RE =
-  /(\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*(.+?)\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\))/g;
+// Emphasis, strike, code spans (any backtick run) and links. `[\s\S]` because a
+// hard break puts a newline inside a run.
+const INLINE_SOURCE =
+  "\\*\\*\\*(?<boldItalic>[\\s\\S]+?)\\*\\*\\*" +
+  "|\\*\\*(?<bold>[\\s\\S]+?)\\*\\*" +
+  "|\\*(?<italic>[\\s\\S]+?)\\*" +
+  "|~~(?<strike>[\\s\\S]+?)~~" +
+  "|(?<!`)(?<ticks>`+)(?!`)(?<code>[\\s\\S]+?)(?<!`)\\k<ticks>(?!`)" +
+  "|\\[(?<label>[^\\]]+)\\]\\((?<href>[^)]+)\\)";
+
+// Private-use stand-ins for backslash-escaped characters, so the pattern above never sees them.
+const ESCAPE_BASE = 0xe000;
+const ESCAPED_CHAR = new RegExp(
+  `[${String.fromCharCode(ESCAPE_BASE)}-${String.fromCharCode(ESCAPE_BASE + INLINE_ESCAPABLE.length - 1)}]`,
+  "g",
+);
+
+function protectEscapes(text: string): string {
+  return text.replace(/\\([\\*`~[\]])/g, (_match, ch: string) =>
+    String.fromCharCode(ESCAPE_BASE + INLINE_ESCAPABLE.indexOf(ch)),
+  );
+}
+
+/** `raw` puts the backslash back: inside code and URLs nothing is an escape. */
+function restoreEscapes(text: string, raw = false): string {
+  return text.replace(ESCAPED_CHAR, (stand) => {
+    const ch = INLINE_ESCAPABLE[stand.charCodeAt(0) - ESCAPE_BASE]!;
+    return raw ? "\\" + ch : ch;
+  });
+}
 
 /** Inline markdown (bold, italic, code, links) to BlockNote inline content. */
 export function parseInlineMarkdown(text: string): InlineSegment[] {
@@ -607,107 +737,115 @@ export function parseInlineMarkdown(text: string): InlineSegment[] {
 }
 
 function parseInline(text: string): InlineSegment[] {
+  const parts = parseInlineRuns(protectEscapes(text), {});
+  return parts.length > 0 ? parts : [{ type: "text", text: restoreEscapes(text), styles: {} }];
+}
+
+function parseInlineRuns(source: string, styles: Record<string, boolean>): InlineSegment[] {
   const parts: InlineSegment[] = [];
+  const plain = (value: string) => {
+    if (value) parts.push({ type: "text", text: restoreEscapes(value), styles: { ...styles } });
+  };
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
 
-  INLINE_RE.lastIndex = 0;
+  for (const match of source.matchAll(new RegExp(INLINE_SOURCE, "g"))) {
+    const groups = match.groups ?? {};
+    plain(source.slice(lastIndex, match.index));
+    lastIndex = match.index + match[0].length;
 
-  while ((match = INLINE_RE.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push({
-        type: "text",
-        text: text.slice(lastIndex, match.index),
-        styles: {},
-      });
-    }
-
-    if (match[2] !== undefined) {
-      parts.push({
-        type: "text",
-        text: match[2],
-        styles: { bold: true, italic: true },
-      });
-    } else if (match[3] !== undefined) {
-      parts.push({
-        type: "text",
-        text: match[3],
-        styles: { bold: true },
-      });
-    } else if (match[4] !== undefined) {
-      parts.push({
-        type: "text",
-        text: match[4],
-        styles: { italic: true },
-      });
-    } else if (match[5] !== undefined) {
-      parts.push({
-        type: "text",
-        text: match[5],
-        styles: { strike: true },
-      });
-    } else if (match[6] !== undefined) {
-      parts.push({
-        type: "text",
-        text: match[6],
-        styles: { code: true },
-      });
-    } else if (match[7] !== undefined && match[8] !== undefined) {
+    if (groups.boldItalic !== undefined) {
+      parts.push(...parseInlineRuns(groups.boldItalic, { ...styles, bold: true, italic: true }));
+    } else if (groups.bold !== undefined) {
+      parts.push(...parseInlineRuns(groups.bold, { ...styles, bold: true }));
+    } else if (groups.italic !== undefined) {
+      parts.push(...parseInlineRuns(groups.italic, { ...styles, italic: true }));
+    } else if (groups.strike !== undefined) {
+      parts.push(...parseInlineRuns(groups.strike, { ...styles, strike: true }));
+    } else if (groups.code !== undefined) {
+      // Longer delimiters pad the text with one space each side; that padding is not content.
+      const padded = groups.code.length > 2 && groups.code.startsWith(" ") && groups.code.endsWith(" ");
+      const code = padded ? groups.code.slice(1, -1) : groups.code;
+      parts.push({ type: "text", text: restoreEscapes(code, true), styles: { ...styles, code: true } });
+    } else if (groups.label !== undefined && groups.href !== undefined) {
       parts.push({
         type: "link",
-        href: match[8],
+        href: restoreEscapes(groups.href, true),
         styles: {},
-        content: [{ type: "text", text: match[7], styles: {} }],
+        content: parseInlineRuns(groups.label, styles),
       });
     }
-
-    lastIndex = INLINE_RE.lastIndex;
   }
 
-  if (lastIndex < text.length) {
-    parts.push({
-      type: "text",
-      text: text.slice(lastIndex),
-      styles: {},
-    });
-  }
-
-  return parts.length > 0 ? parts : [{ type: "text", text, styles: {} }];
+  plain(source.slice(lastIndex));
+  return parts;
 }
 
 function parseTable(rows: string[]): Record<string, unknown> {
   const dataRows = rows.filter((r) => !r.trim().match(/^\|[\s\-:|]+\|$/));
-
-  const tableRows = dataRows.map((row) => {
-    const cells = row
-      .split("|")
+  // `\|` is a pipe inside a cell, not a column edge.
+  const splitCells = (row: string) =>
+    row
+      .split(/(?<!\\)\|/)
       .slice(1, -1)
-      .map((c) => c.trim());
-
-    return {
-      cells: cells.map((cellText) => parseInline(cellText)),
-    };
-  });
+      .map((cell) => cell.trim().replace(/\\\|/g, "|"));
 
   return {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     type: "table",
     props: { textColor: "default", backgroundColor: "default" },
     content: {
       type: "tableContent",
-      columnWidths:
-        dataRows[0]
-          ?.split("|")
-          .slice(1, -1)
-          .map(() => undefined) ?? [],
-      rows: tableRows,
+      columnWidths: dataRows[0] ? splitCells(dataRows[0]).map(() => undefined) : [],
+      rows: dataRows.map((row) => ({ cells: splitCells(row).map((cellText) => parseInline(cellText)) })),
     },
     children: [],
   };
 }
 
+const TOGGLE_OPEN = /^::toggle(?:\s+(.+))?$/;
+
+function indentOf(line: string): number {
+  let width = 0;
+  for (const ch of line) {
+    if (ch === " ") width += 1;
+    else if (ch === "\t") width += 2;
+    else break;
+  }
+  return width;
+}
+
+/** Remove up to `width` columns of leading whitespace; code keeps anything deeper. */
+function dedent(line: string, width: number): string {
+  let removed = 0;
+  let index = 0;
+  while (index < line.length && removed < width) {
+    if (line[index] === " ") removed += 1;
+    else if (line[index] === "\t") removed += 2;
+    else break;
+    index++;
+  }
+  return line.slice(index);
+}
+
+/** True when the line ends in a hard break: an odd number of trailing backslashes. */
+function endsWithHardBreak(line: string): boolean {
+  const trailing = /\\+$/.exec(line)?.[0].length ?? 0;
+  return trailing % 2 === 1;
+}
+
 export function textToBlocks(text: string): unknown[] {
-  const lines = text.split("\n");
+  const blocks = parseBlockLines(text.split("\n"));
+  if (blocks.length === 0) {
+    blocks.push(makeBlock("paragraph", ""));
+  }
+  return blocks;
+}
+
+/**
+ * One block per line, and indentation is structure: lines indented deeper than
+ * a block are its children. That is how nested lists survive a save.
+ */
+function parseBlockLines(lines: string[]): unknown[] {
   const blocks: unknown[] = [];
   let i = 0;
 
@@ -720,27 +858,61 @@ export function textToBlocks(text: string): unknown[] {
       continue;
     }
 
-    if (trimmed.startsWith("```")) {
-      const lang = trimmed.slice(3).trim();
-      const codeLines: string[] = [];
+    const base = indentOf(line);
+    const block = parseBlockAt(lines, i, base);
+    i = block.next;
+
+    // Deeper-indented lines that follow belong to this block.
+    let end = i;
+    let lastChild = -1;
+    while (end < lines.length && (lines[end].trim() === "" || indentOf(lines[end]) > base)) {
+      if (lines[end].trim() !== "") lastChild = end;
+      end++;
+    }
+    if (lastChild >= i) {
+      const run = lines.slice(i, lastChild + 1);
+      const childIndent = Math.min(...run.filter((child) => child.trim() !== "").map(indentOf));
+      const children = parseBlockLines(run.map((child) => dedent(child, childIndent)));
+      const existing = block.value.children as unknown[] | undefined;
+      block.value.children = existing ? [...existing, ...children] : children;
+      i = lastChild + 1;
+    }
+
+    blocks.push(block.value);
+  }
+
+  return blocks;
+}
+
+function parseBlockAt(
+  lines: string[],
+  start: number,
+  base: number,
+): { value: Record<string, unknown>; next: number } {
+  const trimmed = lines[start].trim();
+  let i = start;
+
+  const fence = /^(`{3,})(.*)$/.exec(trimmed);
+  if (fence) {
+    const closing = fence[1];
+    const lang = fence[2].trim();
+    const codeLines: string[] = [];
+    i++;
+    while (i < lines.length && !lines[i].trim().startsWith(closing)) {
+      codeLines.push(dedent(lines[i], base));
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith("```")) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      i++;
-      const mermaidCode = mermaidSourceFromFence(lang, codeLines.join("\n"));
-      if (mermaidCode !== null) {
-        blocks.push({
-          id: crypto.randomUUID(),
-          type: "mermaid",
-          props: { code: mermaidCode },
-          children: [],
-        });
-        continue;
-      }
-      blocks.push({
-        id: crypto.randomUUID(),
+    }
+    i++;
+    const mermaidCode = mermaidSourceFromFence(lang, codeLines.join("\n"));
+    if (mermaidCode !== null) {
+      return {
+        value: { id: randomUUID(), type: "mermaid", props: { code: mermaidCode }, children: [] },
+        next: i,
+      };
+    }
+    return {
+      value: {
+        id: randomUUID(),
         type: "codeBlock",
         props: {
           language: lang || "plaintext",
@@ -750,14 +922,16 @@ export function textToBlocks(text: string): unknown[] {
         },
         content: [{ type: "text", text: codeLines.join("\n"), styles: {} }],
         children: [],
-      });
-      continue;
-    }
+      },
+      next: i,
+    };
+  }
 
-    const taskRefMatch = trimmed.match(/^::task-ref\s+(\S+)\s+(\S+)(?:\s+(.*))?$/);
-    if (taskRefMatch) {
-      blocks.push({
-        id: crypto.randomUUID(),
+  const taskRefMatch = trimmed.match(/^::task-ref\s+(\S+)\s+(\S+)(?:\s+(.*))?$/);
+  if (taskRefMatch) {
+    return {
+      value: {
+        id: randomUUID(),
         type: "taskRef",
         props: {
           taskId: taskRefMatch[1],
@@ -765,52 +939,58 @@ export function textToBlocks(text: string): unknown[] {
           label: taskRefMatch[3]?.trim() ?? "",
         },
         children: [],
-      });
-      i++;
-      continue;
-    }
+      },
+      next: i + 1,
+    };
+  }
 
-    const diagramMatch = trimmed.match(/^::diagram(?:\s+(.+))?$/);
-    if (diagramMatch) {
-      blocks.push({
-        id: crypto.randomUUID(),
+  const diagramMatch = trimmed.match(/^::diagram(?:\s+(.+))?$/);
+  if (diagramMatch) {
+    return {
+      value: {
+        id: randomUUID(),
         type: "diagramEmbed",
         props: { path: diagramMatch[1]?.trim() ?? "" },
         children: [],
-      });
-      i++;
-      continue;
-    }
+      },
+      next: i + 1,
+    };
+  }
 
-    const sharedChecklistMatch = trimmed.match(/^::shared-checklist(?:\s+([^\s]+)(?:\s+(\[.*\]))?)?$/);
-    if (sharedChecklistMatch) {
-      blocks.push({
-        id: crypto.randomUUID(),
+  const sharedChecklistMatch = trimmed.match(/^::shared-checklist(?:\s+([^\s]+)(?:\s+(\[.*\]))?)?$/);
+  if (sharedChecklistMatch) {
+    return {
+      value: {
+        id: randomUUID(),
         type: "sharedChecklist",
         props: {
           masterListId: sharedChecklistMatch[1]?.trim() ?? "",
           entriesJson: sharedChecklistMatch[2]?.trim() ?? "[]",
         },
         children: [],
-      });
-      i++;
-      continue;
-    }
+      },
+      next: i + 1,
+    };
+  }
 
-    const toggleMatch = trimmed.match(/^::toggle(?:\s+(.+))?$/);
-    if (toggleMatch) {
-      const title = toggleMatch[1]?.trim() ?? "Details";
-      const childLines: string[] = [];
+  const toggleMatch = trimmed.match(TOGGLE_OPEN);
+  if (toggleMatch) {
+    const title = toggleMatch[1]?.trim() ?? "Details";
+    const childLines: string[] = [];
+    // Toggles nest, so the matching end is the one that brings the depth back to zero.
+    let depth = 1;
+    i++;
+    while (i < lines.length) {
+      const inner = lines[i].trim();
+      if (TOGGLE_OPEN.test(inner)) depth++;
+      else if (inner === "::end-toggle" && --depth === 0) break;
+      childLines.push(dedent(lines[i], base));
       i++;
-      while (i < lines.length && lines[i].trim() !== "::end-toggle") {
-        childLines.push(lines[i]);
-        i++;
-      }
-      if (i < lines.length && lines[i].trim() === "::end-toggle") {
-        i++;
-      }
-      blocks.push({
-        id: crypto.randomUUID(),
+    }
+    if (i < lines.length) i++;
+    return {
+      value: {
+        id: randomUUID(),
         type: "toggleListItem",
         props: {
           textColor: "default",
@@ -819,30 +999,33 @@ export function textToBlocks(text: string): unknown[] {
         },
         content: parseInline(title),
         children: childLines.length > 0 ? textToBlocks(childLines.join("\n")) : [],
-      });
-      continue;
-    }
+      },
+      next: i,
+    };
+  }
 
-    const collectionMatch = trimmed.match(/^::collection(?:\s+(.+))?$/);
-    if (collectionMatch) {
-      blocks.push({
-        id: crypto.randomUUID(),
+  const collectionMatch = trimmed.match(/^::collection(?:\s+(.+))?$/);
+  if (collectionMatch) {
+    return {
+      value: {
+        id: randomUUID(),
         type: "sharedChecklist",
         props: {
           masterListId: collectionMatch[1]?.trim() ?? "",
           entriesJson: "[]",
         },
         children: [],
-      });
-      i++;
-      continue;
-    }
+      },
+      next: i + 1,
+    };
+  }
 
-    const imageLine = parseImageMarkdownLine(trimmed);
-    if (imageLine) {
-      const notesPath = toNoteAssetMarkdownPath(imageLine.path);
-      blocks.push({
-        id: crypto.randomUUID(),
+  const imageLine = parseImageMarkdownLine(trimmed);
+  if (imageLine) {
+    const notesPath = toNoteAssetMarkdownPath(imageLine.path);
+    return {
+      value: {
+        id: randomUUID(),
         type: isVideoMediaPath(notesPath) ? "video" : "image",
         props: {
           textAlignment: "left",
@@ -853,77 +1036,88 @@ export function textToBlocks(text: string): unknown[] {
           showPreview: true,
         },
         children: [],
-      });
-      i++;
-      continue;
-    }
+      },
+      next: i + 1,
+    };
+  }
 
-    if (trimmed === "---" || trimmed === "***" || trimmed === "___") {
-      blocks.push({
-        id: crypto.randomUUID(),
+  if (trimmed === "---" || trimmed === "***" || trimmed === "___") {
+    return {
+      value: {
+        id: randomUUID(),
         type: "divider",
         props: { textColor: "default", backgroundColor: "default" },
         children: [],
-      });
+      },
+      next: i + 1,
+    };
+  }
+
+  if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
+    const tableRows: string[] = [];
+    while (
+      i < lines.length &&
+      indentOf(lines[i]) >= base &&
+      lines[i].trim().startsWith("|") &&
+      lines[i].trim().endsWith("|")
+    ) {
+      tableRows.push(lines[i].trim());
       i++;
-      continue;
     }
+    if (tableRows.length >= 2) {
+      return { value: parseTable(tableRows), next: i };
+    }
+    return { value: makeBlock("paragraph", trimmed), next: i };
+  }
 
-    if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
-      const tableRows: string[] = [];
-      while (
-        i < lines.length &&
-        lines[i].trim().startsWith("|") &&
-        lines[i].trim().endsWith("|")
-      ) {
-        tableRows.push(lines[i].trim());
-        i++;
-      }
-      if (tableRows.length >= 2) {
-        blocks.push(parseTable(tableRows));
-      } else {
-        blocks.push(makeBlock("paragraph", trimmed));
-        i++;
-      }
-      continue;
-    }
-
-    if (trimmed.startsWith("### ")) {
-      blocks.push(makeBlock("heading", trimmed.slice(4), { level: 3 }));
-    } else if (trimmed.startsWith("## ")) {
-      blocks.push(makeBlock("heading", trimmed.slice(3), { level: 2 }));
-    } else if (trimmed.startsWith("# ")) {
-      blocks.push(makeBlock("heading", trimmed.slice(2), { level: 1 }));
-    } else if (/^[-*] \[[ xX]?\](\s|$)/.test(trimmed)) {
-      // "- [ ]" with or without text (a trailing space is trimmed away) is a real checkbox.
-      const match = /^[-*] \[([ xX]?)\]\s?(.*)$/.exec(trimmed)!;
-      blocks.push(makeBlock("checkListItem", match[2], { checked: match[1].toLowerCase() === "x" }));
-    } else if (trimmed === "-" || trimmed === "*") {
-      // An empty list line ("- " trimmed) starts an empty bullet, not a literal dash.
-      blocks.push(makeBlock("bulletListItem", ""));
-    } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-      blocks.push(makeBlock("bulletListItem", trimmed.slice(2)));
-    } else if (/^\d+\.\s/.test(trimmed)) {
-      blocks.push(makeBlock("numberedListItem", trimmed.replace(/^\d+\.\s/, "")));
-    } else {
-      blocks.push(makeBlock("paragraph", trimmed));
-    }
+  // Everything below is a single line of inline text, which a trailing
+  // backslash continues onto the next line as a hard break.
+  let text = trimmed;
+  while (endsWithHardBreak(text) && i + 1 < lines.length) {
     i++;
+    text = text.slice(0, -1) + "\n" + lines[i].trim();
   }
+  const next = i + 1;
 
-  if (blocks.length === 0) {
-    blocks.push(makeBlock("paragraph", ""));
+  const heading = /^(#{1,6})(?: ([\s\S]*))?$/.exec(text);
+  if (heading) {
+    return { value: makeBlock("heading", heading[2] ?? "", { level: heading[1].length }), next };
   }
-  return blocks;
+  const checkbox = /^[-*] \[([ xX]?)\](?:\s([\s\S]*))?$/.exec(text);
+  if (checkbox) {
+    // "- [ ]" with or without text (a trailing space is trimmed away) is a real checkbox.
+    return {
+      value: makeBlock("checkListItem", checkbox[2] ?? "", { checked: checkbox[1].toLowerCase() === "x" }),
+      next,
+    };
+  }
+  if (text === "-" || text === "*") {
+    // An empty list line ("- " trimmed) starts an empty bullet, not a literal dash.
+    return { value: makeBlock("bulletListItem", ""), next };
+  }
+  if (text.startsWith("- ") || text.startsWith("* ")) {
+    return { value: makeBlock("bulletListItem", text.slice(2)), next };
+  }
+  if (/^\d+\.\s/.test(text)) {
+    return { value: makeBlock("numberedListItem", text.replace(/^\d+\.\s/, "")), next };
+  }
+  if (text === ">" || text.startsWith("> ")) {
+    return { value: makeBlock("quote", text.slice(2)), next };
+  }
+  // One leading backslash marks text that only looks like the start of another block.
+  if (text.startsWith("\\") && looksLikeBlockStart(text.replace(/^\\+/, ""))) {
+    text = text.slice(1);
+  }
+  return { value: makeBlock("paragraph", text), next };
 }
 
 function makeBlock(
   type: string,
   text: string,
   extra?: Record<string, unknown>,
-): unknown {
+): Record<string, unknown> {
   return {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     type,
     props: {
       textColor: "default",

@@ -31,7 +31,7 @@ output, focused search, recovery to exact source. Two rules beat every detail:
 | Read a file you will edit | `ctx_read(path, mode="anchored")` → edit with `ctx_patch`, or the host's native edit tool |
 | Read a file only for context | `ctx_read(path, mode="signatures"|"map")`; a range: `mode="lines:N-M"` |
 | Re-check a file after editing | `ctx_read(path, mode="diff")` |
-| Run a command (build, test, git, …) | `ctx_shell(command)` — output is compressed |
+| Run a command (build, test, git, …) | `ctx_shell(command)` — output is usually compressed; see large output below |
 | List files / directory shape | `ctx_glob(pattern)` / `ctx_tree(path, depth)` |
 | Remember across sessions | `ctx_session(action="finding"|"decision"|"task", value=…)`; durable project facts: `ctx_knowledge(action="remember", …)` |
 
@@ -44,8 +44,10 @@ If the host lists lean-ctx tools by name only, load what the task needs in
 **one** call, e.g. `select:mcp__lean-ctx__ctx_compose,mcp__lean-ctx__ctx_search,mcp__lean-ctx__ctx_read`.
 Do not fall back to `ctx_shell` for everything because it happens to be loaded.
 A tool named here that your tool list lacks (the default profile shows a
-small core) is still callable: `ctx_call(name="ctx_knowledge", arguments={…})`.
-`ctx_call(name="ctx_discover_tools", arguments={"query": "…"})` lists all of them.
+small core) may be available through `ctx_call(name="ctx_knowledge", arguments={…})`.
+When `ctx_call` is available, `ctx_call(name="ctx_discover_tools", arguments={"query": "…"})` lists the rest.
+If neither the tool nor `ctx_call` is exposed, use the CLI equivalent below;
+use the host's native edit tool when `ctx_patch` is unavailable.
 
 ## Long-running commands
 
@@ -55,11 +57,17 @@ small core) is still callable: `ctx_call(name="ctx_knowledge", arguments={…})`
 - `ctx_shell(run_in_background=true)` jobs do not notify by themselves. Check
   a job at most once when you actually need its result; never `sleep` in a loop.
 
-## Truncated output
+## Large or truncated output
 
-Compressed or archived output ends with a recovery handle. Fetch only the
-slice you need: `ctx_expand(id, search=… | head=N | json_path=…)`, or
-`ctx_read(path, raw=true)` for exact bytes. Do not re-run the command.
+- Compression is not guaranteed for wrapper commands such as `npm run ci`.
+  For a predictably noisy wrapper, redirect both streams to a private,
+  task-scoped temporary log, preserve the command's exit status, and print only
+  the status and log location. Inspect the summary or failures with `ctx_read`
+  or `ctx_search` without rerunning the command; handle sensitive logs safely.
+  Keep the log when a handoff needs it; do not silently discard failure diagnostics.
+- Compressed or archived output ends with a recovery handle. Fetch only the
+  slice you need: `ctx_expand(id, search=… | head=N | json_path=…)`, or
+  `ctx_read(path, raw=true)` for exact bytes. Do not re-run the command.
 
 ## Without MCP (CLI)
 

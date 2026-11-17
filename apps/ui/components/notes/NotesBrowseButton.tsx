@@ -2,6 +2,7 @@
 
 import { FolderOpen } from "lucide-react";
 import { useShortcutLabel } from "@/lib/hooks/use-modifier-key";
+import { preloadNotesPanel } from "@/lib/panels/preload-side-panels";
 import { HoverTip } from "@/components/ui/HoverTip";
 
 export function NotesBrowseButton() {
@@ -11,6 +12,8 @@ export function NotesBrowseButton() {
       <button
         type="button"
         className="hub-icon-btn"
+        onPointerEnter={preloadNotesPanel}
+        onFocus={preloadNotesPanel}
         onClick={() => window.dispatchEvent(new Event("devhub:notes-toggle"))}
         aria-label="Open notes side panel"
       >

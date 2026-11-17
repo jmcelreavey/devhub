@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "@/lib/navigation";
+import { openAgentHrefInPanel } from "@/lib/agent-handoff";
+import { openNoteHrefInPanel, wantsFullPage } from "@/lib/notes/open-in-panel";
 import type { ReactNode } from "react";
 import { parseMarkdownLinks, stripTagTokens } from "../../../../packages/shared/ui-lib/tasks/task-text";
 
@@ -26,7 +28,11 @@ function renderTaskTextNodes(text: string, onTextClick?: () => void): ReactNode 
         <Link
           key={i}
           href={part.url}
-          onClick={(e) => e.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (wantsFullPage(event)) return;
+            if (openAgentHrefInPanel(part.url!) || openNoteHrefInPanel(part.url!)) event.preventDefault();
+          }}
           className="text-accent underline underline-offset-2"
         >
           {part.text}

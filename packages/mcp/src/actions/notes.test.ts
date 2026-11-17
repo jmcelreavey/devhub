@@ -25,7 +25,7 @@ it("reads and deletes notes in both transports without bypassing stale-delete ch
   registerNotesTools(server, ctx);
   const legacy = new McpServer({ name: "legacy", version: "1" });
   legacy.registerTool("notes_read", {
-    description: "Read a note by its relative path (with or without .json). Returns the content as readable markdown text. Day journals: daily/YYYY-MM-DD. General scratch: root filenames like index.",
+    description: "Read a note by its relative path (with or without .md; legacy .json paths also work). Returns the content as readable markdown text. Day journals: daily/YYYY-MM-DD. General scratch: root filenames like index.",
     inputSchema: legacyZod.object({ path: legacyZod.string().describe("Relative path (e.g. daily/2026-05-11, learnings/tools, my-scratch-note)") }).meta({ additionalProperties: false }),
   }, async () => ({ content: [] }));
   legacy.registerTool("notes_delete", {
@@ -38,7 +38,7 @@ it("reads and deletes notes in both transports without bypassing stale-delete ch
   }, async () => ({ content: [] }));
   legacy.registerTool("notes_append", {
     description: "Append content to an existing note. Adds new blocks at the end.",
-    inputSchema: legacyZod.object({ path: legacyZod.string().describe("Relative path to the note"), content: legacyZod.string().describe("Markdown content to append") }).meta({ additionalProperties: false }),
+    inputSchema: legacyZod.object({ path: legacyZod.string().describe("Relative path to the note"), content: legacyZod.string().describe("Markdown content to append"), expectedRevision: legacyZod.string().nullable().optional().describe("Revision from notes_read; the append fails with a conflict if the note changed since. null means the note must not exist yet. Omit to append to whatever is there.") }).meta({ additionalProperties: false }),
   }, async () => ({ content: [] }));
   legacy.registerTool("notes_write_asset", {
     description: "Write a binary image asset under the notes tree (e.g. garden/my-project/assets/photo-1.jpg). Use before notes_write when embedding photos via ![caption](path) markdown.",
@@ -55,7 +55,10 @@ it("reads and deletes notes in both transports without bypassing stale-delete ch
     const tools = (await client.listTools()).tools;
     const legacyTools = (await legacyClient.listTools()).tools;
     for (const name of ["notes_read", "notes_append"]) {
-      expect(tools.find((tool) => tool.name === name)).toEqual(legacyTools.find((tool) => tool.name === name));
+      const current = tools.find((tool) => tool.name === name)!;
+      const previous = legacyTools.find((tool) => tool.name === name)!;
+      expect({ ...current, inputSchema: undefined }).toEqual({ ...previous, inputSchema: undefined });
+      expect(current.inputSchema).toMatchObject(previous.inputSchema);
     }
     expect((await routes.GET(new Request("http://fixture/api/notes/example"), params)).status).toBe(200);
     expect(await client.callTool({ name: "notes_read", arguments: { path: "example" } })).toMatchObject({ content: [{ text: expect.stringContaining("hello") }] });
@@ -68,7 +71,7 @@ it("reads and deletes notes in both transports without bypassing stale-delete ch
     const newParams = { params: Promise.resolve({ path: ["new"] }) };
     const note = await (await routes.GET(new Request("http://fixture/api/notes/new"), newParams)).json();
     expect(note.content).toHaveLength(2);
-    const staleRevision = (await ctx.noteContent.read("new.json"))!.revision;
+    const staleRevision = (await ctx.noteContent.read("new.md"))!.revision;
     const replacement = [{ type: "paragraph", content: [{ type: "text", text: "HTTP", styles: {} }] }];
     expect((await routes.PUT(new Request("http://fixture/api/notes/new", { method: "PUT", body: JSON.stringify({ content: replacement, expectedModified: note.modified }) }), newParams)).status).toBe(200);
     expect(await client.callTool({ name: "notes_write", arguments: { path: "new", content: "stale", expectedRevision: staleRevision } })).toMatchObject({ isError: true });

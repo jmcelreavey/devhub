@@ -1,5 +1,5 @@
 import { cardAttention, type CardAttention } from "./attention.ts";
-import { formatQaSkipped, taskAttentionSuppressed, type BoardCard } from "./notes-board-shared.ts";
+import { formatQaSkipped, isNoCodeAuto, taskAttentionSuppressed, type BoardCard } from "./notes-board-shared.ts";
 import { autoProgress } from "./auto-phase.ts";
 import { storyboardHrefForTask } from "./orchestration.ts";
 import { taskEvidenceHref } from "./task-detail.ts";
@@ -103,10 +103,15 @@ export function resolveNextAction(card: BoardCard, workflow: TaskWorkflow | unde
       : proposal.kind === "draft-pr" ? "Draft PR approval needed" : "Proposal approval needed";
     return result(status, { kind: "review-proposal", label: "Review proposal", href: taskEvidenceHref(card.taskId) }, true);
   }
-  if (card.prState === "merged" || workflow?.status === "complete") {
+  // A later PR can outlive a completed investigation workflow and its note status.
+  const awaitingPr = !!card.prUrl && card.prState !== "merged" && card.prState !== "closed";
+  if (card.prState === "merged" || workflow?.status === "complete" && !awaitingPr) {
     return result(card.prState === "merged" ? "PR merged · task still open" : "Work finished · task still open", { kind: "finish", label: "Finish" }, true);
   }
-  if (card.status === "ready-for-review" && card.prState !== "closed") {
+  if ((awaitingPr || card.status === "ready-for-review") && card.prState !== "closed") {
+    if (isNoCodeAuto(card.auto?.qaSkipped) && !card.prUrl) {
+      return result(formatQaSkipped(card.auto!.qaSkipped!), { kind: "start-auto", label: "Start on auto" });
+    }
     return result(reviewStatus(card, workflow), { kind: "review", label: "Review", href: card.prUrl ?? taskEvidenceHref(card.taskId), ...(card.prUrl ? { external: true } : {}) }, true);
   }
   if (card.auto?.status === "paused-manual") return result(workStatus(card, now), { kind: "done", label: "Done" });

@@ -73,29 +73,11 @@ function PrStatusIcon({ row, bind }: { row: GithubPrRow; bind: PrStatusPillBind 
   return null;
 }
 
-export function PrRow({
-  row,
-  kind,
-  density = "compact",
-  canSkip = true,
-}: {
-  row: GithubPrRow;
-  kind: PrRowKind;
-  density?: "compact" | "comfortable";
-  canSkip?: boolean;
-}) {
+/** The PR row's right-click / long-press / ⋮ menu, shared by every list that shows a PR. */
+export function usePrRowMenu(row: GithubPrRow, kind: PrRowKind, canSkip = true) {
   const toast = useToast();
   const router = useRouter();
   const menu = useContextMenu<GithubPrRow>();
-  const statusMenu = usePrStatusMenu({
-    url: row.url,
-    repo: row.repo,
-    number: row.number,
-    checks: row.checks ?? null,
-    checkCounts: row.checkCounts ?? null,
-  });
-  const compact = density === "compact";
-  const avatarSize = compact ? 14 : 16;
   const target = menu.target ?? row;
   const { group: tagsGroup, modal: tagsModal } = useTagMenuGroup({
     kind: "pr",
@@ -113,7 +95,44 @@ export function PrRow({
     openNote: () => openPrRowNote(row, (href) => router.push(href), toast),
     tagsGroup,
   });
+  const menuNode = (
+    <>
+      <ContextMenu
+        open={menu.target !== null}
+        position={menu.position}
+        groups={groups}
+        onClose={menu.close}
+        label={`${row.repo}#${row.number} actions`}
+      />
+      {tagsModal}
+    </>
+  );
+  return { menu, menuNode };
+}
 
+export function PrRow({
+  row,
+  kind,
+  density = "compact",
+  canSkip = true,
+  notOwned = false,
+}: {
+  row: GithubPrRow;
+  kind: PrRowKind;
+  density?: "compact" | "comfortable";
+  canSkip?: boolean;
+  notOwned?: boolean;
+}) {
+  const { menu, menuNode } = usePrRowMenu(row, kind, canSkip);
+  const statusMenu = usePrStatusMenu({
+    url: row.url,
+    repo: row.repo,
+    number: row.number,
+    checks: row.checks ?? null,
+    checkCounts: row.checkCounts ?? null,
+  });
+  const compact = density === "compact";
+  const avatarSize = compact ? 14 : 16;
   return (
     <div className="min-w-0">
       <div
@@ -154,6 +173,16 @@ export function PrRow({
                 />
               </>
             ) : null}
+            {notOwned ? (
+              <>
+                <span className="text-text-subtle" aria-hidden>
+                  ·
+                </span>
+                <span className="badge badge-muted" style={{ fontSize: "10px" }} title="This PR is not in your owned repositories">
+                  Not owned
+                </span>
+              </>
+            ) : null}
           </div>
         </div>
         <div className="pr-row-actions" data-pr-actions>
@@ -171,15 +200,8 @@ export function PrRow({
           />
         </div>
       </div>
-      <ContextMenu
-        open={menu.target !== null}
-        position={menu.position}
-        groups={groups}
-        onClose={menu.close}
-        label={`${row.repo}#${row.number} actions`}
-      />
+      {menuNode}
       {statusMenu.menuNode}
-      {tagsModal}
     </div>
   );
 }

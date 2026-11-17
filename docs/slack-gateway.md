@@ -1,6 +1,13 @@
 ---
 title: Team Slack gateway
 description: One shared Slack connection, with each member's tools and credentials staying on their laptop.
+section: integrations
+order: 7
+icon: Plug
+tags: [slack, plugins]
+related:
+  - guides/integrations
+  - architecture/plugins
 ---
 
 # Team Slack gateway

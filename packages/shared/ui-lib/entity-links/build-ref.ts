@@ -52,7 +52,7 @@ export function buildEntityRefFromInput(kind: EntityKind, rawInput: string): Ent
   }
 
   if (kind === "note") {
-    const path = raw.replace(/^\/notes\//, "").replace(/\.json$/, "");
+    const path = raw.replace(/^\/notes\//, "").replace(/\.(?:json|md)$/, "");
     if (!isSafeNotePath(path)) {
       throw new Error("Use a vault path like task-notes/2026-07-28-example.");
     }
@@ -65,7 +65,7 @@ export function buildEntityRefFromInput(kind: EntityKind, rawInput: string): Ent
   }
 
   if (kind === "diagram") {
-    let path = raw.replace(/^\/+/, "").replace(/\.json$/i, "");
+    let path = raw.replace(/^\/+/, "").replace(/\.(?:json|md)$/i, "");
     if (path.startsWith("notes/diagrams/")) path = path.slice("notes/".length);
     path = toDiagramStoragePath(path);
     if (!isDiagramStoragePath(path) || !isSafeNotePath(path)) {
@@ -101,7 +101,7 @@ export function buildEntityRefFromInput(kind: EntityKind, rawInput: string): Ent
   }
 
   if (kind === "task") {
-    return { kind: "task", id: raw, label: raw, href: "/work?tab=tasks" };
+    return { kind: "task", id: raw, label: raw, href: raw ? `/work?task=${encodeURIComponent(raw)}` : "/work" };
   }
 
   // meeting / anything added to EntityKind later: keep the kind honest rather

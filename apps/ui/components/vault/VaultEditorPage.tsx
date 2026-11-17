@@ -1,5 +1,6 @@
 "use client";
 
+import { openGitPanel } from "@/lib/panels/open-git";
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { mutate } from "swr";
 import Link from "@/lib/navigation";
@@ -7,6 +8,7 @@ import { useRouter } from "@/lib/navigation";
 import { BlockNoteEditor } from "@/components/BlockNoteEditor";
 import {
   BookOpen,
+  FileDiff,
   Check,
   ChevronRight,
   ClipboardCopy,
@@ -663,6 +665,23 @@ export function VaultEditorPage({
     return prs;
   }, [blocks]);
 
+  /**
+   * What a PR review note reviewed: a linked pull request, or (for a review
+   * of local work) the `repo@branch` line under the title. Either is enough to
+   * open the diff being discussed.
+   */
+  const reviewChanges = useMemo(() => {
+    if (!isNotes || !filePath.startsWith("pr-reviews/") || !blocks?.length) return null;
+    const pr = linkedPrs[0];
+    if (pr) {
+      const repo = linkedRepos[0] ?? pr.repo.slice(pr.repo.lastIndexOf("/") + 1);
+      return { repo, pr: pr.number, branch: null, label: `pull request #${pr.number}` };
+    }
+    if (linkedRepos.length === 0) return null;
+    const branch = /^[\w.-]+@([\w./-]+)\s*$/m.exec(blocksToText(blocks))?.[1] ?? null;
+    return { repo: linkedRepos[0]!, pr: undefined, branch, label: branch };
+  }, [isNotes, filePath, blocks, linkedRepos, linkedPrs]);
+
   useEffect(() => {
     if (!isNotes || isNew || linkedRepos.length === 0) return;
     let cancelled = false;
@@ -840,6 +859,34 @@ export function VaultEditorPage({
           ) : null}
           {!isNew && (
             <>
+              {reviewChanges ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost text-xs flex items-center gap-1 shrink-0"
+                  title={
+                    reviewChanges.label
+                      ? `Open ${reviewChanges.repo} in Git with the changes in ${reviewChanges.label}`
+                      : `Open ${reviewChanges.repo} in Git`
+                  }
+                  onClick={() =>
+                    openGitPanel({
+                      repo: reviewChanges.repo,
+                      ...(reviewChanges.pr || reviewChanges.branch
+                        ? {
+                            compare: {
+                              pr: reviewChanges.pr,
+                              head: reviewChanges.branch ?? undefined,
+                              title: `Changes in ${reviewChanges.label}`,
+                            },
+                          }
+                        : { tab: "changes" as const }),
+                    })
+                  }
+                >
+                  <FileDiff size={14} aria-hidden />
+                  See changes
+                </button>
+              ) : null}
               <ShareControls vaultId={vaultId} path={filePath} />
               {isNotes && blocks ? (
                 <>
