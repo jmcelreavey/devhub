@@ -53,7 +53,9 @@ Today, history, weekly review, and recall all read the same items and project th
 
 The active profile is the directory this machine writes. Other profiles are an overlay of their **open** items, including a task that has been open since before the new model. The overlay is not "the newest day file".
 
-`DEVHUB_PROFILE` selects the directory and overrides `~/.config/devhub/profile.json`. See [Task profiles](../guides/task-profiles.md).
+`DEVHUB_PROFILE` selects the directory and overrides `~/.config/devhub/profile.json`. HTTP and MCP can also pass `profile` on one request to read or write a non-active folder (`tasks/<id>/` and `notes/<id>/`) without changing that machine setting. See [Task profiles](../guides/task-profiles.md).
+
+Completing a task queues `gh pr ready` for that task's own open draft PRs (its PR links plus implementation-run `prUrl`s), authored by the signed-in `gh` user. Failures are logged on the task note; the HTTP response does not wait on GitHub. `POST /api/tasks/ready-prs` is the same path. A Jira transition to a Code Review–style status through DevHub does the same for every task linked to that ticket.
 
 ## Migration
 

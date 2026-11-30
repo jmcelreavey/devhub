@@ -20,7 +20,7 @@ The `devhub` MCP server gives AI tools access to DevHub content and workflows. I
 | Tool backing | Needs the dashboard | Examples |
 | --- | --- | --- |
 | Local storage | No | Notes, docs, tasks, diagrams and MCP history |
-| Dashboard HTTP | Yes | Repos and Git, PRs, databases, calendar, agent runs and scheduled jobs |
+| Dashboard HTTP | Yes | Repos and Git, PRs, databases, calendar, agent runs, scheduled jobs, and the open window (`ui_context_get`, `ui_screenshot`) |
 
 Both paths use the same content and domain code as the dashboard. Plugin toolsets can add their own capabilities and access rules.
 
@@ -68,6 +68,8 @@ Tools can write files, run local commands or affect external systems. Where a to
 Long-running tools return a run ID; use the matching status or wait tool. After a timeout or uncertain external write, inspect the outcome before retrying.
 
 Coding runs use [Paseo](../guides/paseo-agents.md). `sessions_recap` reads OpenCode sessions only; use the current conversation's own history for other harnesses. [Task checks and reviews](../guides/task-checks-and-reviews.md) retain evidence separately from publication decisions.
+
+The open DevHub window publishes a short digest to `POST /api/desktop/ui-context` (same-origin UI client only — MCP cannot publish it). `ui_context_get` reads that snapshot (`detail=default|full`; stale after about three minutes). `ui_screenshot` asks the active window over SSE and returns JPEG or PNG (at most 1280 px wide, 300 KB, ~12 s). **409** means no window answered. Screenshots are on demand, not background capture.
 
 ## Plugin tools
 

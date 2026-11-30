@@ -88,6 +88,8 @@ When you complete or abandon a task that includes a Jira key, DevHub can prompt 
 
 The prompt is optional — you can dismiss it without changing Jira. Picking a status from a chip, row menu or link moves the ticket at once and shows a toast with **Undo**. Agents can use the MCP tools `jira_ticket_transition` (moves the ticket with `confirm: true`) and `jira_ticket_assign` (assigns it, to you by default) (see [MCP Server](../architecture/mcp-server.md)).
 
+A successful move to a Code Review–style status (`Code Review`, `In Review`, `Ready for Review`, `Peer Review`) also queues `gh pr ready` for each linked task's own open draft PRs. See [Plan loop — Follow the PR](../guides/plan-loop.md#5-follow-the-pr).
+
 ## Ticket list and search
 
 Assigned tickets appear on **Work → Jira** (`/work`). It reads `GET /api/jira/tickets` and sort by `updatedAt` descending.

@@ -38,7 +38,11 @@ Until step 1, tasks live in `tasks/items/`.
 
 | Per-profile (active only) | Shared |
 | --- | --- |
-| Task items, history/weekly, MCP `tasks_*`, recall's task index | Notes, collections, docs, diagrams, agent runs |
+| Task items, history/weekly, MCP `tasks_*`, recall's task index | Collections, docs, diagrams, agent runs |
+
+The dashboard notes vault stays the default `NOTES_DIR` (`notes/`) while you work in the UI. HTTP and MCP can target another profile **for one request** without changing this machine's active profile: pass `profile` as a query parameter or JSON body (both must match if both are set). That scopes **`tasks/<id>/`** and **`notes/<id>/`** for the request. Omitting `profile` uses the active tasks directory and the default notes root. An unknown profile returns `404 profile_not_found`.
+
+So an agent that creates a home task with `profile: "home"` writes `tasks/home/items/` and a linked note under `notes/home/`, even while this Mac's active profile is `work`.
 
 Overlay shows every open item in each other profile, including one that has been open for a long time.
 

@@ -78,7 +78,7 @@ The PR views are meant to answer:
 - What do I have open?
 - What recently merged work should appear in standup?
 
-`/prs` and the Today GitHub PR panel both read `GET /api/github/prs`. The route uses
+`/prs` and **Work → Reviews** both read `GET /api/github/prs`. The route uses
 the local GitHub CLI session, filters archived repositories out of authored/review
 queues, and keeps a short in-memory cache so the dashboard does not hammer `gh`
 on every render. Each active bucket (authored, review-requested) keeps up to **100**
@@ -92,6 +92,26 @@ DevHub uses one GraphQL lookup (`reviewDecision` **or** `latestOpinionatedReview
 with `writersOnly`) in parallel with the list searches. A later "changes requested"
 cancels an earlier approval. A failed lookup returns an empty set — the list still
 renders, just without ticks.
+
+### Linked PRs
+
+`GET /api/github/prs` also returns **`linked`**: open, unapproved PRs attached to this
+DevHub even when you do not author or own them. Attachment sources are auto-review
+records, review notes, agent-run `prUrl`s, task PR links and storyboard terminal PRs.
+
+Rows are hydrated only from live GitHub lists. A historical note or task link never
+invents an assumed-open PR, so a stale link cannot refill Work Reviews. Authored PRs
+are excluded from `linked`. **Work → Reviews** includes those remaining open,
+unapproved rows so an auto-reviewed or task-linked PR stays actionable.
+
+**`taskLinked`** fills review-state pills for attached refs missing from those lists
+(one batched GraphQL lookup, at most 50, skipped while GitHub is rate-limiting).
+Approved, merged or closed attached PRs can still feed board and task pills via
+carried hidden rows; they do not re-enter the default open review queue.
+
+Completing a task (or moving its Jira ticket to a Code Review–style status through
+DevHub) queues `gh pr ready` for **that task's own** open draft PRs. See
+[Plan loop — Follow the PR](../guides/plan-loop.md#5-follow-the-pr).
 
 ### Search and pin
 
@@ -128,9 +148,7 @@ evidence stay off the list (returned as `kept`). Removing a row deletes **the
 folder only** — the branch and commits stay. A dirty tree returns `409` with
 `code: "worktree_dirty"`; the UI asks before force-remove.
 
-Today shows a one-line count (`WorktreeCleanupNudge`) that links here. It is not
-dismissible; it disappears when the folders are gone. Per-repo add/remove/lock
-still lives on the Git workspace **Worktrees** tab.
+Per-repo add/remove/lock still lives on the Git workspace **Worktrees** tab.
 
 The older cross-repo panel uses `GET`/`POST /api/repos/worktree-cleanup`.
 
@@ -241,6 +259,8 @@ GitHub activity can contribute to standup markdown, especially merged PRs and re
 | PRs do not load                       | `gh auth status` succeeds.                                                                                                                                               |
 | Repo is missing                       | It has a GitHub remote and is discoverable from DevHub's repo search scope.                                                                                              |
 | Archived repo PRs are missing         | Expected: authored and review-requested rows from archived repos are hidden.                                                                                             |
+| An auto-reviewed PR I don't own is missing from Review requested | Expected: it is not a review-requested row. Open **Work → Reviews** — `linked` PRs stay there while they are open and unapproved. A closed or approved link does not invent an open row. |
+| Completing a task left its PR as a draft | `gh pr ready` only runs for that task's own open drafts authored by the signed-in `gh` user. Check the task note log, or run `POST /api/tasks/ready-prs`. |
 | **Review with agent** shows a setup hint | Connect Paseo and choose a ready provider under **Agents → Connection**. See [Agents (Paseo)](../guides/paseo-agents.md). |
 | Approved tick missing on a reviewed PR | Expected when the repo does not *require* reviews **and** the GraphQL approval lookup failed. The Search API `review:approved` qualifier is not used — it misses those PRs. |
 | **Open in Cursor** fails               | The PR's repo is cloned under the Repos scan directory and `cursor` is on `PATH`.                                                                                          |

@@ -110,7 +110,11 @@ Merge conflicts block sync. Resolve them through Status or Repo Git, preserving 
 
 ### Assets and sharing
 
-Vault-relative assets can live beside notes. Pasted images are stored by content hash under the machine's `note-media` state directory and referenced by `/api/notes-media/` URLs; a Git backup of Markdown alone doesn't include those bytes.
+Vault-relative assets can live beside notes. Pasted images are stored by content hash under the machine's `note-media` state directory (`~/.local/state/devhub/note-media`, or `DEVHUB_NOTE_MEDIA_DIR`) and referenced by `/api/notes-media/` URLs; a Git backup of Markdown alone doesn't include those bytes. The upload cap is 8 MB; PNG, JPEG, GIF and WebP are sniffed from the bytes.
+
+**Search → Screenshots** (`GET /api/notes-media/search`) finds those images by visible text, filename, caption or the note they belong to. Indexing (`POST /api/notes-media/search`) runs on-device: macOS uses Swift Vision OCR; other platforms report the images as unavailable rather than sending them anywhere. Recognised text stays in `.ocr-v1/` beside the media store. **Index image text** retries failed files.
+
+HTTP and MCP that pass `profile` write notes under `notes/<profile>/` for that request only. See [Task profiles](../guides/task-profiles.md).
 
 [Sharing](../guides/sharing.md) exports portable content and has its own media and privacy limits. Check the exported result before distributing it.
 

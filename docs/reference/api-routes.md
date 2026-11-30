@@ -58,6 +58,10 @@ Editor pairing has a narrow exception: `POST /api/editor/incoming` can authentic
 | `/api/editor/*` | [Editor and selection chat](../guides/editor.md) |
 | `/api/plugins/runtime/*` | [Plugin system](../architecture/plugins.md) and [Plugin actions](../guides/plugin-actions.md) |
 | `/api/setup/*`, `/api/status/*`, `/api/scripts/*` | [Setup](../getting-started/setup.md) and [Scripts](scripts.md) |
+| `/api/status/mobile` | [Setup — Local access](../getting-started/setup.md#local-access) (phone listener; manage from this computer only) |
+| `/api/desktop/ui-context`, `/api/desktop/screenshot` | [MCP server](../architecture/mcp-server.md) (`ui_context_get`, `ui_screenshot`) |
+| `/api/notes-media/*` | [Notes and vaults — Assets](../architecture/notes-system.md#assets-and-sharing) |
+| `/api/tasks/webpage`, `/api/tasks/ready-prs` | [Task agent handoff](../guides/task-agent-handoff.md#webpage-output) and [Plan loop](../guides/plan-loop.md#5-follow-the-pr) |
 
 For agent access, prefer the matching MCP tool where one exists. Run `npm run mcp:inventory` for the current surface.
 

@@ -28,6 +28,10 @@ On **Docs**, browse by area or use **Find a doc by title, topic or tag**. That f
 
 Use **Search** or **⌘P** when you don't know which part of Library holds something. Articles have a contents list and links to related pages and pages that reference them.
 
+### Screenshots
+
+**Search → Screenshots** finds pasted note images by text visible in them, plus filename, caption and note title. Indexing stays on this computer (macOS Vision OCR). See [Notes and vaults — Assets](../architecture/notes-system.md#assets-and-sharing).
+
 ## Edit or create a doc
 
 Choose **Edit** on an article to open the editor. Wait for the save to finish before closing it. Docs are Markdown files, so you can also edit them in your usual editor.

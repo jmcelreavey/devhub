@@ -88,6 +88,8 @@ A completed standalone implementation that changes no source files, such as a co
 
 The dashboard checks the explicitly linked PR of each task's latest finished run every 10 minutes (`DEVHUB_TASK_PR_WATCH_INTERVAL_MS`). The agent records `prUrl` through `tasks_agent_runs` when it creates or works on that task's PR. A checkout branch or a PR mentioned as research context does not establish that link. Research and note-only runs keep their normal run status.
 
+Completing the task (or moving its Jira ticket to a Code Review–style status — `Code Review`, `In Review`, `Ready for Review`, `Peer Review` — through DevHub) queues `gh pr ready` for **that task's own** open draft PRs: the task's PR links, then `prUrl`s from its implementation runs. Only drafts authored by the signed-in GitHub user are touched; ready, merged, closed and other people's drafts are skipped. Outcomes are appended to the task note log. The dashboard response does not wait on GitHub; `POST /api/tasks/ready-prs` is the same path if you need to retry.
+
 | What it sees | Task row | Menu |
 | --- | --- | --- |
 | Failing checks | **CI failing** (red) | **Fix PR with Agent…**, **Dismiss PR alert** |
