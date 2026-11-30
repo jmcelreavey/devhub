@@ -53,9 +53,20 @@ Most core settings are created automatically during install.
 
 ## Local access
 
-The packaged app and checkout dashboard bind to `127.0.0.1` by default. To use agents from another device, use **Agents → Connection → Pair a phone** through Paseo's encrypted relay. The dashboard has no user login; do not expose it to the public internet.
+The packaged app and checkout dashboard bind to `127.0.0.1` by default. The dashboard has no user login; do not expose it to the public internet.
 
-If plugin management remains blocked after retiring LAN mode, stop old DevHub processes, remove `DEVHUB_LAN_PROXY_HOST` from the local environment file, and restart DevHub. The legacy guard stays in place while an old proxy might still be running.
+**Settings → Status → Phone access** opens the dashboard on a phone. That is separate from Paseo's **Agents → Connection → Pair a phone** relay (which only controls coding chats).
+
+| Mode | What it does |
+| --- | --- |
+| **Enable on home Wi-Fi** | Binds DevHub to a usable LAN IPv4 on ports **1344** (app) and **1345** (Paseo proxy). Prefers `en0`. Refuses loopback, `0.0.0.0`, link-local and Tailscale/CGNAT (`100.64/10`). It never publishes Tailscale Serve. Pairing is **off** unless you tick **Require pairing on home Wi-Fi** — anyone on that network can open DevHub. The address can change if the Mac gets a new Wi-Fi IP. |
+| **Enable via Tailscale** | Opt-in HTTPS on `*.ts.net:8443` (Paseo proxy `:9443`) through Tailscale Serve. Always requires a pairing code. Funnel is refused. The address stays stable; Tailscale must be running on the Mac and the phone. |
+
+The Mac must be awake with DevHub running. Manage pairing from this computer (`GET`/`POST /api/status/mobile`); a phone cannot enable, disable or revoke access. MCP workers cannot manage it either. Config lives in `~/.local/state/devhub/phone-access.json`. Set `DEVHUB_PHONE_AUTOSTART=0` to skip resuming the listener on startup.
+
+On iPhone, open the address in Safari, then Share → Add to Home Screen. On Android, use Install app or Add to Home screen.
+
+If plugin management remains blocked after an old LAN *proxy* (not Phone access), stop leftover DevHub processes, remove `DEVHUB_LAN_PROXY_HOST` from the local environment file, and restart. That retired proxy is unrelated to home Wi-Fi phone access.
 
 Mutating API routes accept a desktop session token, a strict same-origin `Origin` header or, when `DEVHUB_API_SECRET` is set, a matching `X-DevHub-Secret`. Put the same secret in MCP env for scripted access to dashboard-backed tools. Setting it doesn't disable same-origin access or add a user login. See [Environment Variables](../reference/environment-variables.md#core-variables).
 

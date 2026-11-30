@@ -87,13 +87,17 @@ Edit `notes/radar/personal-radar.md` using `## Adopt`, `## Trial`, `## Assess` a
 
 ## Notifications
 
-The top-bar bell groups PR, CI, agent and enabled integration/plugin notifications. Source toggles control both the badge and list. Unavailable sources report degraded status.
+Notifications live only in the **top-bar bell** (desktop and phone chrome). There is no inbox page: `/notifications` and `/briefing` redirect to `/work`. The old urgent alert bar is gone; urgent items turn the badge red instead.
+
+The popover lists items with open/dismiss, **Mark all seen** and an undoable **Dismiss all**. Per-source Show toggles (Pull requests, CI failing, Agent needs input, Plugins, Datadog on-call) and **Only PRs I own** control both the badge and the list (`PUT /api/notifications`). Plugin-trust prompts share the Plugins switch. Unavailable sources report degraded status.
 
 Read and dismissal state applies to an item's current version, so changed content can surface again. State is profile-scoped in the local DevHub config directory. Meetings remain on Calendar.
 
 ## Status and content sync
 
 The top-bar sync control and **Settings → Status** report Git and service state. Content sync commits and pushes its configured content paths; it needs a linked checkout. Read [Notes and vaults](notes-system.md#content-sync-workflow) before using it, and [Fork workflow](../contributing/fork-workflow.md) for private-mirror and public-core changes.
+
+**Status → Phone access** is the dashboard listener for a phone (home Wi-Fi or Tailscale). It is not Paseo's agent relay. See [Setup — Local access](../getting-started/setup.md#local-access).
 
 When a page hangs, inspect `GET /api/status/exec` or MCP `status_exec` first. They identify in-flight external commands. External operations must use `execExternal` in `apps/core/src/lib/exec-external.ts`, which enforces a timeout and records execution.
 

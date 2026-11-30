@@ -23,7 +23,8 @@ DevHub brings your work queue, local repos, notes and coding agents together. St
 | Implement a task or resume an earlier run | [Task agent handoff](task-agent-handoff.md) |
 | Keep checks, independent reviews and publication decisions tied to the code | [Task checks and reviews](task-checks-and-reviews.md) |
 | Run several prepared tasks in isolated checkouts | [Batch orchestration](batch-orchestration.md) |
-| Set up coding chats, assistants or phone access | [Agents (Paseo)](paseo-agents.md) |
+| Set up coding chats and Paseo's phone relay | [Agents (Paseo)](paseo-agents.md) |
+| Open the dashboard on a phone (home Wi-Fi or Tailscale) | [Setup — Local access](../getting-started/setup.md#local-access) |
 | Review incoming PRs automatically | [Auto agent-review](auto-pr-review.md) |
 | Investigate failing CI | [Pipeline investigate](pipeline-investigate.md) |
 | Generate a standup | [Standup](standup.md) |
@@ -36,6 +37,7 @@ Agents need an available assistant and its credentials. Review the selected chec
 | You want to… | Start here |
 | --- | --- |
 | Find, edit or create notes, docs and diagrams | [Library](library.md) |
+| Search pasted screenshots by visible text | [Library — Screenshots](library.md#screenshots) |
 | Share a page or patch | [Sharing](sharing.md) |
 | Understand note storage, links and checklists | [Notes and vaults](../architecture/notes-system.md) |
 | Search earlier work and decisions | [Recall](../architecture/recall.md) |

@@ -303,7 +303,7 @@ stays in the server log.
   `\\server\share` and `//server/share` paths say network shares are
   unsupported (`//wsl.localhost/…` and `//wsl$/…` are translated like their
   backslash forms).
-- The Notifications "Only repos I own" choice is saved in
+- The Notifications **Only PRs I own** choice is saved in
   `~/.config/devhub/ui-prefs.json` (`PUT /api/notifications`), per Linux user, along with the `notificationSources` toggles, so
   a `devhub.service` and a checkout dev server under the same user share it.
 - Release builds hide the stale-bundle checkout notice. That notice is separate

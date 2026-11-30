@@ -85,6 +85,12 @@ Dashboard…** on a Mac. Both need a linked checkout. See
 No. Your data folder is separate from the app's own files and is never replaced by an
 update. Uninstalling the app also leaves it in place.
 
+## How do I open DevHub on my phone?
+
+**Settings → Status → Phone access → Enable on home Wi-Fi.** Open the shown address on the same network and add it to the home screen. Pairing is off unless you tick **Require pairing on home Wi-Fi**. **Enable via Tailscale** is opt-in and always requires a pairing code. The Mac must be awake with DevHub running.
+
+That listener is the dashboard. Paseo's **Agents → Connection → Pair a phone** is a different relay for coding chats. See [Setup — Local access](setup.md#local-access).
+
 ## How do I link a repo later?
 
 Open **Setup → GitHub**.

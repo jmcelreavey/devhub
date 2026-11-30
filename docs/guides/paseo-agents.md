@@ -53,7 +53,9 @@ Resuming a task whose Paseo chat was archived restores its saved conversation be
 
 ## Connection tab
 
-Shows daemon health, which agents are ready (and why not), the default agent for background work, and **Phone access**: **Pair a phone** enables Paseo's end-to-end-encrypted relay and shows a pairing QR. The pairing link controls your agents — treat it like a password. **Turn off phone access** disables the relay and restarts the daemon. **Restart** waits for running chats; **Force restart** skips that guard, stops those chats mid-turn and is the escape hatch for a wedged daemon.
+Shows daemon health, which agents are ready (and why not), the default agent for background work, and **Phone access**: **Pair a phone** enables Paseo's end-to-end-encrypted relay and shows a pairing QR. The pairing link controls your *agents* — treat it like a password. **Turn off phone access** disables the relay and restarts the daemon. **Restart** waits for running chats; **Force restart** skips that guard, stops those chats mid-turn and is the escape hatch for a wedged daemon.
+
+That Paseo relay is not the dashboard listener. To open DevHub itself on a phone, use **Settings → Status → Phone access** (home Wi-Fi or Tailscale). See [Setup — Local access](../getting-started/setup.md#local-access).
 
 ## Not replaced on purpose
 
