@@ -26,6 +26,8 @@ DevHub brings your work queue, local repos, notes and coding agents together. St
 | Set up coding chats and Paseo's phone relay | [Agents (Paseo)](paseo-agents.md) |
 | Open the dashboard on a phone (home Wi-Fi or Tailscale) | [Setup — Local access](../getting-started/setup.md#local-access) |
 | Review incoming PRs automatically | [Auto agent-review](auto-pr-review.md) |
+| Merge an approved PR from Work or Storyboard | [GitHub — Merge](../integrations/github.md#merge) |
+| Review skill edits a run proposed | [Skills — Skill proposals](skills.md#skill-proposals) |
 | Investigate failing CI | [Pipeline investigate](pipeline-investigate.md) |
 | Generate a standup | [Standup](standup.md) |
 | Run work on a schedule | [Scheduled jobs](scheduled-jobs.md) |

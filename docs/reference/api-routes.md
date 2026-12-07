@@ -62,6 +62,8 @@ Editor pairing has a narrow exception: `POST /api/editor/incoming` can authentic
 | `/api/desktop/ui-context`, `/api/desktop/screenshot` | [MCP server](../architecture/mcp-server.md) (`ui_context_get`, `ui_screenshot`) |
 | `/api/notes-media/*` | [Notes and vaults — Assets](../architecture/notes-system.md#assets-and-sharing) |
 | `/api/tasks/webpage`, `/api/tasks/ready-prs` | [Task agent handoff](../guides/task-agent-handoff.md#webpage-output) and [Plan loop](../guides/plan-loop.md#5-follow-the-pr) |
+| `/api/skills/proposals`, `/api/skills/upstream` | [Skills — Skill proposals](../guides/skills.md#skill-proposals) and [Skills — Where skills live](../guides/skills.md#where-skills-live) |
+| `/api/github/prs/merge`, `POST /api/integrations/actions` (`pr.merge`) | [GitHub — Merge](../integrations/github.md#merge) |
 
 For agent access, prefer the matching MCP tool where one exists. Run `npm run mcp:inventory` for the current surface.
 

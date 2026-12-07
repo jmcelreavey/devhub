@@ -8,6 +8,7 @@ related:
   - guides/standup
   - guides/repo-learning
   - getting-started/setup
+  - guides/paseo-agents
 ---
 
 # GitHub
@@ -248,6 +249,20 @@ the scaffold with MCP `notes_create_pr`. See [Notes System — Cross-entity link
 
 In the **Repo Git workspace** (History or Blame), DevHub parses each commit message for PR numbers and Jira keys and matches local review notes under `notes/pr-reviews/`. Context chips link to the note ("why was this accepted?") or open Jira directly. Match confidence: `pr` (same PR), `ticket` (same Jira key), `related` (same ticket, different repo). Hosted git UIs cannot make this jump — the notes stay local. API: `GET /api/repos/<name>/git/commit-context?commit=`.
 
+## Merge
+
+**Work → Reviews** (your authored, non-draft, approved PRs) and Storyboard thread cards expose **Merge**. Confirming:
+
+1. Loads unresolved review threads (`GET /api/github/prs/merge?repo=&number=`). You need permission to resolve every remaining thread; otherwise open the PR on GitHub.
+2. Shows those threads in the confirmation. Continuing marks them resolved, then requests the merge (`POST /api/integrations/actions` with `pr.merge`).
+3. Uses squash when the repository allows it, otherwise merge-commit, otherwise rebase. If a merge queue is enabled, the PR is enqueued. If required checks are still running, auto-merge is enabled when the repository allows it. GitHub's branch rules still apply; DevHub never uses `--admin`.
+
+If GitHub reports merge conflicts, DevHub starts a Paseo chat instead (`POST /api/github/prs/merge`). With a task id it resumes that task; otherwise it dispatches in an isolated worktree of the local clone. The agent may commit and push on the existing PR branch, then merge, queue or enable auto-merge. It must not open another PR, bypass protections, transition Jira or complete the task. A missing local clone or no ready Paseo provider stops before a chat starts.
+
+Drafts, unapproved PRs and PRs already queued or on auto-merge stay off this button. The PR must still be open and on the same HEAD SHA shown in the confirmation.
+
+MCP `integrations_write` can merge when the user asked for that specific change. Resolving threads needs their current revisions from the merge preview and explicit confirmation.
+
 ## Standup Support
 
 GitHub activity can contribute to standup markdown, especially merged PRs and review activity.
@@ -271,3 +286,7 @@ GitHub activity can contribute to standup markdown, especially merged PRs and re
 | **Notes** link never appears          | The agent job finished, the skill had notes MCP access, and it wrote to the exact `Notes MCP path` from the prompt.                                                       |
 | Review note landed in the wrong place | Check DevHub's configured notes vault and the run's notes MCP access. Use the exact logical note path from the prompt. |
 | Standup misses PRs                    | The PR was merged in the selected time window.                                                                                                                           |
+| **Merge** is missing on a PR I authored | Expected for drafts, unapproved PRs, or rows that are not in **Work → Reviews** Mine. Linked/review-requested rows do not get the button. |
+| Merge confirmation says you cannot resolve every thread | Resolve or dismiss those conversations on GitHub, or have someone with write access merge. |
+| Merge starts a chat instead of merging | The PR has merge conflicts. Check **Agents → Chats** for the conflict-resolution run; do not retry merge until that chat finishes or you fix the conflicts. |
+| Git fetch/push hangs until timeout | SSH uses BatchMode and a 10s connect timeout. Host-key prompts and leaked mutation locks no longer stall forever — wait is 2 minutes, then check `GET /api/status/exec`. |

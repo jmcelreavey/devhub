@@ -66,10 +66,10 @@ That Paseo relay is not the dashboard listener. To open DevHub itself on a phone
 
 ## Known gaps
 
-- **Claude model list.** Paseo ships its own hardcoded list of Claude models (`model-manifest.js`), so a model released after the pinned Paseo version is missing from its picker even when your Claude Code CLI supports it. Opus 5.5 and Sonnet 5.5 needed Paseo 0.10. When a new model is absent, bump `scripts/paseo-release.json` and `@getpaseo/client` in `apps/ui/package.json` together, then **Agents → Connection → Update**. (Models named in `~/.claude/settings.json` are also merged in, but that changes what `sonnet`/`opus` mean in every Claude Code session.)
+- **Claude model list.** Paseo ships its own hardcoded list of Claude models (`model-manifest.js`), so a model released after the pinned Paseo version is missing from its picker even when your Claude Code CLI supports it. The installer currently pins `@getpaseo/cli` **0.15.4** (`scripts/paseo-release.json`, matching `@getpaseo/client` in `apps/ui/package.json` and `apps/core/package.json`). When a new model is absent, bump those together, then **Agents → Connection → Update**. (Models named in `~/.claude/settings.json` are also merged in, but that changes what `sonnet`/`opus` mean in every Claude Code session.)
 
 - Agent availability depends on the installed CLI and its authentication. Initializing or failed providers are not selectable. A provider catalog check is not an end-to-end model request; launch failures appear on the task and in Paseo.
-- Paseo packaging (still true at 0.10.1): `@getpaseo/relay` points its import conditions at unshipped `.ts` files, so `next.config.ts` externalises `@getpaseo/*`; cancel uses the SDK's internal daemon client.
+- Daemon calls (including cancel) go through `@getpaseo/client` and its internal `DaemonClient`. The Vite dashboard does not bundle those packages.
 - A failed update keeps the installed version.
 
 ## Chats and setup

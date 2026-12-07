@@ -75,7 +75,9 @@ Tasks, notes, PRs, tickets, calendar events and repos share entity references. U
 
 The **Git** sidebar row opens every local clone in a rail, filtered by needs attention, conflicts, changed, behind or unpushed. Its badge counts repos needing attention. The selected repo uses the same `RepoGitWorkspace` as the repo card.
 
-`GET /api/git/overview` caches lightweight Git status for 60 seconds; `refresh=1` bypasses that cache. A browser snapshot keeps the rail visible during refreshes. External Git changes trigger refreshes, push/pull/fetch show live progress, and long diffs render in chunks. Press **?** in the workspace for keyboard shortcuts.
+`GET /api/git/overview` caches a lightweight `git status` per clone for **20 seconds**. A clone whose status timed out (8-second ceiling) is retried on a **five-minute** interval so one slow repo cannot stall the rail. `refresh=1` bypasses that cache. Git commands DevHub itself ran drop that clone's snapshot immediately. A browser snapshot keeps the rail visible during refreshes. External Git changes trigger refreshes, push/pull/fetch show live progress (elapsed seconds plus git's last line), and long diffs render in chunks of 1,200 lines (changed-file lists cap at 300 rows). Press **?** in the workspace for keyboard shortcuts.
+
+Git mutations take a per-repo lock (`.git/devhub-mutation.lock`). Waiting is bounded at two minutes, then the request fails and points at `GET /api/status/exec`. A killed child settles within two seconds so it cannot pin the lock. A lease whose owner process is gone, or that is older than 15 minutes, is recovered automatically. SSH fetch/push uses `BatchMode` and a 10-second connect timeout instead of waiting for a host-key prompt.
 
 ## Capability Radar
 
