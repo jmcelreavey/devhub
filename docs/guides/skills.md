@@ -7,6 +7,7 @@ tags: [agents]
 related:
   - guides/agents
   - architecture/sync-engine
+  - architecture/mcp-server
   - guides/plan-loop
   - guides/vendored-skills
 ---
@@ -39,6 +40,8 @@ Cursor Customize → Skills lists `~/.agents/skills` as **User**. `~/.cursor/ski
 
 Configure `AI_TOOLS_ROOT` if your clone is not at `~/Developer/ai-tools`. Set `AI_TOOLS_SYNC=0` to sync DevHub skills only. Set `AI_TOOLS_REFRESH_ON_SYNC=0` if you want sync to skip upstream fetch (airplane mode). Set `AI_TOOLS_BRANCH` to override the default branch (normally resolved via `gh`). Requires `gh auth login` for upstream refresh.
 
+The Skills page **ai-tools upstream** control (`PATCH /api/skills/upstream`) writes those flags for you. Disable archives unchanged upstream copies from local tool directories into `~/.local/state/devhub/archives/ai-tools/`; edited copies, symlinks and plugin-managed paths stay. Enable restores the flags — run **Sync skills** to copy the skills back. Change this from DevHub on this computer; MCP cannot toggle it.
+
 Example:
 
 ```bash
@@ -53,6 +56,27 @@ Constraints:
 - Upstream refresh writes a cache under `~/.cache/devhub/ai-tools-upstream/` and leaves the working tree untouched.
 
 Excluded skills (eye icon on the Skills page) are not synced or pruned; old copies remain in tool directories until you remove them manually.
+
+## Skill proposals
+
+A DevHub run can propose a small, evidence-based edit to an editable shared skill. Open **Agent skills → Review proposals** (`/skills/proposals`), or **Settings → Skill proposals**.
+
+A proposal stays pending while its source run is still going. When that run succeeds or completes, DevHub applies the change, records it, and syncs the skill to local tools when ai-tools sync is enabled. Failed, cancelled or still-running proposals are not applied. You can still reject a pending proposal, or revert an applied one if the file still matches what was written.
+
+| Constraint | Rule |
+| --- | --- |
+| Editable source | `skills/shared/` only — not vendor, parked, ai-tools, plugins, or a symlink outside that tree |
+| Revision | SHA-256 of the current file (`skills_read`); a later edit rejects the proposal instead of overwriting |
+| Secrets | Private keys, GitHub/Slack/Stripe tokens and similar credential material are refused |
+| Size | Skill file and proposed content each cap at 100 KB |
+| Run | Cite a running or successfully finished DevHub run (`run-…`) |
+| Duplicates | No-op or already-present guidance is refused |
+
+Storage is machine-local under `~/.local/state/devhub/skill-proposals/` (one JSON file per proposal, at most 100 listed) and `~/.local/state/devhub/skill-proposal-audit/audit.jsonl`. These files are not part of content sync.
+
+From an agent: read the skill first, then propose the full replacement content with a reason and evidence from that run. Look up the current tool names with `npm run mcp:inventory` (`skills_read` / `skills_propose_update` in the workspace toolset). HTTP is `GET`/`POST`/`PATCH /api/skills/proposals`.
+
+The weekly [plan-loop retro](plan-loop.md#8-retro) still only *proposes* skill edits in a note. Live proposals from a successful run are the path that writes `skills/shared/`. Batch orchestration lists pending proposals from owned runs; it does not apply them itself — see [Batch orchestration](batch-orchestration.md).
 
 ## Good Skill Design
 
@@ -203,10 +227,11 @@ The same pattern applies on **Skills → Agents** for `agents/shared/`. See [Sha
 
 ### Smoke test (local)
 
-With the dashboard running on port 1337:
+With the dashboard running (checkout default `http://127.0.0.1:1437`; packaged `1337`):
 
 ```bash
-npm run test:e2e:skills --prefix ./dashboard
+npm run test:e2e:skills -w apps/ui
+# or: BASE_URL=http://127.0.0.1:1437 npm run test:e2e:skills -w apps/ui
 ```
 
 This checks `/api/skills` and the Skills page filters in a headless browser (Playwright).

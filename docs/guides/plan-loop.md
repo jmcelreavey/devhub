@@ -115,7 +115,7 @@ Task menu → **Copy plan as markdown**, MCP `tasks_plan_markdown`, or `GET /api
 
 ## 8. Retro
 
-The `devhub-retro` skill reads `tasks_retro_inputs` (finished and abandoned tasks, run outcomes, PR findings, failing MCP tools, and `skillUsage`) and writes `retro/YYYY-MM-DD` with concrete, quoted skill edits backed by at least two occurrences. It proposes; it never edits skills.
+The `devhub-retro` skill reads `tasks_retro_inputs` (finished and abandoned tasks, run outcomes, PR findings, failing MCP tools, and `skillUsage`) and writes `retro/YYYY-MM-DD` with concrete, quoted skill edits backed by at least two occurrences. It proposes in that note; it never edits skills. A live run that files a skill proposal is a different path: a successful run auto-applies the change. See [Skill proposals](skills.md#skill-proposals).
 
 `skillUsage` is Claude Code Skill-tool invocations over the last **30 days**, least-used first (`lib/skills/usage.ts` streams `~/.claude/projects/**/*.jsonl`). A skill at zero is a retirement candidate for `skills/parked/` — but the count only covers Claude Code, not Cursor / Codex / OpenCode. This is not the `/review` weekly task bars; those are a different surface. See [Skills — Retiring a skill](skills.md#retiring-a-skill).
 
