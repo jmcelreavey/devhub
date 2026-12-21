@@ -36,6 +36,8 @@ When a task contains a key such as `XYZ-1234`, DevHub can treat it as a Jira ref
 
 This helps with linking and standup generation.
 
+Jira issues a new key when a ticket moves project (`PTF-5509` → `BI-8703`). The old key still resolves, so a task that stored it keeps working, but **Work → Jira** matches assigned tickets by the current key. Before that list loads, DevHub looks up stored keys (at most 1.5 seconds on the request; slower lookups apply on the next refresh). A confirmed move is remembered for 24 hours, an unchanged key for 6 hours, and an unreachable or missing ticket for 10 minutes. The task file is not rewritten. If Jira is down, the stored key is used until the next successful lookup.
+
 ## Create Tickets From Tasks
 
 Right-click an open task and choose **Generate Jira ticket…**. The
@@ -115,6 +117,7 @@ Search matches key, summary, status, priority, type, project, and assignee. Whit
 | Links go to the wrong Jira site | Public Jira domain setting matches your workspace                                     |
 | API errors                      | The token has not expired or been revoked                                             |
 | `503` on ticket routes          | Jira is not configured — complete `/setup` or expect empty badges on a fresh checkout |
+| Assigned ticket has no linked task | The ticket may have moved project. The task still holds the old key until the next successful lookup (see [Jira keys](#jira-keys-in-tasks)). |
 
 Mutating Jira routes (`POST /api/jira/issue`, transitions) and per-ticket reads
 return **503** with `code: "not_configured"` when credentials are absent. The

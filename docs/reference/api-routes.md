@@ -51,6 +51,7 @@ Editor pairing has a narrow exception: `POST /api/editor/incoming` can authentic
 | `/api/tasks/*` | [Tasks](../architecture/tasks.md) and [Plan loop](../guides/plan-loop.md) |
 | Task runs, handoffs and evidence | [Task agent handoff](../guides/task-agent-handoff.md) and [Task checks and reviews](../guides/task-checks-and-reviews.md) |
 | `/api/agent/*`, `/api/paseo/*` | [Agents (Paseo)](../guides/paseo-agents.md) |
+| `/api/agent-usage`, `/api/paseo/plugins?view=usage` | [Agents (Paseo) — AI usage](../guides/paseo-agents.md#ai-usage) |
 | `/api/repos/*`, `/api/github/*` | [GitHub and the git client](../integrations/github.md) |
 | `/api/db/*` | [Database client](../architecture/database-client.md) |
 | `/api/share/*` | [Sharing](../guides/sharing.md) |

@@ -24,6 +24,7 @@ DevHub brings your work queue, local repos, notes and coding agents together. St
 | Keep checks, independent reviews and publication decisions tied to the code | [Task checks and reviews](task-checks-and-reviews.md) |
 | Run several prepared tasks in isolated checkouts | [Batch orchestration](batch-orchestration.md) |
 | Set up coding chats and Paseo's phone relay | [Agents (Paseo)](paseo-agents.md) |
+| Check plan allowances and API credits | [Agents (Paseo) — AI usage](paseo-agents.md#ai-usage) |
 | Open the dashboard on a phone (home Wi-Fi or Tailscale) | [Setup — Local access](../getting-started/setup.md#local-access) |
 | Review incoming PRs automatically | [Auto agent-review](auto-pr-review.md) |
 | Merge an approved PR from Work or Storyboard | [GitHub — Merge](../integrations/github.md#merge) |

@@ -1,6 +1,6 @@
 ---
 title: Agents (Paseo)
-description: Run DevHub's coding agents in the managed Paseo daemon — setup, ownership, phone access, and limitations.
+description: Run DevHub's coding agents in the managed Paseo daemon — setup, ownership, phone access, AI usage and limitations.
 order: 4
 icon: Bot
 tags: [agents, paseo, mcp]
@@ -74,7 +74,7 @@ That Paseo relay is not the dashboard listener. To open DevHub itself on a phone
 
 ## Chats and setup
 
-Paseo owns chat history, providers and plugins. DevHub has Chats, Usage and Connection tabs; old Activity links open Chats. Usage shows Claude and Cursor plan allowances and Codex spend from local logs, independently of Paseo. The Agents sidebar does not count historical DevHub runs as unread chats. A missing or pre-migration chat leaves Paseo available with a Back to chats action. Historical run records stay on disk for task results and automation.
+Paseo owns chat history, providers and plugins. DevHub has Chats, Usage and Connection tabs; old Activity links open Chats. Usage reads this machine's sign-ins independently of Paseo — see [AI usage](#ai-usage). The Agents sidebar does not count historical DevHub runs as unread chats. A missing or pre-migration chat leaves Paseo available with a Back to chats action. Historical run records stay on disk for task results and automation.
 
 DevHub leaves finished plan, implementation and review chats in Paseo. It does not archive chats or workspaces automatically, including when a worktree is removed. Idle chats can keep their provider processes running.
 
@@ -88,7 +88,31 @@ Shared skills and specialist agents use the existing native-tool sync. Persona s
 
 Agents → Connection checks the latest npm release when opened and hourly while open. It offers an update only after the release is at least 24 hours old, matching the default age policy in Safe-Chain 1.1.10. Missing or invalid publish times prevent an update. This is an age check, not a malware scan or a check of custom Safe-Chain settings; the installer invokes npm directly. Updates install the version shown, wait for active chats to finish, and keep chat data, providers, plugins and personal settings.
 
-The primary DevHub process also checks supported agent CLIs daily. It updates native Claude, Cursor and OpenCode installations with their own updater and npm-installed Claude, OpenCode, Copilot and Codex through Safe-Chain. It runs whether or not chats are active. Native installs keep the running binary; an npm reinstall can interrupt a chat that's mid-run on that CLI. Codex from the ChatGPT app follows the app's updates. Updates to other installation methods remain with their package manager. Set `DEVHUB_AGENT_AUTO_UPDATE=0` to disable DevHub's agent CLI updater; results are written to the scheduler log.
+The primary DevHub process also checks supported agent CLIs daily. It updates native Claude, Cursor and OpenCode installations with their own updater and npm-installed Claude, OpenCode, Copilot, Codex and Gemini through Safe-Chain. CLI updates run whether or not chats are active. Native installs keep the running binary; an npm reinstall can interrupt a chat that's mid-run on that CLI. Codex from the ChatGPT app follows the app's updates. Updates to other installation methods remain with their package manager. The managed Paseo daemon itself waits until chats are idle before installing. Set `DEVHUB_AGENT_AUTO_UPDATE=0` to disable DevHub's agent CLI updater; results are written to the scheduler log.
+
+## AI usage
+
+**Agents → Usage** (`/agents?view=usage`) shows plan allowances and API credits from this machine. Providers you don't use need no setup: a missing sign-in is omitted or shows a command, and one slow vendor does not blank the others.
+
+| Provider | Where credentials come from | What the card shows |
+| --- | --- | --- |
+| Claude | Claude Code OAuth: macOS Keychain `Claude Code-credentials`, else `~/.claude/.credentials.json`. API-only: `ANTHROPIC_API_KEY` or OpenCode's saved Anthropic key | Subscription meters (5-hour session, weekly all/Opus/Sonnet). Extra usage when that top-up is on. API key shows no meters — costs appear on tasks |
+| Codex | Local logs under `CODEX_HOME` (`~/.codex/sessions` and `archived_sessions`) | ChatGPT sign-in: allowance last reported in those logs. API: estimate at list prices; `OPENAI_ADMIN_KEY` (organisation admin with `api.usage.read`) adds billed spend. Project keys cannot read costs |
+| Cursor | Desktop `state.vscdb`. On WSL, Windows `%APPDATA%`, not the WSL agent CLI | Plan meters. Encrypted tokens unlock only on macOS (`Cursor Safe Storage` Keychain) |
+| GitHub Copilot | `gh auth token` | Premium / chat / completions. Hidden when unsigned, 403/404, or on the free plan |
+| OpenCode Go | `OPENCODE_GO_API_KEY`, `OPENCODE_API_KEY`, or OpenCode's credential store | 5-hour, weekly and monthly allowance |
+| Experiential Labs | `EXPLABS_API_KEY`, or `~/.config/devhub/secrets/experiential_paseo_api_key` / `experiential_api_key` | Remaining organisation credits |
+| OpenRouter | `OPENROUTER_API_KEY` or OpenCode. Credits need a management key | Remaining credits and spend. Hidden when remaining credits are zero |
+| Vercel AI Gateway | `AI_GATEWAY_API_KEY`, or macOS Keychain `devhub.vercel-ai-gateway` | Remaining team credits. Requests that use your own provider key may be billed by that provider |
+| z.ai | `ZAI_API_KEY` or OpenCode (`zai-coding-plan`, `zai`, `zhipuai-coding-plan`) | Plan meters from z.ai's quota endpoint (undocumented; parse defensively) |
+
+`GET /api/agent-usage` is a sensitive read (`requireDashboardAuth`). Fresh cards cache for **five minutes**; a failed load retries after **30 seconds**. Uncached providers wait at most **one second**, then the page shows Loading until they settle. `?refresh=all` or `?refresh=<id>` bypasses the cache (the Refresh usage button uses a 60-second timeout). Disk cache: `DEVHUB_AGENT_USAGE_CACHE` or `~/.cache/devhub/agent-usage.json` (errors and in-flight loads are not persisted). Codex session tallies: `DEVHUB_CODEX_TALLY_CACHE` or `~/.cache/devhub/codex-rollout-tallies.json`. Unknown Codex model prices fill in from [models.dev](https://models.dev) (24-hour cache).
+
+**Usage by task** is collapsed by default. It reads `GET /api/paseo/plugins?view=usage` for the selected local day (and the ISO week). Turns count on the day they finish. Subscription cards show as Subscription; API cards show reported or estimated USD. Tokens appear when the harness reports them.
+
+DevHub does not refresh Claude Code's OAuth token — that would rotate it out from under the CLI. An expired sign-in needs `claude auth login` in DevHub's terminal (inside WSL on Windows). Codex billed spend can lag by a few hours; the local estimate covers the gap. Claude and z.ai usage endpoints are unofficial and can change shape.
+
+See [Environment variables — External commands and usage](../reference/environment-variables.md#external-commands-and-usage).
 
 ## Troubleshooting
 
@@ -99,3 +123,6 @@ The primary DevHub process also checks supported agent CLIs daily. It updates na
 | Chats keeps asking for a connection | Use **Direct connection**, host `localhost`, port `6767`, and the Agents password from Setup (`DEVHUB_PASEO_PASSWORD`). Chats only auto-connects when DevHub is opened on this Mac. |
 | A provider is missing or greyed out | The CLI isn't installed or signed in. Fix it in a terminal (`claude`, `codex`, `cursor-agent`, `opencode`), then refresh Connection. |
 | A task run is stuck on "running" | Open the chat from the task chip. Paseo owns the session; DevHub reconciles the record from its timeline. |
+| Usage card missing or "Not available" | That provider isn't signed in here. Follow the command on the card, or ignore it if you don't use that CLI. Copilot's free plan is omitted on purpose. |
+| Cursor usage fails on Linux / WSL | Encrypted desktop tokens unlock on macOS only. WSL reads the Windows Cursor database, not a WSL `cursor-agent` login. |
+| Codex spend is an estimate | Set `OPENAI_ADMIN_KEY` to an organisation admin key. ChatGPT-signed Codex shows allowance, not USD. |

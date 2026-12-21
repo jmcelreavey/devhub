@@ -66,7 +66,7 @@ Most values live in the dashboard's local environment file and can be edited fro
 | `JIRA_EMAIL`              | Jira account email                                                                                     |
 | `JIRA_API_TOKEN`          | Jira API token                                                                                         |
 | `JIRA_DEFAULT_PROJECT`    | Default project key for task-to-Jira creation when the task has no linked parent (defaults to `ABC` in code) |
-| `NEXT_PUBLIC_JIRA_DOMAIN` | Browser-visible Jira domain for links                                                                  |
+| `NEXT_PUBLIC_JIRA_DOMAIN` | Legacy alias for `JIRA_DOMAIN`. Setup writes both. Browse links use the domain injected at runtime (`__DEVHUB_JIRA_DOMAIN`); the Vite bundle does not read this variable. |
 
 ## Datadog
 
@@ -201,8 +201,18 @@ Do not set `OPENCODE_PORT`, `OPENCODE_HOST` or `OPENCODE_SKIP_START`; the recap 
 | `DEVHUB_EXEC_TIMEOUT_MS` | `30000`        | Default timeout for `execExternal` calls. Overdue calls show on Status → External commands. |
 | `DEVHUB_GH_TIMEOUT_MS` | `30000`          | Default timeout for `gh` calls. |
 | `DEVHUB_PROJECTS_FILE` | `~/.config/devhub/projects.json` | Where Repos project groups (`/api/projects`) are stored. |
-| `OPENAI_ADMIN_KEY`     | —                | Organisation admin key. Agents → Usage shows billed Codex spend instead of an estimate from local logs. |
-| `CODEX_HOME`           | `~/.codex`       | Where Usage reads local Codex session logs. |
+| `OPENAI_ADMIN_KEY`     | —                | Organisation admin key with `api.usage.read`. **Agents → Usage** shows billed Codex spend instead of an estimate from local logs. Project keys cannot read costs. Ignored when Codex is signed in with ChatGPT. |
+| `CODEX_HOME`           | `~/.codex`       | Where Usage reads local Codex session logs (`sessions/` and `archived_sessions/`). |
+| `DEVHUB_AGENT_USAGE_CACHE` | `~/.cache/devhub/agent-usage.json` | Disk cache for provider cards. Errors and in-flight loads are not written. |
+| `DEVHUB_CODEX_TALLY_CACHE` | `~/.cache/devhub/codex-rollout-tallies.json` | Parsed Codex session tallies so Usage does not re-read unchanged logs after a restart. |
+| `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` | — | OpenCode Go usage. Falls back to OpenCode's credential store. |
+| `EXPLABS_API_KEY` | — | Experiential Labs credits. Falls back to `~/.config/devhub/secrets/experiential_paseo_api_key` or `experiential_api_key`. |
+| `AI_GATEWAY_API_KEY` | — | Vercel AI Gateway credits. On macOS, falls back to Keychain `devhub.vercel-ai-gateway`. |
+| `ZAI_API_KEY` | — | z.ai plan meters. Falls back to OpenCode (`zai-coding-plan`, `zai`, `zhipuai-coding-plan`). |
+| `OPENROUTER_API_KEY` | — | OpenRouter remaining credits. Needs a management key. Hidden when remaining credits are zero. |
+| `ANTHROPIC_API_KEY` | — | When Claude Code OAuth is absent, Usage shows an API-key Claude card (costs on tasks, no plan meters). |
+
+See [Agents (Paseo) — AI usage](../guides/paseo-agents.md#ai-usage) for which sign-in each card reads.
 
 ## Auto PR Review
 
@@ -258,7 +268,7 @@ DevHub's agent work runs in [Paseo](../guides/paseo-agents.md). The defaults sui
 | `DEVHUB_PASEO_URL`       | `ws://127.0.0.1:6767/ws`    | Paseo daemon WebSocket. Loopback only.                                                                                                   |
 | `DEVHUB_PASEO_PASSWORD`  | —                           | Daemon password, set as **Agents password** in `/setup`. Required by `npm run agents:install`, which stores it hashed; re-run it after changing the password. Falls back to the legacy `OPENCHAMBER_UI_PASSWORD`. |
 | `DEVHUB_PASEO_PORT`      | `6767`                      | Managed Paseo daemon port. |
-| `DEVHUB_AGENT_AUTO_UPDATE` | on                        | The dashboard updates the agent CLIs Paseo uses (Claude Code, Codex and so on) at most once a day, and only while no agent is working. Set `0` to turn that off. Results are in the scheduler log. |
+| `DEVHUB_AGENT_AUTO_UPDATE` | on                        | Daily updater for the agent CLIs Paseo uses (Claude Code, Codex, Cursor, OpenCode, Copilot, Gemini). CLI updates run even while chats are active; an npm reinstall can interrupt a mid-run chat. The managed Paseo daemon waits until chats are idle. Set `0` to turn both off. Results are in the scheduler log. |
 
 ## 1Password Fallback (Optional)
 

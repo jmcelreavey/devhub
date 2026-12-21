@@ -53,7 +53,7 @@ Choose the coding provider and model under **Agents → Connection**. Background
 
 In-app text generation also follows Paseo by default. **Setup → AI Provider** can select **HTTP API** instead, using `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL`. BlockNote's in-editor AI uses those HTTP settings directly.
 
-Provider availability comes from the connected Paseo daemon. If a provider is unavailable, check its status and sign-in there. See [Agents (Paseo)](paseo-agents.md) for installation and connection recovery.
+Provider availability comes from the connected Paseo daemon. If a provider is unavailable, check its status and sign-in there. **Agents → Usage** reads the same machine's sign-ins for plan meters and API credits; see [AI usage](paseo-agents.md#ai-usage). See [Agents (Paseo)](paseo-agents.md) for installation and connection recovery.
 
 ## OpenCode session recap
 
