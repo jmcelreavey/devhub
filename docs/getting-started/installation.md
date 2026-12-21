@@ -141,7 +141,9 @@ Then re-run MCP sync from the dashboard Actions page.
 npm run verify
 ```
 
-This checks the MCP server types, then runs dashboard lint, typecheck, tests, vendored-skill checks and a production build.
+That alias is `npm run test`: dashboard Vitest, then the Node tests listed in `package.json`. It does **not** run lint, typecheck or the production build.
+
+Before a code push, `npm run prepush` (the Git hook) runs the leak scan, boundary checks, typecheck, ESLint on changed files, and a smoke subset. Content-only pushes still leak-scan but skip those tests. See [Scripts](../reference/scripts.md) and [Scope](../contributing/scope.md#verification).
 
 ## Common Problems
 
@@ -149,9 +151,9 @@ This checks the MCP server types, then runs dashboard lint, typecheck, tests, ve
 | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `safe-chain not installed`      | Run `npm install -g @aikidosec/safe-chain@1.1.10`, then `safe-chain setup`, and restart your terminal |
 | `This project pins npm 10`      | Run `nvm use` (or install Node 22), then re-run the install                                           |
-| Port 1337 is already in use     | Keep the existing instance running and use the separate-port command above |
+| Checkout port 1437 (or packaged 1337) is already in use | Keep the existing instance running and use the separate-port command above |
 | Optional integration is missing | Open `/setup` and add the relevant credentials                                                        |
 | Skills or MCP configs are stale | Run the sync actions from the dashboard                                                               |
 | MCP client cannot start `devhub` | Run `npm ci` at the repo root, then re-run MCP sync                              |
 | Plugin MCP server fails to start | Run `npm install` inside the plugin's `mcp-servers/<name>/` package, then re-run MCP sync            |
-| Push is blocked by tests        | Run `npm run verify` locally and fix the reported issue                                               |
+| Push is blocked by tests        | Run `npm run prepush` locally (or `npm run verify` for the full Vitest suite) and fix the reported issue |

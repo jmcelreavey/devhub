@@ -34,3 +34,5 @@ the things a person can't check by looking at the app.
 - Run the single test file while you work. Run the full suite once, before pushing.
 - When a refactor breaks a test that pins implementation detail, delete the test. Fix it only when
   it guards something on the list above.
+
+From the repo root, `npm run verify` is `npm run test` (dashboard Vitest, then Node tests). It is not the pre-push gate: `npm run prepush` runs the leak scan, typecheck, changed-file lint and a smoke subset. See [Scripts](../reference/scripts.md) and [Scope](scope.md#verification).

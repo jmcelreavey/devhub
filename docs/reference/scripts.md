@@ -30,7 +30,7 @@ Run checkout commands from the repo root. `npm run` lists the current script cat
 | Check local documentation links | `npm run docs:links` |
 | Render Mermaid checks | `npm run docs:diagrams` |
 
-`verify` doesn't include lint, typecheck or build. Use [Testing](../contributing/testing.md) to choose meaningful checks.
+`verify` doesn't include lint, typecheck or build. The Git pre-push hook (`npm run prepush`) is the developer gate: leak scan, typecheck, changed-file lint and a smoke subset. Use [Testing](../contributing/testing.md) to choose meaningful checks.
 
 The full machine bootstrap is `bash scripts/install.sh`; see [Installation](../getting-started/installation.md) for its requirements. Desktop stage, build, signing and installation commands are in [Desktop development](../contributing/desktop-development.md), rather than duplicated here.
 
